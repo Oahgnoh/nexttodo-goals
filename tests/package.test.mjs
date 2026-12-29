@@ -43,6 +43,13 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
+  assert.deepEqual(manifest.screens, ["phone", "computer"]);
+  for (const path of [manifest.icon, "README.md", "README.en.md"]) {
+    assert.deepEqual(Buffer.from(files[path]), readFileSync(path), `${path} in the ZIP must match the reviewed file`);
+  }
+  assert.match(strFromU8(files[manifest.icon]), /<svg\b[^>]*stroke="currentColor"/);
+  assert.match(strFromU8(files["README.md"]), /## 权限[\s\S]*读取事项[\s\S]*修改事项和文件夹/);
+  assert.match(strFromU8(files["README.en.md"]), /## Permissions[\s\S]*Read tasks[\s\S]*Modify tasks and folders/);
   assert.equal(manifest.api, "1.6");
   assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.equal(manifest.background, "background.html");
@@ -1810,4 +1817,173 @@ test("S08 visual matrix: unlinked, ordinary, long result with 120 links, denied 
     document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1), true);
   assert.match(await detail.innerText(".detail-basis"), /80 \/ 70 kg/);
   t.diagnostic("5 S08 scenes × 48 contexts; also 320 × 180 at 24px");
+});
+
+test("S09 from empty: 300 pages and a review through Goals, Next, task details, undo and archive", async t => {
+  const host = await start(t);
+  let frame = host.frame;
+  await host.page.clock.setFixedTime(new Date("2026-12-29T08:00:00Z"));
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  const title = "读完 300 页并交书评";
+  const first = { ...nativeRow("a", "ready"), title: "读完本书" };
+  const second = { ...nativeRow("b", "waiting"), title: "提交书评" };
+  const groceries = { ...nativeRow("groceries", "ready", "home"), title: "买菜" };
+  const dependencies = [edge("a", "b")];
+  await folders(frame, [{ ...library, name: "阅读" }, { ...library, id: "home", name: "生活" }]);
+  await frame.evaluate(edges => mockNt.dependencies(edges), dependencies);
+  await native(frame, [first, second, groceries]);
+  assert.deepEqual(await snapshot(frame), {});
+
+  // No plugin-side goal, result, link, log or summary is seeded in this story.
+  const create = await open(host);
+  await create.fill("#name", title);
+  await create.selectOption("#mode", "results");
+  await saveForm(host, create);
+  const [goal] = Object.values(await snapshot(frame));
+  const key = `goal:${goal.id}`;
+  for (const [label, kind] of [["累计阅读 300 页", "sum"], ["完成提交书评", "tasks"]]) {
+    const add = await open(host, "addResult");
+    await add.fill("#name", label);
+    await add.selectOption("#mode", kind);
+    if (kind === "sum") {
+      await add.fill("#baseline", "0");
+      await add.fill("#target", "300");
+      await add.fill("#unit", "页");
+    }
+    await saveForm(host, add);
+  }
+  const parts = Object.values(await snapshot(frame)).filter(r => r.goalId === goal.id);
+  const read = parts.find(r => r.progress.kind === "sum"), submit = parts.find(r => r.progress.kind === "tasks");
+  const menu = await host.openMenu("a");
+  await menu.selectOption("#link-goal", goal.id);
+  await menu.selectOption("#link-result", read.id);
+  assert.equal(await menu.inputValue("#link-role"), "action");
+  await closeLink(host, menu);
+  const linkB = await pick(host, "b", `linkHere-${submit.id}`);
+  assert.equal(await linkB.inputValue("#link-role"), "count");
+  await closeLink(host, linkB);
+  await waitText(frame, "#open-b", "等前置 · 读完本书");
+  const bg = await host.openBackground();
+  await waitBadge(host, "b", "读完 300…");
+  assert.deepEqual(await host.page.evaluate(() => [...mockHost.badges.keys()].sort()), ["a", "b"]);
+
+  const addPages = async (value, time) => {
+    const form = await logForm(host, `logEntry-${read.id}`);
+    await fillEntry(form, value, "2026-12-29", time);
+    await saveEntry(host, form);
+  };
+  const verifyProgress = async (pages, review, total, next, confirm = false) => {
+    await waitScore(frame, total);
+    await waitSteps(frame, next);
+    assert.deepEqual(await frame.locator(".score-panel .percentage, .result .percentage").allTextContents(), [total, pages, review]);
+    assert.equal(await frame.locator("#complete").count(), Number(confirm));
+  };
+  const visual = async (scene, total, steps) => {
+    await matrix(host, frame, scene, (s, _, where) => {
+      assert.deepEqual([s.text, s.percentage, s.parts, s.taskRows, s.steps], [title, total, 2, 2, steps], where);
+    });
+    await frame.evaluate(() => mockNt.setContext({ language: "zh", theme: { base: "default", dark: false } }));
+  };
+  await addPages(60, "08:00");
+  await verifyProgress("20%", "0%", "10%", ["a"]);
+  await click(frame, "back");
+  const home = await host.openPanel();
+  await waitSteps(home, ["a"]);
+  await home.press("#step-a", "Enter");
+  await home.waitForFunction(() => mockNt.opened[0] === "a");
+  await host.closeEditor();
+  const detail = await host.openDetail("a");
+  await waitText(detail, ".detail-basis", "60 / 300 页 · 20%");
+  await click(detail, "detail-log-entry");
+  const log = await host.openEntry();
+  await fillEntry(log, 90, "2026-12-29", "10:00");
+  await log.evaluate(() => mockNt.failNext("entryReply"));
+  await click(log, "entry-save");
+  await waitText(log, "#entry-error", "输入已保留");
+  await saveEntry(host, log);
+  await waitText(detail, ".detail-basis", "150 / 300 页 · 50%");
+  await waitText(frame, ".tile .percentage", "25%");
+  assert.equal(await detail.textContent(".detail-value"), "25%");
+  await click(detail, "view-goal");
+  await verifyProgress("50%", "0%", "25%", ["a"]);
+  await host.closeDetail();
+  await visual("reading 150/300, review waiting", "25%", 1);
+  const entries = await entryRows(frame);
+  assert.deepEqual(entries.map(e => [e.resultId, e.value]), [[read.id, 60], [read.id, 90]]);
+
+  // Native status is supplied by the host, not inferred by the plugin. A
+  // repeated completion and undo must never manufacture a numeric record.
+  const doneA = { ...first, status: "done", done_at: 1798530000000 };
+  const readyB = { ...second, status: "ready" };
+  const doneB = { ...second, status: "done", done_at: 1798530300000 };
+  const panel = await host.openPanel();
+  await waitSteps(panel, ["a"]);
+  for (const [rows, next] of [[[doneA, readyB], "b"], [[first, second], "a"], [[doneA, readyB], "b"]]) {
+    await native(frame, [...rows, groceries]);
+    await waitSteps(panel, [next]);
+    await verifyProgress("50%", "0%", "25%", [next]);
+  }
+  await host.closeEditor();
+  assert.deepEqual(await entryRows(frame), entries);
+  await native(frame, [doneA, groceries]);
+  await waitScore(frame, "数据不完整");
+  assert.deepEqual(await frame.locator(".task-title").allTextContents(), [first.title, "事项不可见"]);
+  assert.equal(await frame.locator("#open-b, #step-b, #complete").count(), 0);
+  assert.equal((await snapshot(frame))["link:b"].resultId, submit.id);
+  await native(frame, [doneA, readyB, groceries]);
+  await verifyProgress("50%", "0%", "25%", ["b"]);
+  await addPages(150, "14:00");
+  await verifyProgress("100%", "0%", "50%", ["b"]);
+  const review = await host.openDetail("b");
+  await waitText(review, ".detail-basis", "计入结果 · 0%");
+  const finalTasks = [doneA, doneB, groceries];
+  await native(frame, finalTasks);
+  await verifyProgress("100%", "100%", "100%", [], true);
+  await waitText(review, ".detail-value", "100%");
+  assert.equal((await snapshot(frame))[key].summary, null);
+  await native(frame, [doneA, readyB, groceries]);
+  await verifyProgress("100%", "0%", "50%", ["b"]);
+  await waitText(review, ".detail-value", "50%");
+  await host.closeDetail();
+  await native(frame, finalTasks);
+  await verifyProgress("100%", "100%", "100%", [], true);
+  await visual("ready to confirm", "100%", 0);
+  await act(frame, "complete", true);
+  const summary = (await snapshot(frame))[key].summary;
+  assert.deepEqual(summary.evaluation.parts.map(p => [p.current, p.percent]), [[300, 100], [1, 100]]);
+  assert.equal(summary.evaluation.score.percent, 100);
+  assert.equal((await entryRows(frame)).length, 3);
+  await act(frame, "archive");
+  await resumeBackground(bg);
+  await waitBadge(host, "a", null);
+  assert.equal(await host.page.evaluate(() => mockHost.badges.size), 0);
+  await visual("archived reading summary", "100%", 0);
+  const unlinkA = await host.openMenu("a");
+  await waitText(unlinkA, "#current-link", title);
+  await closeLink(host, unlinkA, "unlink", true);
+  await click(frame, "back");
+  const scratch = await open(host);
+  await scratch.fill("#name", "独立测试目标");
+  await saveForm(host, scratch);
+  assert.equal(await frame.innerText("h1"), "独立测试目标");
+  await act(frame, "remove", true);
+  await frame.evaluate(() => mockNt.setContext({ item: undefined }));
+  // The host must have received the page selection before its iframe goes
+  // away. A storage round trip also verifies the original goal survived.
+  assert.deepEqual((await snapshot(frame))[key].summary, summary);
+  frame = await host.reload();
+  assert.equal(await frame.evaluate(() => nt.context.item), undefined);
+  await click(frame, "filter-archived");
+  await click(frame, `goal-${goal.id}`);
+  await waitText(frame, ".snapshot", "达成摘要");
+  await verifyProgress("100%", "100%", "100%", []);
+  const kept = await snapshot(frame);
+  assert.deepEqual(kept[key].summary, summary);
+  assert.deepEqual(Object.keys(kept).filter(k => k.startsWith("goal:")), [key]);
+  assert.deepEqual(Object.keys(kept).filter(k => k.startsWith("link:")), ["link:b"]);
+  const original = await frame.evaluate(() => nt.data());
+  assert.deepEqual(original.tasks, finalTasks);
+  assert.deepEqual(original.dependencies, dependencies);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+  t.diagnostic("A → B → A → B at 25%; 300 pages + B 100% → undo B 50% → confirmed 100%; 3 scenes × 48 contexts");
 });

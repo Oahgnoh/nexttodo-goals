@@ -207,6 +207,10 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       detail = mount(detailHtml, { ...context, place: "panel", id: "task-goal", task }, "task-goal");
       return detail.loaded;
     },
+    closeDetail() {
+      detail?.frame.remove();
+      detail = undefined;
+    },
     openBackground() {
       if (!backgroundHtml) throw new Error("Background unavailable");
       background?.frame.remove();
@@ -277,6 +281,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
       await page.evaluate(id => window.mockHost.openDetail(id), taskId);
       return ready("task-goal");
     },
+    closeDetail: () => page.evaluate(() => window.mockHost.closeDetail()),
     async openBackground() {
       await page.evaluate(() => window.mockHost.openBackground());
       return (await page.locator('iframe[name="background"]').elementHandle()).contentFrame();
