@@ -1,6 +1,7 @@
 import type { Data, Status } from "@nexttodo/plugin";
 import type { Goal } from "./goals.ts";
 import type { Input, Inputs, Result } from "./progress.ts";
+import { groupEntries, type Entry } from "./entries.ts";
 
 // Only Link is persisted. TaskView is a projection of the current authorized snapshot.
 export type Link = {
@@ -66,6 +67,7 @@ export function taskView(task: Data["tasks"][number]): TaskView {
 
 export type References = {
   byGoal: Map<string, Link[]>;
+  entries: Map<string, Entry[]>;
   tasks: Map<string, TaskView>;
   deleted: Set<string>;
   incomplete: Set<string>;
@@ -98,5 +100,10 @@ export function inputsFor(goalId: string, board: References): Inputs {
   }
   const byResult = new Map<string, Input>();
   for (const [id, tasks] of buckets) if (id !== null) byResult.set(id, { tasks });
-  return { incomplete, root: { tasks: buckets.get(null) }, byResult };
+  const groups = groupEntries(board.entries.get(goalId) ?? []);
+  const invalidData = board.incomplete.has(goalId);
+  for (const [id, entries] of groups) {
+    if (id !== null) byResult.set(id, { ...byResult.get(id), entries, incomplete: invalidData });
+  }
+  return { incomplete, root: { tasks: buckets.get(null), entries: groups.get(null) }, byResult };
 }

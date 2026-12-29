@@ -11,6 +11,7 @@ const html = strFromU8(files[manifest.pages[0].file]);
 const editorHtml = strFromU8(files[manifest.dialogs[0].file]);
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = strFromU8(files[manifest.dialogs[2].file]);
+const entryHtml = strFromU8(files[manifest.dialogs[3].file]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
@@ -28,15 +29,15 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
   return host;
 }
 
-test("ZIP has four self-contained pages; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "create-task.html", "editor.html", "icon.svg", "index.html", "link.html", "plugin.json"]);
+test("ZIP has five self-contained pages; only the creation dialog can submit task.create", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "create-task.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "plugin.json"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.equal(manifest.api, "1.2");
@@ -45,9 +46,9 @@ test("ZIP has four self-contained pages; only the creation dialog can submit tas
   assert.equal(manifest.network, undefined);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
   assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" },
-    { id: "create-task", file: "create-task.html" }]);
+    { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
-  for (const page of [html, editorHtml, linkHtml, createHtml]) {
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml]) {
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
     assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(|\btask\.(?:delete|update|drop)\b/i);
@@ -436,7 +437,8 @@ async function matrix(host, frame, scene, check) {
               draft: document.getElementById("name")?.value ?? null,
               percentage: document.querySelector(".percentage")?.textContent,
               parts: main.querySelectorAll(".result").length,
-               taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
+              taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
+              logging: main.id === "entry-form", entries: main.querySelectorAll(".entry").length,
             };
           }, { context, scene });
           assert.deepEqual(state.tooSmall, [], where);
@@ -448,8 +450,9 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.theme, base, where);
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
-          assert.equal(state.subscriptions, state.draft === null ? 2 : 1, where);
+          assert.equal(state.subscriptions, state.draft === null && !state.logging ? 2 : 1, where);
           if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
+          else if (state.logging) assert.equal(state.title, state.text, where);
           else if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
           if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
           check(state, language, where);
@@ -1137,4 +1140,238 @@ test("S05 visual matrix: blank form, long destination, scope error and recovery 
   await frame.waitForSelector(".recovery");
   await matrix(host, frame, "long pending recovery", (s, _, where) => assert.equal(s.taskRows, 0, where));
   t.diagnostic("4 additional S05 scenes × 48 contexts");
+});
+
+const pageMode = { kind: "sum", start: 0, target: 300, unit: "页" };
+const scale = { kind: "latest", start: 80, target: 70, unit: "kg" };
+const reading = createGoal("q", { ...normal, name: "读完 300 页", due: null, progress: pageMode }, 100);
+const weigh = { ...submission, id: "weigh", title: "体重", progress: scale };
+const metrics = { "goal:q": reading, "goal:h": combo, "result:h:weigh": weigh };
+const entryRows = async frame => Object.entries(await snapshot(frame)).filter(([key]) => key.startsWith("entry:"))
+  .map(([, entry]) => entry);
+async function logForm(host, id = "logEntry") {
+  await click(host.frame, id);
+  const form = await host.openEntry();
+  await form.waitForSelector("#entry-fields");
+  return form;
+}
+async function fillEntry(form, value, day, time, note = "") {
+  await form.fill("#entry-value", String(value));
+  await form.fill("#entry-day", day);
+  await form.fill("#entry-time", time);
+  await form.fill("#entry-note", note);
+}
+async function saveEntry(host, form) {
+  assert.deepEqual(await form.evaluate(() => mockNt.unexpected), []);
+  await form.evaluate(() => {
+    const save = document.getElementById("entry-save");
+    save.click(); save.click();
+  });
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
+}
+async function numericHost(t, id = "q", records = metrics) {
+  const host = await start(t);
+  await host.frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  await seedData(host.frame, records);
+  await click(host.frame, `goal-${id}`);
+  return host;
+}
+
+test("S06 sum: same day 60+90, double submit, undo/restore, preview, reload and correction without touching tasks", async t => {
+  const host = await numericHost(t);
+  let frame = host.frame;
+  await native(frame, [a]);
+  await frame.evaluate(link => mockNt.seed({ "link:a": link }), { ...rowLink("a", "action"), goalId: "q" });
+  await waitText(frame, ".task-row", "仅行动");
+  await waitScore(frame, "0%");
+  await waitText(frame, ".entries", "暂无记录");
+  const first = await logForm(host);
+  assert.match(await first.innerText("label[for=entry-value]"), /本次增加.*页/);
+  await first.fill("#entry-value", "60");
+  await first.evaluate(() => { mockNt.pickDate("2026-12-20"); mockNt.pickTime("00:15"); });
+  await click(first, "pick-day");
+  await click(first, "pick-time");
+  await click(first, "pick-time"); // cancel keeps the previous selection
+  assert.equal(await first.inputValue("#entry-time"), "00:15");
+  await first.fill("#entry-note", "<img src=private>\n第一章");
+  await saveEntry(host, first);
+  await waitScore(frame, "20%");
+  const second = await logForm(host);
+  await fillEntry(second, 90, "2026-12-20", "12:30");
+  await saveEntry(host, second);
+  await waitScore(frame, "50%");
+  assert.match(await frame.innerText(".score-panel"), /150 \/ 300 页/);
+  assert.equal(await frame.locator(".entry img").count(), 0);
+  assert.deepEqual(await frame.locator(".entry-value").allTextContents(), ["+90 页", "+60 页"]);
+  const rows = await entryRows(frame);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].at, Date.parse("2026-12-19T16:15:00Z"));
+  assert.equal(rows[0].day, "2026-12-20");
+  const id = rows[1].id;
+  await act(frame, `undoEntry-${id}`);
+  await waitScore(frame, "20%");
+  await waitText(frame, ".entry.revoked", "已撤销");
+  await act(frame, `restoreEntry-${id}`);
+  await waitScore(frame, "50%");
+  const change = await open(host, "edit");
+  await change.fill("#target", "600");
+  assert.match(await change.textContent("#preview"), /150 页[\s\S]*50% → 25%/);
+  await click(change, "cancel");
+  await idle(frame);
+  frame = await host.reload();
+  await waitText(frame, "#goal-q", "50%");
+  await click(frame, "goal-q");
+  await act(frame, "pause");
+  assert.equal(await frame.locator("#logEntry").count(), 0);
+  const edit = await logForm(host, `editEntry-${id}`);
+  await edit.fill("#entry-value", "120");
+  await saveEntry(host, edit);
+  await waitScore(frame, "60%");
+  const corrected = await entryRows(frame);
+  assert.equal(corrected.length, 2);
+  assert.equal(corrected[1].at, rows[1].at);
+  assert.equal(corrected[1].createdAt, rows[1].createdAt);
+  assert.equal(corrected[1].id, id);
+  const state = await stateOf(frame);
+  assert.deepEqual(state.tasks, [a]);
+  assert.deepEqual(state.attempts, []);
+  await act(frame, "archive");
+  assert.equal(await frame.locator(".entry button, #logEntry").count(), 0);
+  assert.doesNotMatch(JSON.stringify((await snapshot(frame))["goal:q"].summary), /第一章|entry:|private/);
+  await act(frame, "restore");
+  await act(frame, "resume");
+  await frame.waitForSelector("#logEntry");
+});
+
+test("S06 key result: 80 to 70 kg, older reading, edit time, revoke, restore and resume interrupted removal", async t => {
+  const host = await numericHost(t, "h");
+  let frame = host.frame;
+  const latest = await logForm(host, "logEntry-weigh");
+  assert.match(await latest.innerText("label[for=entry-value]"), /当前读数.*kg/);
+  await fillEntry(latest, 75, "2026-12-22", "09:00");
+  await saveEntry(host, latest);
+  await waitScore(frame, "50%");
+  const backfill = await logForm(host, "logEntry-weigh");
+  await fillEntry(backfill, 78, "2026-12-19", "10:00");
+  await saveEntry(host, backfill);
+  await waitText(frame, "#result-weigh .basis", "75 / 70 kg");
+  assert.deepEqual(await frame.locator(".entry-value").allInnerTexts(), ["75 kg", "78 kg"]);
+  const [newer, older] = await entryRows(frame);
+  await act(frame, `undoEntry-${newer.id}`);
+  await waitScore(frame, "20%");
+  await act(frame, `restoreEntry-${newer.id}`);
+  await waitScore(frame, "50%");
+  const edit = await logForm(host, `editEntry-${older.id}`);
+  await edit.fill("#entry-day", "2026-12-22");
+  await saveEntry(host, edit);
+  await waitScore(frame, "20%");
+  await click(frame, "manage-weigh");
+  const target = await open(host, "edit-weigh");
+  await target.fill("#target", "60");
+  assert.match(await target.textContent("#preview"), /78 kg[\s\S]*20% → 10%/);
+  await click(target, "cancel");
+  await idle(frame);
+  await act(frame, "deleteResult-weigh");
+  assert.match(await frame.evaluate(() => mockNt.confirms.at(-1)), /永久删除 2 条数值记录/);
+  assert.equal((await entryRows(frame)).length, 2);
+  await frame.evaluate(() => mockNt.failNext("remove"));
+  await act(frame, "deleteResult-weigh", true);
+  await frame.waitForSelector("#retryResult");
+  frame = await host.reload();
+  await act(frame, "retryResult");
+  assert.deepEqual(await entryRows(frame), []);
+  assert.deepEqual(await snapshot(frame), { "goal:q": reading, "goal:h": combo });
+});
+
+test("S06 invalid inputs, IME, local fallback, decimals, storage failure, lost reply and remote additions", async t => {
+  const decimal = { ...reading, progress: { ...pageMode, target: 0.3, unit: "km" } };
+  const host = await numericHost(t, "q", { "goal:q": decimal });
+  const { frame } = host;
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  await native(frame, [], true);
+  const form = await logForm(host);
+  await form.fill("#entry-value", "1");
+  await form.dispatchEvent("#entry-value", "keydown", { key: "Enter", isComposing: true });
+  await form.dispatchEvent("#entry-value", "keydown", { key: "Enter", keyCode: 229 });
+  await form.press("#entry-value", "Tab");
+  assert.equal(await focus(form), "entry-day");
+  for (const bad of ["", "abc", "1e999", "0", "-0.3"]) {
+    await form.fill("#entry-value", bad);
+    await click(form, "entry-save");
+    assert.equal(await focus(form), "entry-value");
+    assert.equal(await form.isVisible("#entry-error"), true);
+  }
+  await fillEntry(form, 0.1, "2026-02-29", "25:61", "不丢草稿");
+  await click(form, "entry-save");
+  assert.equal(await focus(form), "entry-day");
+  await form.fill("#entry-day", "2026-12-21");
+  await click(form, "entry-save");
+  assert.equal(await focus(form), "entry-time");
+  await form.fill("#entry-time", "08:30");
+  for (const [code, hint] of [["forbidden", "权限"], ["invalid", "空间"], ["failed", "输入已保留"]]) {
+    await form.evaluate(code => mockNt.failNext("set", code), code);
+    await click(form, "entry-save");
+    await waitText(form, "#entry-error", hint);
+    assert.equal(await form.inputValue("#entry-note"), "不丢草稿");
+    assert.equal(await focus(form), "entry-time");
+    assert.deepEqual(await entryRows(frame), []);
+  }
+  await form.evaluate(() => mockNt.failNext("entryReply"));
+  await form.press("#entry-value", "Enter");
+  await waitText(form, "#entry-error", "输入已保留");
+  const [original] = await entryRows(frame);
+  await saveEntry(host, form);
+  assert.deepEqual(await entryRows(frame), [original]);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+  await waitScore(frame, "33%");
+  const remote = { ...original, id: "remote", value: 0.2, note: "另一台设备" };
+  await frame.evaluate(entry => mockNt.seed({ "entry:q:remote": entry }), remote);
+  await waitScore(frame, "100%");
+  assert.match(await frame.innerText(".score-panel"), /0\.3 \/ 0\.3 km/);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+  const stale = await logForm(host, "editEntry-remote");
+  await stale.fill("#entry-value", "1");
+  await frame.evaluate(entry => mockNt.seed({ "entry:q:remote": { ...entry, value: 0.05 } }), remote);
+  await click(stale, "entry-save");
+  await waitText(stale, "#entry-error", "未覆盖");
+  assert.equal(await stale.inputValue("#entry-value"), "1");
+  await stale.evaluate(() => mockNt.back());
+  await idle(frame);
+  await waitScore(frame, "50%");
+  assert.equal(await frame.locator("#complete").count(), 0);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+});
+
+test("S06 visual matrix: numeric detail, blank and long forms, many entries and permission error", async t => {
+  const host = await numericHost(t);
+  const { frame } = host;
+  await matrix(host, frame, "no logs", (s, _, where) => assert.equal(s.entries, 0, where));
+  const form = await logForm(host);
+  await matrix(host, form, "empty log", (s, lang, where) => assert.equal(s.text, lang === "zh" ? "记录数值" : "Log value", where));
+  await click(form, "entry-cancel");
+  await idle(frame);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  const many = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`entry:q:e${i}`, {
+    version: 1, id: `e${i}`, goalId: "q", resultId: null, kind: "sum", value: 1.25, day: "2026-12-19", time: "09:00",
+    at: 1797642000000 + i, createdAt: 1797642000000 + i, updatedAt: 1797642000000 + i,
+    revoked: i % 3 === 0, note: "abcdefghijklmnopqrst".repeat(6),
+  }]));
+  await seedData(frame, { ...many, "goal:q": { ...reading, name: longName, progress: { ...pageMode, unit: "单位".repeat(70) } } });
+  await frame.waitForSelector("#moreEntries");
+  await click(frame, "moreEntries");
+  await matrix(host, frame, "many entries", (s, _, where) => {
+    assert.equal(s.entries, 10, where);
+    assert.equal(s.scrolled, true, where);
+  });
+  const edit = await logForm(host, "editEntry-e79");
+  await matrix(host, edit, "long edit", (s, lang, where) => assert.equal(s.title, lang === "zh" ? "编辑记录" : "Edit entry", where));
+  await edit.fill("#entry-value", "1.5");
+  await edit.evaluate(() => mockNt.failNext("set", "forbidden"));
+  await click(edit, "entry-save");
+  await edit.waitForSelector("#entry-error");
+  await matrix(host, edit, "entry save denied", (s, _, where) => assert.equal(s.scrolled, true, where));
+  assert.equal(await edit.inputValue("#entry-value"), "1.5");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  t.diagnostic("5 additional S06 scenes × 48 contexts, 80 numeric entries");
 });

@@ -1,6 +1,7 @@
 import type { FolderColor, FolderIcon, Nt } from "@nexttodo/plugin";
 import { canCount, createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate, type TaskView } from "./links.ts";
-import { evaluate, validMode, validResultMode, type Evaluation, type Inputs, type Mode, type Result, type ResultMode, type Score } from "./progress.ts";
+import { evaluate, measure, validMode, validResultMode, type Evaluation, type Inputs, type Mode, type Result, type ResultMode, type Score } from "./progress.ts";
+import { groupEntries, isNumeric, newestFirst, type Entry } from "./entries.ts";
 
 export type GoalFields = {
   name: string;
@@ -222,6 +223,24 @@ export function reposition(results: Result[], index: number, step: -1 | 1): Resu
 }
 
 const resultPrefix = (id: string) => `result:${id}:`;
+const entryPrefix = (id: string) => `entry:${id}:`;
+const entryKey = (entry: Entry) => entryPrefix(entry.goalId) + entry.id;
+
+function isEntry(value: unknown, key: string): value is Entry {
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 13) return false;
+  const e = value as Entry;
+  return e.version === 1 && validId(e.id) && validId(e.goalId) && entryKey(e) === key && key.length <= 200 &&
+    (e.resultId === null || validId(e.resultId)) && Number.isFinite(e.value) &&
+    (e.kind === "latest" || (e.kind === "sum" && e.value > 0)) && typeof e.day === "string" && validDay(e.day) &&
+    typeof e.time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(e.time) && timestamp(e.at) &&
+    typeof e.note === "string" && e.note.length <= 120 && typeof e.revoked === "boolean" &&
+    timestamp(e.createdAt) && timestamp(e.updatedAt) && e.updatedAt >= e.createdAt;
+}
+
+function deletingResult(value: unknown, goalId: string, id: string) {
+  return validId(goalId) && validId(id) && same(value, { version: 1, goalId, id, deleting: true });
+}
+
 function deleting(value: unknown, id: string) {
   return validId(id) && same(value, { id, version: 2, deleting: true });
 }
@@ -231,12 +250,14 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
   const linkPrefix = "link:";
   async function list() {
     const keys = (await storage.keys()).filter(key => key.startsWith(prefix) || key.startsWith("result:") ||
-      key.startsWith(linkPrefix) || key.startsWith(createPrefix));
+      key.startsWith(linkPrefix) || key.startsWith(createPrefix) || key.startsWith("entry:"));
     const records = await Promise.all(keys.map((key) => storage.get(key)));
     const goals: Goal[] = [];
     const results = new Map<string, Result[]>();
     const links = new Map<string, Link>();
     const creates: PendingCreate[] = [];
+    const entries = new Map<string, Entry[]>();
+    const resultCleanup: { goalId: string; id: string }[] = [];
     const invalidLinks = new Set<string>();
     const incomplete = new Set<string>();
     const cleanup: string[] = [];
@@ -268,7 +289,24 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         return;
       }
       const owner = key.split(":")[1];
-      if (!isResult(record, owner, key.slice(resultPrefix(owner).length))) {
+      if (key.startsWith("entry:")) {
+        if (!isEntry(record, key)) {
+          incomplete.add(owner);
+          invalid++;
+          return;
+        }
+        const rows = entries.get(owner) ?? [];
+        rows.push(record);
+        entries.set(owner, rows);
+        return;
+      }
+      const id = key.slice(resultPrefix(owner).length);
+      if (deletingResult(record, owner, id)) {
+        resultCleanup.push({ goalId: owner, id });
+        incomplete.add(owner);
+        return;
+      }
+      if (!isResult(record, owner, id)) {
         incomplete.add(owner);
         invalid++;
         return;
@@ -286,6 +324,23 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       }
     }
     const owners = new Map(goals.map(g => [g.id, g]));
+    for (const [goalId, rows] of entries) {
+      const visible: Entry[] = [];
+      for (const [resultId, group] of groupEntries(rows)) {
+        if (cleanup.includes(goalId) || resultCleanup.some(r => r.goalId === goalId && r.id === resultId)) continue;
+        const mode = resultId === null ? owners.get(goalId)?.progress : results.get(goalId)?.find(r => r.id === resultId)?.progress;
+        if (!isNumeric(mode) || group.some(entry => entry.kind !== mode.kind)) {
+          incomplete.add(goalId);
+          invalid += group.length;
+          continue;
+        }
+        // Individually finite increments can overflow when merged across devices.
+        try { measure(mode, { entries: group }); }
+        catch { incomplete.add(goalId); invalid++; }
+        visible.push(...group);
+      }
+      entries.set(goalId, visible.sort(newestFirst));
+    }
     for (const { goalId, resultId, role } of links.values()) {
       if (cleanup.includes(goalId)) continue;
       const owner = owners.get(goalId);
@@ -296,7 +351,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         invalid++;
       }
     }
-    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks, creates };
+    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks, creates, entries, resultCleanup };
   }
 
   async function get(id: string): Promise<Goal | undefined> {
@@ -326,6 +381,26 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     }
   }
 
+  async function getEntries(goalId: string, resultId?: string | null) {
+    if (!validId(goalId)) fail("invalid");
+    const keys = (await storage.keys()).filter(key => key.startsWith(entryPrefix(goalId)));
+    const rows = await Promise.all(keys.map(async key => {
+      const row = await storage.get(key);
+      if (!isEntry(row, key)) fail("conflict");
+      return row;
+    }));
+    return rows.filter(row => resultId === undefined || row.resultId === resultId).sort(newestFirst);
+  }
+
+  async function entryTarget(goalId: string, resultId: string | null) {
+    if (!validId(goalId) || (resultId !== null && !validId(resultId))) fail("invalid");
+    const entries = await getEntries(goalId, resultId);
+    const { parent, result } = await linkTarget(goalId, resultId);
+    const mode = result ? result.progress : parent.progress;
+    if (!isNumeric(mode) || entries.some(e => e.kind !== mode.kind)) fail("conflict");
+    return { name: parent.name, resultTitle: result?.title, mode, entries, paused: parent.status === "paused" };
+  }
+
   // Serialize this page's writes. The SDK offers no cross-device compare-and-swap.
   let pending = Promise.resolve();
   let retryAt = 0;
@@ -345,7 +420,28 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     return result;
   }
 
-  function save(next: Goal, previous?: Goal) {
+  function saveEntry(next: Entry, previous?: Entry) {
+    return write(async () => {
+      const key = entryKey(next);
+      if (!isEntry(next, key) || (previous && !isEntry(previous, key))) fail("invalid");
+      if (previous) {
+        if (previous.resultId !== next.resultId || previous.createdAt !== next.createdAt ||
+            previous.kind !== next.kind || next.updatedAt < previous.updatedAt) fail("conflict");
+        // Undo and restore only flip the flag. Correct a revoked value after restoring it.
+        if ((previous.revoked || next.revoked) && !same(next, { ...previous, revoked: !previous.revoked,
+          updatedAt: next.updatedAt })) fail("conflict");
+      } else if (next.revoked) fail("invalid");
+      const { entries, mode, paused } = await entryTarget(next.goalId, next.resultId);
+      const current = await storage.get(key);
+      if (same(current, next)) return;
+      if (!same(current, previous) || mode.kind !== next.kind || (paused && !previous)) fail("conflict");
+      // Validate the proposed aggregate with the same decimal calculation as the board.
+      measure(mode, { entries: [...entries.filter(e => e.id !== next.id), next] });
+      await storage.set(key, next);
+    });
+  }
+
+  function save(next: Goal, previous?: Goal, preview?: Entry[]) {
     return write(async () => {
       checked(next);
       if (previous && (previous.id !== next.id || previous.createdAt !== next.createdAt)) fail("conflict");
@@ -354,6 +450,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (!current && previous) fail("not_found");
       if (current && (!previous || !same(current, previous))) fail("conflict");
       if (current && !compatible(current.progress, next.progress)) fail("conflict");
+      if (preview && !same(preview, await getEntries(next.id, null))) fail("conflict");
       if (next.summary && !current?.summary) await checkNoCreate(next.id);
       // A confirmation dialog may have stayed open while another frame edited a child.
       if (next.summary && !current?.summary && next.progress?.kind === "results" &&
@@ -369,7 +466,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     return goal;
   }
 
-  function saveResult(next: Result, previous?: Result) {
+  function saveResult(next: Result, previous?: Result, preview?: Entry[]) {
     return write(async () => {
       const { id, goalId, progress } = next;
       if (!isResult(next, goalId, id)) fail("invalid");
@@ -378,6 +475,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       const parent = await resultParent(goalId);
       if (same(current, next)) return;
       if (!same(current, previous) || !compatible(previous?.progress ?? null, progress)) fail("conflict");
+      if (preview && !same(preview, await getEntries(goalId, id))) fail("conflict");
       if (progress.kind === "milestone") {
         const prior = previous?.progress.kind === "milestone" ? previous.progress.doneAt : null;
         if (progress.doneAt !== prior && (!previous || parent.status !== "active")) fail("conflict");
@@ -386,7 +484,23 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  function removeResult(previous: Result) {
+  async function clearEntries(entries: Entry[]) {
+    for (const row of entries) {
+      const key = entryKey(row);
+      if (!same(await storage.get(key), row)) fail("conflict");
+      await storage.remove(key);
+    }
+  }
+
+  async function finishResultRemoval(goalId: string, id: string) {
+    const key = resultPrefix(goalId) + id;
+    if (!deletingResult(await storage.get(key), goalId, id)) fail("conflict");
+    await clearEntries(await getEntries(goalId, id));
+    if (!deletingResult(await storage.get(key), goalId, id)) fail("conflict");
+    await storage.remove(key);
+  }
+
+  function removeResult(previous: Result, confirmed: Entry[] = []) {
     return write(async () => {
       if (!isResult(previous, previous.goalId, previous.id)) fail("invalid");
       const key = resultPrefix(previous.goalId) + previous.id;
@@ -394,7 +508,11 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       await resultParent(previous.goalId);
       await checkNoCreate(previous.goalId, previous.id);
       if ((await linksFor(previous.goalId)).some(link => link.resultId === previous.id)) fail("linked");
-      await storage.remove(key);
+      const entries = await getEntries(previous.goalId, previous.id);
+      if (!same(entries, confirmed)) fail("conflict");
+      if (!entries.length) return storage.remove(key);
+      await storage.set(key, { version: 1, goalId: previous.goalId, id: previous.id, deleting: true });
+      await finishResultRemoval(previous.goalId, previous.id);
     });
   }
 
@@ -450,6 +568,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
   // a user can explicitly continue even after leaving and reloading the page.
   async function finishRemoval(id: string) {
     if (!deleting(await storage.get(prefix + id), id)) fail("conflict");
+    await clearEntries(await getEntries(id));
     for (const link of await linksFor(id)) {
       const key = linkPrefix + link.taskId;
       if (!same(await storage.get(key), link)) fail("conflict");
@@ -459,19 +578,22 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     await storage.remove(prefix + id);
   }
 
-  function remove(previous: Goal) {
+  function remove(previous: Goal, confirmed: Entry[] = []) {
     return write(async () => {
       const current = await get(previous.id);
       if (!current) fail("not_found");
       if (!same(current, previous)) fail("conflict");
       await checkNoCreate(previous.id);
-      const [results, links] = await Promise.all([getResults(previous.id), linksFor(previous.id)]);
-      if (!results.length && !links.length) return storage.remove(prefix + previous.id);
+      const [results, links, entries] = await Promise.all([getResults(previous.id), linksFor(previous.id), getEntries(previous.id)]);
+      if (!same(entries, confirmed)) fail("conflict");
+      if (!results.length && !links.length && !entries.length) return storage.remove(prefix + previous.id);
       await storage.set(prefix + previous.id, { version: 2, id: previous.id, deleting: true });
       await finishRemoval(previous.id);
     });
   }
 
   return { list, get, save, remove, getResults, saveResult, removeResult, saveLink, unlink, linkTarget, checkNoCreate,
+    getEntries, entryTarget, saveEntry,
+    retryResultRemoval: (goalId: string, id: string) => write(() => finishResultRemoval(goalId, id)),
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };
 }

@@ -10,7 +10,11 @@ const zh = {
   tasks: "事项", sum: "累加", latest: "更新", results: "关键结果", milestone: "手动里程碑",
   unset: "待设置", incomplete: "数据不完整", equal: "各项等权，未开始的结果也计入平均值。",
   emptyResults: "还没有关键结果。添加一项手动里程碑，达成后即可标记。",
-  noTasks: "暂无有效的计分事项。", noEntries: "暂无记录，当前值取起点。此版本尚不支持录入数值。",
+  noTasks: "暂无有效的计分事项。", noEntries: "暂无记录，当前值取起点。",
+  logEntry: "记录数值", editEntry: "编辑记录", recent: "最近记录", moreEntries: "显示更早记录",
+  undoEntry: "撤销", restoreEntry: "恢复", revoked: "已撤销", pausedEntries: "已暂停新增，仍可纠正已有记录。",
+  liveEntries: "下方为当前记录，变动不影响上方摘要。", resultCleanup: "有结果尚未删除完毕。", retryResult: "继续清理结果",
+  entryWarning: (n: number) => n ? `\n同时永久删除 ${n} 条数值记录（含已撤销的记录）。` : "",
   linkTask: "关联已有事项", linkHere: "关联事项", manageLink: "管理关联", taskList: "关联事项", direct: "目标下的事项",
   createTask: "新建事项", retryLink: "补关联", finishCreate: "完成清理", checkAgain: "核对并补关联", dismissCreate: "放弃恢复",
   unfinished: "该目标有未处理的新建事项，请先完成或放弃恢复。",
@@ -55,7 +59,11 @@ const en: typeof zh = {
   tasks: "Tasks", sum: "Accumulate", latest: "Latest value", results: "Key results", milestone: "Manual milestone",
   unset: "Setup needed", incomplete: "Incomplete data", equal: "Every result counts equally, including those not started.",
   emptyResults: "No key results yet. Add a manual milestone and mark it when you reach it.",
-  noTasks: "No eligible scored tasks.", noEntries: "No readings yet. The starting value is shown until recording is available.",
+  noTasks: "No eligible scored tasks.", noEntries: "No entries yet. The starting value is shown.",
+  logEntry: "Log value", editEntry: "Edit entry", recent: "Recent entries", moreEntries: "Show older entries",
+  undoEntry: "Undo", restoreEntry: "Restore", revoked: "Undone", pausedEntries: "Logging is paused. You can still correct existing entries.",
+  liveEntries: "These are current entries. Changes do not affect the snapshot above.", resultCleanup: "A result deletion is unfinished.", retryResult: "Resume cleanup",
+  entryWarning: n => n ? `\nThis also permanently deletes ${n} numeric entries, including undone ones.` : "",
   linkTask: "Link existing task", linkHere: "Link task", manageLink: "Manage link", taskList: "Linked tasks", direct: "Directly under this goal",
   createTask: "New task", retryLink: "Finish linking", finishCreate: "Finish cleanup", checkAgain: "Check and link", dismissCreate: "Dismiss recovery",
   unfinished: "Resolve or dismiss the pending task for this goal first.",
@@ -89,4 +97,4 @@ const en: typeof zh = {
 };
 
 export const strings = { zh, en };
-export type TextKey = Exclude<keyof typeof zh, "invalid" | "confirm" | "deletePrompt">;
+export type TextKey = Exclude<keyof typeof zh, "invalid" | "confirm" | "deletePrompt" | "entryWarning">;

@@ -7,8 +7,8 @@ const zh = {
   modeLabel: "进度方式", targetValue: "目标值", unitLabel: "单位",
   help: {
     "": "", tasks: "按一次性计分事项的完成比例计算。重复事项仅作为行动。",
-    sum: "从起点逐次累加，目标值必须高于起点。暂不支持添加记录。",
-    latest: "以最新读数为准，目标值可以低于起点。暂不支持添加记录。",
+    sum: "从起点累加每次增加的数值，目标值必须高于起点。",
+    latest: "按生效时间取最新读数，目标值可以低于起点。",
     results: "保存后在目标详情中添加结果。每项结果占比相同。",
     milestone: "在目标详情中手动标记达成或撤销。",
   },
@@ -29,8 +29,8 @@ const en: typeof zh = {
   modeLabel: "Tracking method", targetValue: "Target", unitLabel: "Unit",
   help: {
     "": "", tasks: "Based on the share of scored one-off tasks completed. Repeating tasks are actions only.",
-    sum: "Add amounts to the start value. The target must be higher. Logging isn't available yet.",
-    latest: "Use the latest reading. The target can be lower. Logging isn't available yet.",
+    sum: "Add each positive amount to the start value. The target must be higher.",
+    latest: "Use the most recent effective reading. The target can be lower.",
     results: "After saving, add results in goal details. Each counts equally.",
     milestone: "Mark or undo this milestone in goal details.",
   },

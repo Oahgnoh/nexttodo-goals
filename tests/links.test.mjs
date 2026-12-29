@@ -32,8 +32,8 @@ function setup() {
   const store = goalStore(storage, async id => native.has(id) ? taskView(native.get(id)) : undefined);
   const deleted = new Set();
   async function view(owner) {
-    const { links, results, incomplete } = await store.list();
-    const refs = { byGoal: groupLinks(links.values()), incomplete, deleted,
+    const { links, results, incomplete, entries } = await store.list();
+    const refs = { byGoal: groupLinks(links.values()), incomplete, deleted, entries,
       tasks: new Map([...native.values()].map(t => [t.id, taskView(t)])) };
     const inputs = inputsFor(owner.id, refs);
     return { inputs, ...progressOf(owner, results.get(owner.id) ?? [], inputs).evaluation };

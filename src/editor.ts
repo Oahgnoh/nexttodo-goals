@@ -1,6 +1,7 @@
 import { createGoal, editGoal, validDay, validate, type Goal, type GoalFields } from "./goals";
 import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
-import { measure, type Mode, type Numeric, type Result, type ResultMode } from "./progress";
+import { measure, type Mode, type Result, type ResultMode } from "./progress";
+import { isNumeric as numeric, parseNumber, type Entry } from "./entries";
 import { editorStrings, type EditorKey } from "./editor-strings";
 import "./style.css";
 import "./editor.css";
@@ -58,14 +59,7 @@ let pending = false;
 let saved = false;
 let lastAttempt: { draft: string; next: Goal } | undefined;
 
-function numeric(progress: Progress): progress is Numeric {
-  return progress?.kind === "sum" || progress?.kind === "latest";
-}
-
-function readNumber(input: HTMLInputElement) {
-  const text = input.value.trim();
-  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN;
-}
+let entries: Entry[] = [];
 
 function readProgress(): { progress: Progress } | { problem: EditorKey; control: HTMLElement } {
   // Preserve saved modes, including the milestone's completion time, even if a control was changed externally.
@@ -76,8 +70,8 @@ function readProgress(): { progress: Progress } | { problem: EditorKey; control:
   if (kind === "results" && !isResult) return { progress: { kind } };
   if (kind === "milestone" && isResult) return { progress: { kind, doneAt: null } };
   if (kind !== "sum" && kind !== "latest") return { problem: "conflict", control: mode };
-  const from = configured?.start ?? readNumber(baseline);
-  const to = readNumber(target);
+  const from = configured?.start ?? parseNumber(baseline.value);
+  const to = parseNumber(target.value);
   const scale = configured?.unit ?? unit.value.trim();
   if (!Number.isFinite(from)) return { problem: "badNumber", control: baseline };
   if (!Number.isFinite(to)) return { problem: "badNumber", control: target };
@@ -89,8 +83,8 @@ function readProgress(): { progress: Progress } | { problem: EditorKey; control:
 
 function impact(next: Progress, compact = false) {
   if (!numeric(configured) || !numeric(next) || next.target === configured.target) return "";
-  const before = measure(configured);
-  const after = measure(next);
+  const before = measure(configured, { entries });
+  const after = measure(next, { entries });
   // Only the host confirmation is limited to 500 characters. Keep full units in the live preview.
   const scale = compact && next.unit.length > 32 ? `${Array.from(next.unit).slice(0, 32).join("")}…` : next.unit;
   const value = (n: number | null) => n === null ? t.none : `${n} ${scale}`;
@@ -194,6 +188,9 @@ async function load() {
     }
     if (configured) mode.value = configured.kind;
     if (numeric(configured)) {
+      const current = await store.entryTarget(request.goalId, request.resultId ?? null);
+      measure(configured, { entries: current.entries });
+      entries = current.entries;
       baseline.value = String(configured.start);
       target.value = String(configured.target);
       unit.value = configured.unit;
@@ -241,7 +238,8 @@ async function submit() {
     const { goalId, resultId } = request;
     if (resultId) {
       if (!progress || progress.kind === "results") { issue = "conflict"; return; }
-      await store.saveResult({ version: 1, id: resultId, goalId, order, title: changes.name, due: changes.due, progress }, previousResult);
+      await store.saveResult({ version: 1, id: resultId, goalId, order, title: changes.name, due: changes.due, progress },
+        previousResult, summary ? entries : undefined);
     } else {
       if (progress?.kind === "milestone") { issue = "conflict"; return; }
       const values = { ...changes, progress };
@@ -251,7 +249,7 @@ async function submit() {
         const next = previous ? editGoal(previous, values, Date.now()) : createGoal(goalId, values, Date.now());
         lastAttempt = { draft: key, next };
       }
-      await store.save(lastAttempt.next, previous);
+      await store.save(lastAttempt.next, previous, summary ? entries : undefined);
     }
     saved = true;
     await ui.close(goalId);

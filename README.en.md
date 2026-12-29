@@ -1,6 +1,6 @@
 # Goals
 
-Create or link NextTodo tasks from goals or key results. Completing or reopening a task in NextTodo updates progress. You can also mark milestones and confirm completion to keep a dated snapshot.
+Log amounts and readings for goals and key results, or create and link NextTodo tasks. Progress reflects your entries and task status. Confirm completion to keep a dated snapshot.
 
 ## How to use
 
@@ -16,7 +16,16 @@ Choose Link existing task in goal details or Link to goal in a task’s More men
 
 For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Repeating tasks, links directly under a composite goal and non-task measurements only support Action only. Pausing a goal does not stop its tasks from updating progress.
 
-Accumulate and Latest value show the starting value until numeric logging is available. Accumulate requires a higher target; Latest value also supports decreasing targets. Review the impact before changing a target. For a different mode, start value or unit, create another goal or result.
+**Log values**
+
+Choose Log value on a numeric goal or key result. Set the effective date and time and optionally add a short note. Log as often as needed, even without a goal deadline. Checking off a task never logs a number; logging never completes a task.
+
+- **Accumulate**: enter only the positive amount added. For a 300-page book, log 60 and then 90 to reach 50%. Do not enter 150 for the second amount.
+- **Latest value**: enter the current reading. For a target of 80 down to 70 kg, a reading of 75 means 50%. Backfilling an earlier 78 does not replace 75. The latest effective time wins, with stable entry IDs breaking ties.
+
+Recent entries shows the newest effective time first. Edit an entry to correct the number, time or note. Undo excludes the entry without erasing it; Restore includes it once. Pausing stops new entries but allows corrections. If saving fails, retry in the same window. Dates use the fixed NextTodo time zone if available, otherwise the device zone. Each entry keeps its original local day and time.
+
+Review the impact before changing a target. For a different mode, start value or unit, create another goal or result. Deleting a goal or result permanently deletes its entries, including undone ones.
 
 Reaching 100% doesn't automatically finish a goal. Confirm completion to keep a snapshot. Reopening clears it and recalculates progress. Milestones can't be marked while paused. Archiving preserves progress and the previous status. Deleting a goal permanently removes its results too. If cleanup is interrupted, you can resume it later.
 
@@ -26,6 +35,6 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 Read tasks, folders and sharing: verify selections and folder access, display current task titles and status, and calculate progress. Links and temporary recovery records store identifiers, role, time and step, never task text.
 
-Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. Approve the new permission when updating; you can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
+Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal. Numeric entries are written only to plugin storage.
 
 If a task is missing without proof of deletion, its link is kept and the affected total is hidden. Restore folder access to recalculate, or unlink an obsolete reference manually.

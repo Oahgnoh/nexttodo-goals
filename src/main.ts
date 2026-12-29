@@ -2,6 +2,7 @@ import { completeGoal, progressOf, reopenGoal, reposition, same, transition, typ
 import type { Mode, Result, ResultMode, Score } from "./progress";
 import { connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
+import { isNumeric, type Entry } from "./entries";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, icon } from "./dom";
 import { strings, type TextKey } from "./strings";
@@ -14,6 +15,8 @@ const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" :
 let t = strings.zh;
 let board: Board;
 let taskFilter: TaskFilter = "allTasks";
+const pageSize = 5;
+let entryLimit = pageSize;
 let managing: string | null = null;
 let filter: Filter = "active";
 let selected: string | null = null;
@@ -143,6 +146,65 @@ async function resultDialog(goalId: string, resultId?: string) {
   if (await ui.dialog("editor", { title, args })) await refresh();
 }
 
+async function entryDialog(goalId: string, resultId: string | null, entryId?: string) {
+  const args: Record<string, string | null> = { goalId, resultId };
+  if (entryId) args.entryId = entryId;
+  const saved = await ui.dialog("entry", { title: entryId ? t.editEntry : t.logEntry, args });
+  await refresh();
+  if (saved && !entryId) {
+    const anchor = resultId ? document.getElementById(`result-${resultId}`) : main.querySelector(".score-panel");
+    anchor?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function recentEntries(goal: Goal, items: Result[], rows: Entry[]) {
+  const section = el("section", "entries", el("h2", "", `${t.recent} · ${rows.length}`));
+  if (goal.summary) section.append(el("p", "basis", t.liveEntries));
+  else if (goal.status === "paused") section.append(el("p", "basis", t.pausedEntries));
+  if (!rows.length) section.append(el("p", "basis", board.incomplete.has(goal.id) ? t.incomplete : t.noEntries));
+  const results = new Map(items.map(r => [r.id, r]));
+  for (const row of rows.slice(0, entryLimit)) {
+    const result = row.resultId === null ? undefined : results.get(row.resultId);
+    const mode = result?.progress ?? goal.progress;
+    if (!isNumeric(mode)) continue;
+    const value = `${row.kind === "sum" ? "+" : ""}${row.value} ${mode.unit}`;
+    const time = `${row.day} ${row.time}`;
+    const heading = el("div", "pair", el("strong", "entry-value", value), el("time", "muted", time));
+    const line = el("article", row.revoked ? "entry revoked" : "entry", heading);
+    if (result) line.append(el("p", "basis", result.title));
+    if (row.note) line.append(el("p", "entry-note", row.note));
+    if (row.revoked) line.append(el("span", "kind", t.revoked));
+    if (!goal.summary) {
+      const controls = el("div", "actions");
+      function button(key: TextKey, fn: () => Promise<void>) {
+        const button = el("button", "row-action", t[key]);
+        button.id = `${key}-${row.id}`;
+        button.setAttribute("aria-label", `${t[key]} · ${time} · ${shortName(value)}`);
+        button.onclick = () => void run(fn);
+        controls.append(button);
+      }
+      if (!row.revoked) button("editEntry", () => entryDialog(goal.id, row.resultId, row.id));
+      button(row.revoked ? "restoreEntry" : "undoEntry", async () => {
+        try {
+          await store.saveEntry({ ...row, revoked: !row.revoked, updatedAt: Math.max(row.updatedAt, Date.now()) }, row);
+        } finally { await refresh(); }
+      });
+      line.append(controls);
+    }
+    section.append(line);
+  }
+  if (rows.length > entryLimit) section.append(action("moreEntries", "chevron-down", () => {
+    const next = entryLimit;
+    entryLimit += pageSize;
+    draw();
+    const first = main.querySelectorAll<HTMLElement>(".entry")[next];
+    first.tabIndex = -1;
+    first.focus({ preventScroll: true });
+    first.scrollIntoView({ block: "nearest" });
+  }));
+  return el("nt-card", "", section);
+}
+
 async function linkDialog(goalId?: string, resultId: string | null = null, existing?: string) {
   const taskId = existing ?? await ui.pickTask().catch(error => {
     if (["missing", "forbidden"].includes(errorKey(error))) throw Object.assign(new Error(), { code: "unavailable" });
@@ -241,6 +303,9 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
     document.getElementById(row.id)?.scrollIntoView({ block: "nearest" });
   }
   const actions = el("div", "result-actions");
+  if (isNumeric(progress) && goal.status === "active") {
+    actions.append(control("logEntry", () => void run(() => entryDialog(goal.id, id))));
+  }
   if (canCreate(goal)) actions.append(control("createTask", () => void run(() => newTask(goal.id, id))));
   if (progress.kind === "tasks") actions.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
   if (progress.kind === "milestone" && goal.status === "active") {
@@ -274,10 +339,11 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
         main.querySelector(".alert")?.scrollIntoView({ block: "nearest" });
         return;
       }
-      if (!await ui.confirm(t.deletePrompt(shortName(item.title)))) return;
-      await store.removeResult(item);
+      const rows = board.entries.get(goal.id)?.filter(e => e.resultId === id) ?? [];
+      if (!await ui.confirm(t.deletePrompt(shortName(item.title)) + t.entryWarning(rows.length))) return;
+      try { await store.removeResult(item, rows); }
+      finally { await refresh(); }
       managing = null;
-      await refresh();
     })));
     row.append(tools);
   }
@@ -289,11 +355,13 @@ function details(goal: Goal) {
   const { results: items, evaluation, legacy } = viewOf(goal);
   const { score, parts } = evaluation;
   const links = board.byGoal.get(goal.id) ?? [];
+  const entries = board.entries.get(goal.id) ?? [];
   // Re-read after the user confirms: another device may have undone completion,
   // changed the links or narrowed access while the prompt was open.
   async function freeze(action: "complete" | "archive") {
     const fresh = await loadBoard();
-    if (!same(links, fresh.byGoal.get(goal.id) ?? []) || !same(evaluation, viewOf(goal, fresh).evaluation)) {
+    if (!same(links, fresh.byGoal.get(goal.id) ?? []) || !same(entries, fresh.entries.get(goal.id) ?? []) ||
+        !same(evaluation, viewOf(goal, fresh).evaluation)) {
       throw Object.assign(new Error(), { code: "conflict" });
     }
     const inputs = inputsFor(goal.id, fresh);
@@ -322,8 +390,8 @@ function details(goal: Goal) {
       el("strong", "percentage", scoreText(score))));
     if (score.percent !== null) panel.append(track(score));
     if (score.state !== "incomplete") panel.append(el("p", "basis", caption(mode, score)));
-    if (mode.kind === "sum" || mode.kind === "latest" || items.some(r => "unit" in r.progress)) {
-      panel.append(el("p", "basis", t.noEntries));
+    if (isNumeric(mode) && !goal.summary && goal.status === "active") {
+      panel.append(action("logEntry", "plus", () => void run(() => entryDialog(goal.id, null)), "tonal"));
     }
     if (score.achieved && goal.status === "active" && !archived) {
       panel.append(el("div", "finish", el("span", "met", t.ready), action("complete", "check", () => void run(async () => {
@@ -357,9 +425,9 @@ function details(goal: Goal) {
     if (score.state !== "incomplete") buttons.append(change("archive", "flag", "text"));
   }
   const remove = action("remove", "trash-2", () => void run(async () => {
-    if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
-    await store.remove(goal);
-    await refresh();
+    if (!await ui.confirm(t.confirm(shortName(goal.name)) + t.entryWarning(entries.length))) return;
+    try { await store.remove(goal, entries); }
+    finally { await refresh(); }
   }), "danger");
   const page = el("section", "detail", header, el("nt-card", "", body));
   if (mode?.kind === "results") {
@@ -370,6 +438,7 @@ function details(goal: Goal) {
     items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index])));
     page.append(el("nt-card", "", section));
   }
+  if (isNumeric(mode) || items.some(r => isNumeric(r.progress))) page.append(recentEntries(goal, items, entries));
   if (!goal.summary || links.length) {
     const bar = el("div", "pair", el("h2", "", t.taskList, ` · ${links.length}`));
     if (!goal.summary) {
@@ -416,6 +485,7 @@ function registerBack() {
 
 function openGoal(goal: Goal) {
   listOffset = window.scrollY;
+  entryLimit = pageSize;
   taskFilter = "allTasks";
   selected = goal.id;
   filter = category(goal);
@@ -448,6 +518,11 @@ function draw() {
     if (board?.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
       await store.retryRemoval(board.cleanup[0]);
       await refresh();
+    }))));
+    const cleanup = board?.resultCleanup[0];
+    if (cleanup) body.append(el("div", "alert", t.resultCleanup, action("retryResult", "rotate-ccw", () => void run(async () => {
+      try { await store.retryResultRemoval(cleanup.goalId, cleanup.id); }
+      finally { await refresh(); }
     }))));
     for (const item of board?.creates ?? []) {
       if (!active || active.id === item.link.goalId) body.append(recovery(item));

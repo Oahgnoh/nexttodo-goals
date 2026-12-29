@@ -3,12 +3,13 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, finishDialog;
   let tasks = [], denied = false, pickedTask = null;
   let folders = [], shares = [], writable = true, pickedFolder = null;
+  let prefs = {};
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
 
   function mount(source, initial) {
@@ -84,7 +85,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, inject }) {
     switch (method) {
       case "context": if (fromMain) context = first; return;
       case "dialog": {
-        const sourceHtml = first === "editor" ? editorHtml : first === "link" ? linkHtml : first === "create-task" ? createHtml : null;
+        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml }[first];
         if (!fromMain || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
@@ -93,7 +94,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, inject }) {
         return;
       }
       case "close": if (!fromMain) closeEditor(first); return;
-      case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders,
+      case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, prefs,
         dependencies: [], completions: [], shares, people: [], attachments: [] });
       case "apply": {
         const error = createTask(first);
@@ -115,6 +116,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, inject }) {
       }
       // Test controls only. Native changes never pass through the plugin write counter.
       case "applied": return reply(attempts);
+      case "prefs": prefs = first; notify(); break;
       case "folders": folders = first; shares = second; notify(); break;
       case "chooseFolder": pickedFolder = first; break;
       case "writable": writable = first; notify(); break;
@@ -142,6 +144,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, inject }) {
         else store.set(first, second);
         writes++;
         notify();
+        if (method === "set" && first.startsWith("entry:") && failAt("entryReply")) return;
         break;
       case "seed":
         if (second) store.clear();
@@ -176,7 +179,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, inject }) {
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -204,7 +207,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml) {
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -212,6 +215,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml) {
     openEditor: () => dialog("editor"),
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),
+    openEntry: () => dialog("entry"),
     async openMenu(taskId) {
       await page.evaluate(id => window.mockHost.openMenu(id), taskId);
       return ready("link-menu");

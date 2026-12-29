@@ -1,5 +1,6 @@
 import type { Context, Nt } from "@nexttodo/plugin";
 import { goalStore } from "./goals";
+import { calendarZone } from "./entry-time";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 
@@ -9,7 +10,7 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 };
 
 // Only the creation dialog needs the native writer. Board recovery uses storage only.
-export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "open"> = nt.ui;
+export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTime" | "pickTask" | "pickFolder" | "open"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
 export const createDialog = () => taskCreation(nt, store);
 export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>
@@ -18,6 +19,12 @@ export const { saveLink, unlink } = store;
 export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;
 export const formatDate = (value: string) => nt.format.date(value).catch(() => value);
+
+// prefs.time_zone is the last device's zone for server notifications, not a user override.
+export async function entryZone() {
+  const fixed = await nt.data().then(data => data.prefs?.fixed_time_zone, () => undefined);
+  return calendarZone(fixed);
+}
 
 export function linkRequest(): { taskId: string; goalId?: string; resultId?: string | null } | undefined {
   const { place, task, args } = nt.context;

@@ -95,6 +95,17 @@ dd { text-align: end; }
 .pair .percentage { max-width: 100%; margin-inline-start: auto; }
 .pair h2 { font-size: 1rem; font-weight: var(--nt-title-weight); }
 .score-panel { margin-top: var(--gap); }
+.score-panel #logEntry { margin-top: var(--half); }
+.entries { padding: var(--gap); }
+.entries h2 { font-size: 1rem; font-weight: var(--nt-title-weight); }
+.entry { margin-top: var(--half); padding-top: var(--gap); border-top: 1px solid var(--nt-outline-variant); }
+.entry time, .entry .kind { font-size: .85rem; }
+.entry-value { color: var(--nt-primary); font-variant-numeric: tabular-nums; }
+.entry-note { white-space: pre-wrap; user-select: text; margin-block: var(--half); }
+.entry.revoked .entry-value { color: var(--nt-text-variant); text-decoration: line-through; }
+.entry .kind { display: inline-block; margin-top: var(--half); }
+.entry .actions { justify-content: flex-end; }
+.row-action.logEntry { background: var(--nt-primary-container); color: var(--nt-on-primary-container); }
 .score-panel strong { font-size: 1.35rem; }
 .basis, .snapshot, .result-meta { font-size: .85rem; color: var(--nt-text-variant); line-height: 1.5; }
 .basis, .finish, .met { margin-top: var(--half); }

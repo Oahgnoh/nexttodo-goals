@@ -2,11 +2,11 @@ import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, Ta
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
 type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "user">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close">;
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
 type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" |
-  "linkWrite" | "pendingRemove" | "exitAfterApply";
+  "linkWrite" | "pendingRemove" | "exitAfterApply" | "entryReply";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
@@ -16,7 +16,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   const deletions = new Set<(task: Events["task.deleted"]) => void>();
   const backs: Array<() => void> = [];
   const unexpected: string[] = [], toasts: string[] = [], confirms: string[] = [], opened: string[] = [];
-  let confirmed = false, date: string | null = null;
+  let confirmed = false, date: string | null = null, time: string | null = null;
   let look: Awaited<ReturnType<MockUi["pickLook"]>> = null;
 
   let sequence = 0;
@@ -63,6 +63,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     async toast(text) { toasts.push(text); },
     async confirm(text) { confirms.push(text); const answer = confirmed; confirmed = false; return answer; },
     async pickDate() { const answer = date; date = null; return answer; },
+    async pickTime({ at }) { if (!(at instanceof Element)) return forbidden("ui.pickTime.at"); const answer = time; time = null; return answer; },
     async pickLook() { const answer = look; look = null; return answer; },
     pickTask: () => call<TaskId | null>("pickTask"),
     pickFolder: () => call<FolderId | null>("pickFolder"),
@@ -113,6 +114,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     get deletionListeners() { return deletions.size; },
     confirm(answer: boolean) { confirmed = answer; },
     pickDate(answer: string | null) { date = answer; },
+    pickTime(answer: string | null) { time = answer; },
+    prefs: (values: Data["prefs"]) => call("prefs", values),
     pickLook(answer: typeof look) { look = answer; },
     pickTask: (id: TaskId | null) => call("chooseTask", id),
     pickFolder: (id: FolderId | null) => call("chooseFolder", id),
