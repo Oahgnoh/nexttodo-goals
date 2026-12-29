@@ -12,6 +12,7 @@ const editorHtml = strFromU8(files[manifest.dialogs[0].file]);
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = strFromU8(files[manifest.dialogs[2].file]);
 const entryHtml = strFromU8(files[manifest.dialogs[3].file]);
+const weightsHtml = strFromU8(files[manifest.dialogs[4].file]);
 const panelHtml = strFromU8(files[manifest.panels[0].file]);
 const detailHtml = strFromU8(files[manifest.panels[1].file]);
 const backgroundHtml = strFromU8(files[manifest.background]);
@@ -32,7 +33,7 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
@@ -40,7 +41,7 @@ async function start(t) {
 }
 
 test("ZIP has S08 detail/background pages; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json"]);
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "weights.html"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.screens, ["phone", "computer"]);
@@ -57,12 +58,12 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   assert.equal(manifest.network, undefined);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
   assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" },
-    { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }]);
+    { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }, { id: "weights", file: "weights.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
   assert.deepEqual(manifest.panels, [{ id: "goal-next", at: "next", file: "next.html" },
     { id: "task-goal", at: "detail", file: "detail.html" }]);
   assert.doesNotMatch(panelHtml, /\bnt\.filter\b|\.filter\.set\(/);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml]) {
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml]) {
     assert.doesNotMatch(page, /\.badges\b/);
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
@@ -73,7 +74,7 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   assert.match(backgroundHtml, /<script type="module">/);
   assert.match(backgroundHtml, /\.badges/);
   assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create/);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml]) {
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml]) {
     assert.doesNotMatch(page, /\bnt\.(?:notify|ai)\b/);
     assert.doesNotMatch(page, /["'`]completion\.(?:update|delete|restore|undo)["'`]/);
   }
@@ -466,6 +467,7 @@ async function matrix(host, frame, scene, check) {
               parts: main.querySelectorAll(".result").length,
               taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
               logging: main.id === "entry-form", entries: main.querySelectorAll(".entry").length,
+              weighting: main.id === "weights-form", weights: main.querySelectorAll(".weight-row").length,
               panel: main.id === "goal-next", taskGoal: main.id === "task-goal", steps: main.querySelectorAll(".step").length,
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
             };
@@ -484,6 +486,7 @@ async function matrix(host, frame, scene, check) {
           if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
           else if (state.taskGoal) assert.equal(state.title, language === "zh" ? "事项目标" : "Task goal", where);
           else if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
+          else if (state.weighting) assert.equal(state.title, language === "zh" ? "结果权重" : "Result weights", where);
           else if (state.logging) assert.equal(state.title, state.text, where);
           else if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
           if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
@@ -2462,4 +2465,321 @@ test("S11 visual matrix: empty period, selector, long units, large repeat histor
   await panel.waitForSelector(".detail-period", { state: "detached" });
   await waitScore(frame, "Incomplete data");
   await matrix(host, frame, "hidden frequency source", (s, lang, where) => assert.equal(s.percentage, lang === "zh" ? "数据不完整" : "Incomplete data", where));
+});
+
+const assigned = { a: 40, b: 20, c: 40 };
+function weightData(weights, values = [50, 80, 60]) {
+  const progress = weights ? { kind: "results", weights } : { kind: "results" };
+  const data = { "goal:h": { ...combo, progress } };
+  for (const [index, value] of values.entries()) {
+    const id = String.fromCharCode(97 + index);
+    data[`result:h:${id}`] = { ...submission, id, order: index, title: `章节 ${id}`, progress: { ...pageMode, target: 100 } };
+    data[`entry:h:${id}`] = { version: 1, id, goalId: "h", resultId: id, kind: "sum", value, day: "2027-01-02",
+      time: "09:00", at: Date.parse("2027-01-02T01:00Z"), createdAt: 120, updatedAt: 120, note: "", revoked: false };
+  }
+  return data;
+}
+async function weightedHost(t, data) {
+  const host = await periodHost(t);
+  await seedData(host.frame, data);
+  await click(host.frame, "goal-h");
+  await host.frame.waitForSelector(".score-panel");
+  return host;
+}
+async function weightWindow(host, button = "weights") {
+  if (button) await click(host.frame, button);
+  const dialog = await host.openWeights();
+  await dialog.waitForSelector("#weight-save");
+  return dialog;
+}
+async function fillWeights(dialog, percentages) {
+  await dialog.selectOption("#weight-mode", "custom");
+  for (const [i, n] of percentages.entries()) await dialog.fill(`#weight-${i}`, String(n));
+}
+async function closeWeights(host, form, button = "weight-save") {
+  assert.deepEqual(await form.evaluate(() => mockNt.unexpected), []);
+  await click(form, button);
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
+}
+
+test("S12 default equal, live contributions, invalid drafts, cancel, failure retry and revert to equal", async t => {
+  const data = weightData();
+  const host = await weightedHost(t, data);
+  let { frame } = host;
+  await waitScore(frame, "63%");
+  const form = await weightWindow(host);
+  assert.equal(await form.inputValue("#weight-mode"), "equal");
+  await fillWeights(form, [40, 20, 40]);
+  assert.equal(await form.innerText("#weight-total"), "权重合计 100%");
+  assert.equal(await form.innerText("#weight-score"), "预计进度 60%");
+  assert.deepEqual(await form.locator(".weight-points").allTextContents(), ["进度 50% · 贡献 20 个百分点", "进度 80% · 贡献 16 个百分点", "进度 60% · 贡献 24 个百分点"]);
+  await waitScore(frame, "63%");
+  await closeWeights(host, form, "weight-cancel");
+  assert.deepEqual(await snapshot(frame), data);
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  const edit = await weightWindow(host);
+  await fillWeights(edit, [40, 20, 40]);
+  for (const bad of ["", "-5", "0", "20.001", "NaN", "19.99", "20.01"]) {
+    await edit.fill("#weight-1", bad);
+    await click(edit, "weight-save");
+    await edit.waitForSelector("#weight-error");
+    assert.equal(await edit.innerText("#weight-score"), "");
+    assert.equal(await focus(edit), ["19.99", "20.01"].includes(bad) ? "weight-0" : "weight-1");
+    assert.equal(await edit.evaluate(() => {
+      const field = document.activeElement.getBoundingClientRect();
+      const warning = document.querySelector("#weight-error").getBoundingClientRect();
+      return field.top >= 0 && warning.bottom <= innerHeight;
+    }), true, `show the error beside the focused input: ${bad}`);
+  }
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await edit.fill("#weight-1", "20");
+  await edit.evaluate(() => mockNt.failNext("set"));
+  await edit.press("#weight-1", "Enter");
+  await waitText(edit, "#weight-error", "已保留");
+  assert.equal(await edit.inputValue("#weight-1"), "20");
+  assert.deepEqual(await snapshot(frame), data);
+  await closeWeights(host, edit);
+  await waitScore(frame, "60%");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+  assert.deepEqual((await snapshot(frame))["goal:h"].progress.weights, assigned);
+  assert.equal(await frame.innerText("#result-b .result-weight"), "权重 20% · 贡献 16 个百分点");
+  await act(frame, "manage-b");
+  await act(frame, "moveUp-b");
+  assert.equal(await frame.locator(".result").first().getAttribute("id"), "result-b");
+  await waitScore(frame, "60%");
+  frame = await host.reload();
+  await waitText(frame, "#goal-h .percentage", "60%");
+  await click(frame, "goal-h");
+  const reset = await weightWindow(host);
+  assert.equal(await reset.inputValue("#weight-0"), "20");
+  await reset.selectOption("#weight-mode", "equal");
+  await waitText(reset, "#weight-score", "63%");
+  await closeWeights(host, reset);
+  await waitScore(frame, "63%");
+  assert.deepEqual((await snapshot(frame))["goal:h"].progress, { kind: "results" });
+});
+
+test("S12 adding and deleting custom results first require reviewing a full new assignment; back cancels both", async t => {
+  const data = weightData(assigned);
+  const host = await weightedHost(t, data);
+  const { frame } = host;
+  async function add() {
+    const child = await open(host, "addResult");
+    await child.fill("#name", "提交验收");
+    assert.match(await child.innerText("#save"), /分配权重/);
+    await click(child, "save");
+    return weightWindow(host, null);
+  }
+  const first = await add();
+  assert.equal(await first.inputValue("#weight-3"), "");
+  assert.equal(await first.innerText("#weight-total"), "有效权重小计 100%");
+  assert.equal(await first.innerText("#weight-score"), "");
+  assert.match(await first.innerText("#weight-change"), /待添加.*提交验收/);
+  await first.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.deepEqual(await snapshot(frame), data);
+  const second = await add();
+  await second.fill("#weight-3", "20");
+  await click(second, "weight-save");
+  await waitText(second, "#weight-total", "120%");
+  assert.deepEqual(await snapshot(frame), data);
+  await second.fill("#weight-2", "20");
+  await waitText(second, "#weight-score", "48%");
+  await closeWeights(host, second);
+  await waitScore(frame, "48%");
+  const added = await snapshot(frame);
+  const result = Object.values(added).find(r => r.title === "提交验收");
+  assert.deepEqual(added["goal:h"].progress.weights, { a: 40, b: 20, c: 20, [result.id]: 20 });
+  assert.equal(added["goal:h"].allocationChange, undefined);
+  await act(frame, "manage-b");
+  const cancel = await weightWindow(host, "deleteResult-b");
+  await waitText(cancel, "#weight-total", "80%");
+  await closeWeights(host, cancel, "weight-cancel");
+  assert.deepEqual(await snapshot(frame), added);
+  const remove = await weightWindow(host, "deleteResult-b");
+  await waitText(remove, "#weight-change", "永久删除 1 条");
+  await fillWeights(remove, [40, 40, 20]);
+  await waitText(remove, "#weight-score", "44%");
+  await click(remove, "weight-save"); // Reject the destructive confirmation.
+  await remove.waitForSelector("#weight-save:not([disabled])");
+  assert.deepEqual(await snapshot(frame), added);
+  await remove.evaluate(() => mockNt.confirm(true));
+  await closeWeights(host, remove);
+  await waitScore(frame, "44%");
+  const removed = await snapshot(frame);
+  assert.equal(removed["result:h:b"], undefined);
+  assert.equal(removed["entry:h:b"], undefined);
+  assert.deepEqual(removed["entry:h:a"], data["entry:h:a"]);
+  assert.deepEqual(removed["goal:h"].progress.weights, { a: 40, c: 40, [result.id]: 20 });
+});
+
+test("S12 partial deletion preserves the reviewed allocation for explicit cleanup after restart", async t => {
+  const data = weightData(assigned);
+  const host = await weightedHost(t, data);
+  await act(host.frame, "manage-b");
+  const form = await weightWindow(host, "deleteResult-b");
+  await fillWeights(form, [37.25, 62.75]);
+  await waitText(form, "#weight-score", "56%");
+  await form.evaluate(async () => { await mockNt.failNext("remove"); mockNt.confirm(true); });
+  await click(form, "weight-save");
+  await waitText(form, "#weight-error", "尚未删除完毕");
+  assert.equal(await form.isVisible("#weight-save"), false);
+  assert.equal(await form.innerText("#weight-cancel"), "关闭");
+  await closeWeights(host, form, "weight-cancel");
+  const before = await snapshot(host.frame);
+  assert.equal(before["result:h:b"].deleting, true);
+  assert.deepEqual(before["entry:h:b"], data["entry:h:b"]);
+  const frame = await host.reload();
+  await frame.waitForSelector("#retryResult");
+  assert.deepEqual(await snapshot(frame), before);
+  await act(frame, "retryResult");
+  await click(frame, "goal-h");
+  await waitScore(frame, "56%");
+  assert.match(await frame.innerText("#result-a .result-weight"), /37\.25%/);
+  assert.equal((await snapshot(frame))["entry:h:b"], undefined);
+  const editor = await open(host, "edit");
+  await editor.fill("#name", "重新命名");
+  await saveForm(host, editor);
+  const saved = (await snapshot(frame))["goal:h"];
+  assert.equal(saved.allocationChange, undefined);
+  assert.deepEqual(saved.progress.weights, { a: 37.25, c: 62.75 });
+});
+
+test("S12 deleting the last result resets to empty equal shares only after confirmation", async t => {
+  const data = weightData({ a: 100 }, [50]);
+  const host = await weightedHost(t, data);
+  const { frame } = host;
+  await act(frame, "manage-a");
+  const form = await weightWindow(host, "deleteResult-a");
+  await waitText(form, "#weight-change", "恢复默认等权");
+  assert.equal(await form.isVisible("#weight-preview"), false);
+  await form.evaluate(() => mockNt.confirm(true));
+  await closeWeights(host, form);
+  await waitScore(frame, "待设置");
+  assert.deepEqual((await snapshot(frame))["goal:h"].progress, { kind: "results" });
+  assert.equal(await frame.locator("#weights,.result,#complete").count(), 0);
+});
+
+test("S12 host undo, scope and recovery update both surfaces; snapshots survive reload and reopen uses saved weights", async t => {
+  const data = weightData({ a: 40, b: 60 }, [100]);
+  data["result:h:b"] = { ...submission, id: "b", order: 1 };
+  data["link:a"] = { ...rowLink("a"), goalId: "h", resultId: "b" };
+  const host = await weightedHost(t, data);
+  let frame = host.frame;
+  await native(frame, [a]);
+  await waitScore(frame, "100%");
+  const panel = await host.openDetail("a");
+  await waitText(panel, ".detail-value", "100%");
+  const undo = [{ ...a, status: "ready" }];
+  await native(frame, undo);
+  await waitScore(frame, "40%");
+  await waitText(panel, ".detail-value", "40%");
+  await host.closeDetail();
+  const draft = await weightWindow(host);
+  await fillWeights(draft, [25, 75]);
+  await waitText(draft, "#weight-score", "25%");
+  await native(frame, [], true);
+  await waitScore(frame, "数据不完整");
+  await waitText(draft, "#weight-score", "数据不完整");
+  await click(draft, "weight-save");
+  assert.deepEqual(await snapshot(frame), data);
+  await native(frame, [a]);
+  await waitText(draft, "#weight-score", "100%");
+  assert.equal(await draft.inputValue("#weight-0"), "25");
+  await closeWeights(host, draft, "weight-cancel");
+  await waitScore(frame, "100%");
+  await act(frame, "complete", true);
+  const saved = await snapshot(frame);
+  await native(frame, undo);
+  frame = await host.reload();
+  await click(frame, "filter-completed");
+  await click(frame, "goal-h");
+  await waitScore(frame, "100%");
+  assert.match(await frame.innerText("#result-b .result-weight"), /贡献 60/);
+  assert.equal(await frame.locator("#weights,#addResult").count(), 0);
+  assert.deepEqual(await snapshot(frame), saved);
+  await act(frame, "reopen", true);
+  await waitScore(frame, "40%");
+  assert.match(await frame.innerText("#result-b .result-weight"), /贡献 0/);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("S12 pre-weight archived summary stays frozen and unchanged when another goal is reweighted", async t => {
+  const data = weightData();
+  const old = { ...combo, id: "old", archivedAt: 200, updatedAt: 200, summary: {
+    at: 200, results: ["a", "b"].map((id, order) => ({ ...submission, id, order, goalId: "old" })),
+    evaluation: {
+      score: { state: "ready", ratio: 0.25, percent: 25, achieved: false, current: 0, total: 2 },
+      parts: [{ state: "ready", ratio: 0.5, percent: 50, achieved: false, current: 1, total: 2 },
+        { state: "unset", ratio: null, percent: null, achieved: false, current: null, total: null }],
+    },
+  } };
+  data["goal:old"] = old;
+  const host = await weightedHost(t, data);
+  const form = await weightWindow(host);
+  await fillWeights(form, [40, 20, 40]);
+  await closeWeights(host, form);
+  await waitScore(host.frame, "60%");
+  const frame = await host.reload();
+  await click(frame, "filter-archived");
+  await click(frame, "goal-old");
+  await waitScore(frame, "25%");
+  assert.match(await frame.innerText(".score-panel .basis"), /等权/);
+  assert.equal(await frame.locator("#weights,.result-weight").count(), 0);
+  assert.deepEqual((await snapshot(frame))["goal:old"], old);
+});
+
+test("S12 stale roster cannot overwrite remote changes and mismatched IDs require explicit repair", async t => {
+  const data = weightData(assigned);
+  const host = await weightedHost(t, data);
+  const { frame } = host;
+  const stale = await weightWindow(host);
+  await fillWeights(stale, [30, 20, 50]);
+  const more = { ...submission, id: "d", order: 3, title: "远端加入" };
+  await frame.evaluate(row => mockNt.seed({ "result:h:d": row }), more);
+  await waitText(stale, "#weight-error", "已更改");
+  assert.equal(await stale.isVisible("#weight-save"), false);
+  await closeWeights(host, stale, "weight-cancel");
+  await waitScore(frame, "数据不完整");
+  assert.equal(await frame.locator("#archive,#complete").count(), 0);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  const repair = await weightWindow(host);
+  await fillWeights(repair, [20, 20, 20, 40]);
+  await closeWeights(host, repair);
+  await waitScore(frame, "38%");
+});
+
+test("S12 visual matrix: empty, weighted, custom form, errors and long titles across 40 results", async t => {
+  const host = await weightedHost(t, { "goal:h": combo });
+  const { frame } = host;
+  await matrix(host, frame, "empty results without weights", (s, _, where) => assert.equal(s.parts, 0, where));
+  await seedData(frame, weightData(assigned));
+  await waitScore(frame, "60%");
+  await matrix(host, frame, "weighted breakdown", (s, _, where) => assert.equal(s.percentage, "60%", where));
+  const form = await weightWindow(host);
+  await matrix(host, form, "custom weights", (s, _, where) => assert.equal(s.weights, 3, where));
+  await form.fill("#weight-1", "-1");
+  await matrix(host, form, "invalid weight", (s, _, where) => assert.equal(s.weights, 3, where));
+  assert.equal(await form.inputValue("#weight-1"), "-1");
+  await closeWeights(host, form, "weight-cancel");
+  const weights = {}, many = { "goal:h": { ...combo, name: longName, progress: { kind: "results", weights } } };
+  for (let i = 0; i < 40; i++) {
+    const id = `r${i}`;
+    weights[id] = 2.5;
+    many[`result:h:${id}`] = { ...submission, id, order: i, title: `${i} · ${longName}` };
+  }
+  await seedData(frame, many);
+  await frame.waitForSelector("#result-r39");
+  const large = await weightWindow(host);
+  await matrix(host, large, "long allocations", (s, _, where) => assert.deepEqual([s.weights, s.scrolled], [40, true], where));
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  await large.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await large.focus("#weight-38");
+  await host.page.keyboard.press("Tab");
+  assert.equal(await focus(large), "weight-39");
+  assert.equal(await large.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await large.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.deepEqual(await snapshot(frame), many);
 });

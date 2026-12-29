@@ -3,7 +3,7 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
@@ -94,7 +94,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         if (fromDetail) detail.task = first.task;
         return;
       case "dialog": {
-        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml }[first];
+        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml, weights: weightsHtml }[first];
         if ((!fromMain && !fromDetail) || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
@@ -237,7 +237,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -265,7 +265,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -274,6 +274,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),
     openEntry: () => dialog("entry"),
+    openWeights: () => dialog("weights"),
     async openPanel() {
       await page.evaluate(() => window.mockHost.openPanel());
       return ready("goal-next");

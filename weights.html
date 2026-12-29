@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Result weights</title>
+  </head>
+  <body>
+    <main id="weights-form">
+      <h1 id="weight-goal"></h1>
+      <p id="weight-change"></p>
+      <div id="weight-fields" hidden>
+        <label for="weight-mode" id="weight-label"></label>
+        <select id="weight-mode" aria-describedby="weight-help">
+          <option value="equal"></option>
+          <option value="custom"></option>
+        </select>
+        <p class="basis" id="weight-help"></p>
+        <div id="weight-rows"></div>
+      </div>
+      <footer>
+        <div id="weight-preview" role="status" hidden>
+          <span id="weight-total"></span>
+          <strong id="weight-score"></strong>
+        </div>
+        <p class="alert" id="weight-error" role="alert" hidden></p>
+        <div class="actions">
+          <nt-button variant="text" id="weight-cancel"></nt-button>
+          <nt-button id="weight-save" hidden></nt-button>
+        </div>
+      </footer>
+    </main>
+    <script type="module" src="./src/weights-form.ts"></script>
+  </body>
+</html>

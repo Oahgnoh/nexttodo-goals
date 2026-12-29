@@ -58,6 +58,7 @@ let previousResult: Result | undefined;
 let order = 0;
 type Progress = Mode | ResultMode | null;
 let configured: Progress = null;
+let allocateNewResult = false;
 let appearance: Pick<GoalFields, "icon" | "color"> = { icon: null, color: null };
 let t = editorStrings.zh;
 let issue: EditorKey | null = null;
@@ -179,7 +180,7 @@ function labels() {
   }
   error.hidden = !issue;
   error.textContent = issue ? t[issue] : "";
-  save.textContent = fields.hidden ? t.retry : pending ? t.saving : t.save;
+  save.textContent = fields.hidden ? t.retry : pending ? t.saving : allocateNewResult ? t.reviewWeights : t.save;
   save.hidden = saved || (fields.hidden && !issue);
   cancel.textContent = saved ? t.close : t.cancel;
   for (const button of [save, cancel]) button.toggleAttribute("disabled", pending);
@@ -222,6 +223,7 @@ async function load() {
         if (owner.progress?.kind !== "results") { issue = "conflict"; return; }
         const results = await store.getResults(owner.id);
         if (request.create) {
+          allocateNewResult = !!owner.progress.weights;
           order = (results.at(-1)?.order ?? -1) + 1;
         } else {
           previousResult = results.find(result => result.id === request.resultId);
@@ -309,8 +311,13 @@ async function submit() {
     const previewEntries = summary && numeric(configured) ? entries : undefined;
     if (resultId) {
       if (!progress || progress.kind === "results") { issue = "conflict"; return; }
-      await store.saveResult({ version: 1, id: resultId, goalId, order, title: changes.name, due: changes.due, progress },
-        previousResult, previewEntries);
+      const result: Result = { version: 1, id: resultId, goalId, order, title: changes.name, due: changes.due, progress };
+      // The next dialog owns the only write. Back/cancel at either step is a no-op.
+      if (allocateNewResult) {
+        await ui.close({ goalId, add: result });
+        return;
+      }
+      await store.saveResult(result, previousResult, previewEntries);
     } else {
       if (progress?.kind === "milestone") { issue = "conflict"; return; }
       const values = { ...changes, progress, evenPace: pace.value === "even" };

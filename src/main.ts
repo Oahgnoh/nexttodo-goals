@@ -6,6 +6,7 @@ import { actionButton, reasonText } from "./next-view";
 import { healthOf, type Health } from "./health";
 import { healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
 import { periodText, showPeriod } from "./period-view";
+import { contributionLabel, matchesWeights, share } from "./weights";
 import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { isNumeric, type Entry } from "./entries";
@@ -91,7 +92,7 @@ function stamp(at: number) {
 function caption(mode: Mode | ResultMode, score: Score) {
   if (score.state === "incomplete") return t.incomplete;
   if (mode.kind === "tasks") return score.total ? `${score.current} / ${score.total}` : t.noTasks;
-  if (mode.kind === "results") return t.equal;
+  if (mode.kind === "results") return mode.weights ? t.weighted : t.equal;
   if (mode.kind === "milestone") return mode.doneAt === null ? t.notYet : `${t.reached} · ${stamp(mode.doneAt)}`;
   if (mode.kind === "frequency") return score.current === null ? t.needRepeat : `${t.lifetime} ${score.current} / ${mode.target} ${t[mode.by]}`;
   return `${mode.period ? t.lifetime + " " : ""}${score.current} / ${mode.target} ${mode.unit} · ${t.baseline} ${mode.start}`;
@@ -179,7 +180,18 @@ async function resultDialog(goalId: string, resultId?: string) {
   const title = resultId ? t.editResult : t.addResult;
   const args: Record<string, string> = { goalId };
   if (resultId) args.resultId = resultId;
-  if (await ui.dialog("editor", { title, args })) await refresh();
+  const answer = await ui.dialog("editor", { title, args });
+  if (!resultId && answer && typeof answer === "object" && !Array.isArray(answer) && answer.goalId === goalId && answer.add) {
+    await ui.dialog("weights", { title: t.weights, args: answer });
+  }
+  if (answer) await refresh();
+}
+
+async function weightDialog(goalId: string, removeId?: string) {
+  const args: Record<string, string> = { goalId };
+  if (removeId) args.removeId = removeId;
+  if (await ui.dialog("weights", { title: t.weights, args })) managing = null;
+  await refresh();
 }
 
 async function entryDialog(goalId: string, resultId: string | null, entryId?: string) {
@@ -316,6 +328,11 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, hea
   row.id = `result-${id}`;
   const kind = el("span", "kind", t[progress.kind]);
   const meta = el("div", "result-meta", kind);
+  if (goal.progress?.kind === "results" && goal.progress.weights && Object.hasOwn(goal.progress.weights, id)) {
+    const weight = share(goal.progress, item, items.length);
+    const points = score.state === "incomplete" ? t.incomplete : `${contributionLabel(score, weight)} ${t.points}`;
+    meta.append(el("span", "result-weight", `${t.weight} ${weight}% · ${t.contribution} ${points}`));
+  }
   if (item.due) meta.append(el("span", "date", icon("calendar"), day(item.due)));
   const title = el("h3", "", item.title);
   const value = el("span", "percentage", scoreText(score));
@@ -379,6 +396,7 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, hea
         main.querySelector(".alert")?.scrollIntoView({ block: "nearest" });
         return;
       }
+      if (goal.progress?.kind === "results" && goal.progress.weights) return weightDialog(goal.id, id);
       const rows = board.entries.get(goal.id)?.filter(e => e.resultId === id) ?? [];
       if (!await ui.confirm(t.deletePrompt(shortName(item.title)) + t.entryWarning(rows.length))) return;
       try { await store.removeResult(item, rows); }
@@ -480,8 +498,14 @@ function details(goal: Goal) {
   const page = el("section", "detail", header, el("nt-card", "", body));
   if (mode?.kind === "results") {
     const bar = el("div", "pair", el("h2", "", t.results, ` · ${items.length}`));
-    if (!goal.summary && !board.incomplete.has(goal.id)) bar.append(action("addResult", "plus", () => void run(() => resultDialog(goal.id)), "tonal"));
+    if (!goal.summary && !board.incomplete.has(goal.id)) {
+      const controls = el("div", "actions");
+      if (items.length || mode.weights) controls.append(action("weights", "pencil", () => void run(() => weightDialog(goal.id))));
+      controls.append(action("addResult", "plus", () => void run(() => resultDialog(goal.id)), "tonal"));
+      bar.append(controls);
+    }
     const section = el("section", "result-list", bar);
+    if (!matchesWeights(mode, items)) section.append(el("p", "alert", t.unmatched));
     if (!items.length && !goal.summary && !board.incomplete.has(goal.id)) section.append(el("p", "basis", t.emptyResults));
     items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index], health)));
     page.append(el("nt-card", "", section));

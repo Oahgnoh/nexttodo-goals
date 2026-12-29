@@ -81,7 +81,7 @@ dd { text-align: end; }
 .notes p { white-space: pre-wrap; margin-top: var(--half); line-height: 1.6; }
 .detail-body > p { margin-top: var(--gap); font-size: .9rem; }
 
-/* One visual language for the goal, its equal shares and frozen snapshots. */
+/* One visual language for the goal, its results and frozen snapshots. */
 .percentage, .basis, .snapshot { font-variant-numeric: tabular-nums; }
 .percentage { font-weight: 600; color: var(--nt-primary); }
 .meta .percentage { margin-inline-start: auto; }
@@ -125,6 +125,7 @@ dd { text-align: end; }
 .met { color: var(--nt-primary); display: block; font-size: .86rem; }
 .finish .met { margin: 0; }
 .result-list { padding: var(--gap); }
+.result-weight { color: var(--nt-primary); font-variant-numeric: tabular-nums; }
 .result { padding-block-start: var(--gap); margin-block-start: var(--gap); border-top: 1px solid var(--nt-outline-variant); }
 .result-meta { justify-content: flex-start; margin-bottom: .5rem; }
 .kind { padding: .15rem .55rem; border-radius: var(--nt-radius-small); background: var(--nt-surface-container); }

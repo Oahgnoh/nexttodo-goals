@@ -1,8 +1,9 @@
 import { periodRange, validDay, validPeriod, type Calendar, type Frequency, type Period, type PeriodScore } from "./periods.ts";
+import { fullWeight, matchesWeights, validWeights, type ResultsMode } from "./weights.ts";
 
 export type Numeric = { kind: "sum" | "latest"; start: number; target: number; unit: string; wholeUnits?: boolean; period?: Period };
 export type Simple = { kind: "tasks" } | Numeric | Frequency;
-export type Mode = Simple | { kind: "results" };
+export type Mode = Simple | ResultsMode;
 export type ResultMode = Simple | { kind: "milestone"; doneAt: number | null };
 export type Result = {
   version: 1;
@@ -64,7 +65,8 @@ function simple({ kind, start, target, unit, wholeUnits, period, by }: Record<st
 }
 
 export function validMode(value: unknown): value is Mode {
-  return object(value) && (value.kind === "results" ? value.period === undefined && value.by === undefined : simple(value));
+  return object(value) && (value.kind === "results" ? value.period === undefined && value.by === undefined &&
+    (value.weights === undefined || validWeights(value.weights)) : simple(value));
 }
 
 export function validResultMode(value: unknown): value is ResultMode {
@@ -238,23 +240,25 @@ export function evaluate(mode: Mode | null, results: readonly Result[] = [], inp
 
   const parts: Score[] = [];
   const seen = new Set<string>();
-  let numerator = 0n, denominator = 1n, current = 0, incomplete = inputs.incomplete ?? false;
+  const matched = matchesWeights(mode, results);
+  let numerator = 0n, denominator = 1n, current = 0, incomplete = !!inputs.incomplete || !matched;
   for (const result of results) {
     if (!text(result?.id) || seen.has(result.id) || !text(result.goalId) || result.goalId !== results[0].goalId) invalid();
     seen.add(result.id);
     const part = read(result.progress, inputs.byResult?.get(result.id), inputs.calendar);
     parts.push(display(part));
     if (part === "incomplete") incomplete = true;
-    else if (part !== "unset") {
+    else if (part !== "unset" && matched) {
+      const units = mode.weights ? BigInt(Math.round(mode.weights[result.id] * 100)) : 1n;
       const factor = gcd(denominator, part.denominator);
-      numerator = numerator * (part.denominator / factor) + part.numerator * (denominator / factor);
+      numerator = numerator * (part.denominator / factor) + part.numerator * units * (denominator / factor);
       denominator *= part.denominator / factor;
       if (part.numerator === part.denominator) current++;
     }
   }
-  // An empty task result still occupies one equal share, but contributes zero.
+  // An empty task result still occupies its whole share, but contributes zero.
   const total = parts.length;
   const score = display(incomplete ? "incomplete" : !total ? "unset" :
-    { current, total, numerator, denominator: denominator * BigInt(total) });
+    { current, total, numerator, denominator: denominator * BigInt(mode.weights ? fullWeight : total) });
   return { score, parts };
 }

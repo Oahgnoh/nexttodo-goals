@@ -6,7 +6,13 @@ Track goals and key results and open ready actions from Next. Log amounts or rea
 
 Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates from the calendar or type them as YYYY-MM-DD. The due date can't be earlier than the start date. Either or both can be blank.
 
-Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Each result counts equally: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
+Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
+
+**Result weights**
+
+Open Result weights next to Key results to switch between Equal (default) and Custom percentages. Each weight must be positive with at most two decimal places, totaling exactly 100%. For results at 50%, 80% and 60%, weights of 40%, 20% and 40% contribute 20, 16 and 24 percentage points (pp), giving 60% overall. Unstarted results keep their share. Each contribution is capped at its weight. The total uses unrounded progress, not the rounded labels.
+
+Preview the contributions and total before saving. Back or Cancel leaves progress unchanged. Adding or deleting a result under custom weights requires reviewing the new allocation. You can also switch back to equal shares. Deleting the last result resets the mode to equal and progress to Setup needed. Weights follow results, not their order. Existing goals stay equal. Completed and archived snapshots do not change; returning to live tracking recalculates progress from current records.
 
 Choose New task under a goal or key result. Enter a title and select a writable, unarchived folder. The due date is optional. Create task adds one task in that folder and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
 

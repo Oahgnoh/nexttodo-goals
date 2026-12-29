@@ -3,6 +3,7 @@ import { canCount, createPrefix, isLink, isPending, samePosition, validId, type 
 import { evaluate, measure, validMode, validResultMode, type Evaluation, type Inputs, type Mode, type Result, type ResultMode, type Score } from "./progress.ts";
 import { groupEntries, isNumeric, newestFirst, type Entry } from "./entries.ts";
 import { validDay } from "./periods.ts";
+import { matchesWeights, type ResultsMode } from "./weights.ts";
 export { validDay } from "./periods.ts";
 
 export type GoalFields = {
@@ -33,6 +34,14 @@ export type Goal = GoalFields & {
   summary: Summary | null;
 };
 export type Transition = "pause" | "resume" | "archive" | "restore";
+export type RosterEdit = { add: Result } | { remove: Result; entries: Entry[] };
+
+// nt.storage has no multi-key transaction. During a roster edit a single goal
+// temporarily holds both allocations. The result key (or deletion marker) is
+// the commit point, so either side of an interruption has a usable allocation.
+type StagedGoal = Goal & { allocationChange?: {
+  id: string; adding: boolean; mode: ResultsMode; at: number;
+} };
 
 function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "linked" | "unavailable" | "unfinished"): never {
   throw Object.assign(new Error(code), { code });
@@ -60,7 +69,7 @@ function timestamp(value: number) {
   return Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15;
 }
 
-function isResult(value: unknown, owner: string, id: string): value is Result {
+export function isResult(value: unknown, owner: string, id: string): value is Result {
   if (!value || typeof value !== "object") return false;
   const r = value as Result;
   return validId(owner) && validId(id) && r.version === 1 && r.goalId === owner && r.id === id &&
@@ -95,6 +104,7 @@ function validSummary(goal: Goal) {
   if (legacy) return progress === null && status === "completed" && typeof legacy.result === "string" && !!legacy.result.trim() &&
     typeof legacy.basis === "string" && !!legacy.basis.trim();
   if (progress?.kind === "results") {
+    if (!matchesWeights(progress, results)) return false;
     if (!results.length) return status !== "completed" && summary.at === archivedAt && evaluation.score.state === "unset";
     if (evaluation.score.total !== results.length || evaluation.score.current !== evaluation.parts.filter(p => p.achieved).length ||
         evaluation.score.achieved !== evaluation.parts.every(p => p.achieved)) return false;
@@ -246,6 +256,16 @@ function deleting(value: unknown, id: string) {
   return validId(id) && same(value, { id, version: 2, deleting: true });
 }
 
+function resolveAllocation(goal: StagedGoal, child: unknown): Goal | undefined {
+  const { allocationChange: change, ...before } = goal;
+  if (!change || goal.summary || goal.progress?.kind !== "results" || !goal.progress.weights ||
+      !validId(change.id) || typeof change.adding !== "boolean" || !timestamp(change.at) || change.at < goal.updatedAt ||
+      !validMode(change.mode) || change.mode.kind !== "results") return;
+  const exists = isResult(child, goal.id, change.id);
+  if (!exists && child !== undefined && !deletingResult(child, goal.id, change.id)) return;
+  return exists === change.adding ? { ...before, progress: change.mode, updatedAt: change.at } : before;
+}
+
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
@@ -290,7 +310,11 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       }
       if (key.startsWith(prefix)) {
         const id = key.slice(prefix.length);
-        const goal = decodeGoal(record, id);
+        let goal: StagedGoal | undefined = decodeGoal(record, id);
+        if (goal?.allocationChange !== undefined) {
+          const index = keys.indexOf(resultPrefix(id) + goal.allocationChange?.id);
+          goal = resolveAllocation(goal, records[index]);
+        }
         if (goal) goals.push(goal);
         else if (deleting(record, id)) cleanup.push(id);
         else invalid++;
@@ -365,7 +389,10 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
   async function get(id: string): Promise<Goal | undefined> {
     const record = await storage.get(prefix + id);
     if (record === undefined) return undefined;
-    return decodeGoal(record, id) ?? fail("conflict");
+    const goal: StagedGoal = decodeGoal(record, id) ?? fail("conflict");
+    if (goal.allocationChange === undefined) return goal;
+    const child = await storage.get(resultPrefix(id) + goal.allocationChange?.id);
+    return resolveAllocation(goal, child) ?? fail("conflict");
   }
 
   async function getResults(goalId: string) {
@@ -463,6 +490,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (!current && previous) fail("not_found");
       if (current && (!previous || !same(current, previous))) fail("conflict");
       if (current && !compatible(current.progress, next.progress)) fail("conflict");
+      if (next.progress?.kind === "results" && !same(next.progress.weights,
+        current?.progress?.kind === "results" ? current.progress.weights : undefined)) fail("conflict");
       if (preview && !same(preview, await getEntries(next.id, null))) fail("conflict");
       if (next.summary && !current?.summary) await checkNoCreate(next.id);
       // A confirmation dialog may have stayed open while another frame edited a child.
@@ -487,6 +516,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       const current = await storage.get(key);
       const parent = await resultParent(goalId);
       if (same(current, next)) return;
+      if (!previous && parent.progress?.kind === "results" && parent.progress.weights) fail("conflict");
       if (!same(current, previous) || !compatible(previous?.progress ?? null, progress)) fail("conflict");
       if (preview && !same(preview, await getEntries(goalId, id))) fail("conflict");
       if (progress.kind === "milestone") {
@@ -505,10 +535,12 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     }
   }
 
-  async function finishResultRemoval(goalId: string, id: string) {
+  async function finishResultRemoval(goalId: string, id: string, confirmed?: Entry[]) {
     const key = resultPrefix(goalId) + id;
     if (!deletingResult(await storage.get(key), goalId, id)) fail("conflict");
-    await clearEntries(await getEntries(goalId, id));
+    const entries = await getEntries(goalId, id);
+    if (confirmed && !same(entries, confirmed)) fail("conflict");
+    await clearEntries(entries);
     if (!deletingResult(await storage.get(key), goalId, id)) fail("conflict");
     await storage.remove(key);
   }
@@ -518,7 +550,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (!isResult(previous, previous.goalId, previous.id)) fail("invalid");
       const key = resultPrefix(previous.goalId) + previous.id;
       if (!same(await storage.get(key), previous)) fail("conflict");
-      await resultParent(previous.goalId);
+      const parent = await resultParent(previous.goalId);
+      if (parent.progress?.kind === "results" && parent.progress.weights) fail("conflict");
       await checkNoCreate(previous.goalId, previous.id);
       if ((await linksFor(previous.goalId)).some(link => link.resultId === previous.id)) fail("linked");
       const entries = await getEntries(previous.goalId, previous.id);
@@ -539,6 +572,69 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       links.push(row);
     });
     return links;
+  }
+
+  async function checkWeightedRemoval(goalId: string, id: string, confirmed: Entry[]) {
+    await checkNoCreate(goalId, id);
+    if ((await linksFor(goalId)).some(link => link.resultId === id)) fail("linked");
+    if (!same(await getEntries(goalId, id), confirmed)) fail("conflict");
+  }
+
+  function saveWeights(previous: Goal, before: Result[], mode: ResultsMode, now: number, edit?: RosterEdit) {
+    return write(async () => {
+      const { id: goalId } = previous;
+      if (previous.progress?.kind !== "results" || previous.summary || !validMode(mode) || mode.kind !== "results") fail("invalid");
+      const parent = await resultParent(goalId);
+      if (!same(previous, parent) || !same(before, await getResults(goalId))) fail("conflict");
+      const next = checked({ ...parent, progress: mode, updatedAt: Math.max(parent.updatedAt, now) });
+      const key = prefix + goalId;
+      if (!edit) {
+        if (!matchesWeights(mode, before)) fail("invalid");
+        if (!same(mode, parent.progress)) {
+          if (!same(await get(goalId), parent)) fail("conflict");
+          try { await storage.set(key, next); }
+          catch (error) { if (!same(await get(goalId), next)) throw error; }
+        }
+        return;
+      }
+      const adding = "add" in edit;
+      const item = adding ? edit.add : edit.remove;
+      const { id } = item;
+      if (!previous.progress.weights || !isResult(item, goalId, id)) fail("invalid");
+      const existing = before.find(r => r.id === id);
+      if (adding ? !!existing : !same(existing, item)) fail("conflict");
+      const after = adding ? [...before, item] : before.filter(r => r.id !== id);
+      if (!matchesWeights(mode, after)) fail("invalid");
+      if (adding) {
+        if (item.progress.kind === "milestone" && item.progress.doneAt !== null) fail("invalid");
+      } else await checkWeightedRemoval(goalId, id, edit.entries);
+      const childKey = resultPrefix(goalId) + id;
+      const staged: StagedGoal = { ...parent, allocationChange: { id, adding, mode, at: next.updatedAt } };
+      if (!same(await get(goalId), parent)) fail("conflict");
+      await storage.set(key, staged);
+      // The stage itself can trigger another frame's refresh. Don't delete a
+      // result if a link or entry arrived since the destructive confirmation.
+      if (!adding) await checkWeightedRemoval(goalId, id, edit.entries);
+      if (!same(await getResults(goalId), before) || !same(await storage.get(key), staged)) fail("conflict");
+      const marker = { version: 1, goalId, id, deleting: true };
+      const change = adding ? item : edit.entries.length ? marker : undefined;
+      try {
+        if (change) await storage.set(childKey, change);
+        else await storage.remove(childKey);
+      } catch (error) {
+        // A lost reply is not a failed mutation. Never replay a successful add.
+        if (!same(await storage.get(childKey), change)) throw error;
+      }
+      if (!adding && edit.entries.length) await finishResultRemoval(goalId, id, edit.entries);
+      // Compaction is optional: after interruption reads resolve the same goal,
+      // and the next explicit goal edit also removes the temporary allocation.
+      if (!same(await storage.get(key), staged)) {
+        if (!same(await get(goalId), next)) fail("conflict");
+        return;
+      }
+      try { await storage.set(key, next); }
+      catch (error) { if (!same(await get(goalId), next)) throw error; }
+    });
   }
 
   async function linkTarget(goalId: string, resultId: string | null) {
@@ -605,7 +701,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  return { list, get, save, remove, getResults, saveResult, removeResult, saveLink, unlink, linkTarget, checkNoCreate,
+  return { list, get, save, remove, getResults, saveResult, removeResult, saveWeights, saveLink, unlink, linkTarget, checkNoCreate,
     getEntries, entryTarget, saveEntry,
     retryResultRemoval: (goalId: string, id: string) => write(() => finishResultRemoval(goalId, id)),
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };
