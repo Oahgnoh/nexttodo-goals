@@ -2,128 +2,347 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
-import { chromium } from "playwright-core";
-import { installMockNt } from "./mock-nt.ts";
+import { createGoal, transition } from "../src/goals.ts";
+import { launch } from "./harness.mjs";
 
 const files = unzipSync(readFileSync("dist/plugin.zip"));
 const manifest = JSON.parse(strFromU8(files["plugin.json"]));
 const html = strFromU8(files[manifest.pages[0].file]);
+const editorHtml = strFromU8(files[manifest.dialogs[0].file]);
+const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
+  due: "2028-02-29", icon: "book", color: "purple" }, 100);
+const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
+const long = createGoal("b", { ...normal, name: longName, description: "一段很长的说明\n".repeat(40), due: null }, 200);
+const seed = (frame, records) => frame.evaluate(values => mockNt.seed(values, true),
+  Object.fromEntries(records.map(goal => [`goal:${goal.id}`, goal])));
+const snapshot = frame => frame.evaluate(() => mockNt.snapshot());
+const click = (frame, id) => frame.locator(`#${id}`).click();
+const focus = frame => frame.evaluate(() => document.activeElement.id);
+const idle = frame => frame.waitForSelector("#goals:not([aria-busy])");
+async function open(host, id = "create") {
+  await click(host.frame, id);
+  const dialog = await host.openEditor();
+  await dialog.waitForSelector("#fields");
+  return dialog;
+}
+async function start(t) {
+  const host = await launch(t, html, editorHtml);
+  host.page.setDefaultTimeout(5000);
+  await host.frame.waitForSelector(".welcome");
+  t.after(() => assert.deepEqual(host.errors, []));
+  return host;
+}
 
-test("ZIP contains only the local Goals page, icon, manifest and user guides", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "icon.svg", "index.html", "plugin.json"]);
+test("ZIP contains only manifest, icon, two self-contained pages and bilingual guides", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "editor.html", "icon.svg", "index.html", "plugin.json"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.equal(manifest.api, "1.2");
   assert.deepEqual(manifest.permissions, []);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
-  assert.match(html, /<script type="module">/);
-  assert.match(html, /<style>/);
-  assert.doesNotMatch(html, /\b(?:src|href)=|mockNt|\/src\//i);
+  assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }]);
+  for (const page of [html, editorHtml]) {
+    assert.match(page, /<script type="module">/);
+    assert.match(page, /<style>/);
+    assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:data|apply|ai|fetch)\b/i);
+  }
   for (const bytes of Object.values(files)) {
     assert.doesNotMatch(strFromU8(bytes), /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
   }
 });
 
-test("the packaged page follows context in one sandboxed iframe", async (t) => {
-  const browser = await chromium.launch(process.env.CHROMIUM_PATH
-    ? { executablePath: process.env.CHROMIUM_PATH }
-    : { channel: "msedge" });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ offline: true, viewport: { width: 320, height: 568 } });
-  // Give the sandbox a parent site (not an initial about:blank), entirely in memory.
-  await page.route("https://host.invalid/", (route) => route.fulfill({
-    contentType: "text/html", body: "<!doctype html><body></body>",
-  }));
-  await page.goto("https://host.invalid/");
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("request", (request) => errors.push(request.url()));
-  const initial = { language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
-  const bootstrap = `<script>(${installMockNt})(${JSON.stringify(initial)})</script>`;
-  await page.evaluate(async (srcdoc) => {
-    const iframe = document.createElement("iframe");
-    iframe.sandbox.add("allow-scripts");
-    iframe.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
-    iframe.srcdoc = srcdoc;
-    const loaded = new Promise((resolve) => iframe.addEventListener("load", resolve, { once: true }));
-    document.body.append(iframe);
-    await loaded;
-  }, html.replace("<head>", () => `<head>${bootstrap}`));
-  assert.deepEqual(errors, []);
-  const frame = page.frames()[1];
-  const status = frame.getByRole("status");
-  await status.waitFor({ state: "visible", timeout: 5000 });
-  const empty = await status.elementHandle();
-  assert.equal(await frame.title(), "目标管理");
-  assert.equal(await empty.getAttribute("icon"), "target");
-  assert.equal(await frame.locator("#message").innerText(), "还没有目标");
+test("create from empty, validate dates and IME, edit long text, reload and isolate lifecycle changes", async t => {
+  const host = await start(t);
+  let frame = host.frame;
+  assert.equal(await focus(frame), "");
+  assert.equal(await frame.getByRole("status").locator(".empty-title").innerText(), "还没有目标");
+  const form = await open(host);
+  // The sandbox can block autofocus before the first interaction inside the dialog.
+  await form.fill("#name", "　 ");
+  await click(form, "save");
+  assert.match(await form.innerText("#error"), /名称/);
+  assert.equal(await focus(form), "name");
+  await form.fill("#name", "  阅读  ");
+  await form.dispatchEvent("#name", "keydown", { key: "Enter", isComposing: true });
+  await form.dispatchEvent("#name", "keydown", { key: "Enter", keyCode: 229 });
+  await form.fill("#start", "2026-02-29");
+  await click(form, "save");
+  assert.equal(await focus(form), "start");
+  assert.match(await form.innerText("#error"), /YYYY-MM-DD/);
+  await form.evaluate(() => mockNt.pickDate("2028-02-29"));
+  await click(form, "pick-start");
+  await click(form, "pick-start"); // picker cancelled
+  assert.equal(await form.inputValue("#start"), "2028-02-29");
+  await form.fill("#due", "2028-02-28");
+  await form.press("#due", "Enter");
+  assert.equal(await focus(form), "due");
+  assert.match(await form.innerText("#error"), /不能早于/);
+  assert.deepEqual(await snapshot(frame), {});
+  await click(form, "clear-start");
+  await click(form, "clear-due");
+  await form.evaluate(() => mockNt.pickLook({ color: "#ee9911", icon: "book" }));
+  await click(form, "look");
+  await click(form, "look");
+  assert.deepEqual(await form.evaluate(() => mockNt.unexpected), []);
+  await form.press("#name", "Enter");
+  await frame.waitForSelector(".detail");
+  const [goal] = Object.values(await snapshot(frame));
+  assert.equal(goal.name, "阅读");
+  assert.equal(goal.start, null);
+  assert.equal(goal.due, null);
+  assert.equal(goal.icon, "book");
+  assert.equal(goal.color, "#ee9911");
+  assert.match(await frame.innerText(".facts"), /无截止日期/);
+  assert.match(await frame.innerText(".facts"), /未设置进度/);
+  assert.doesNotMatch(await frame.innerText("main"), /%|确认达成/);
+  frame = await host.reload();
+  await frame.waitForSelector(".tile");
+  assert.equal(await frame.innerText(".goal-name"), "阅读");
+  assert.equal(await frame.getAttribute(".tile nt-glyph", "color"), "#ee9911");
+  await frame.evaluate(record => mockNt.seed({ "goal:a": record }), normal);
+  await frame.waitForSelector("#goal-a");
+  await click(frame, `goal-${goal.id}`);
+  const edit = await open(host, "edit");
+  assert.equal(await edit.inputValue("#name"), goal.name);
+  await edit.fill("#name", longName);
+  const notes = "<img src=not-a-url>\n第二行";
+  await edit.fill("#description", notes);
+  await edit.fill("#start", "2027-01-01");
+  await edit.fill("#due", "2027-01-01");
+  await click(edit, "save");
+  await frame.waitForSelector(".notes");
+  await idle(frame);
+  assert.equal(await frame.textContent("h1"), longName);
+  assert.equal(await frame.textContent(".notes p"), notes);
+  assert.equal(await frame.locator("img").count(), 0);
+  assert.equal(await frame.locator("time").count(), 2);
+  await click(frame, "pause");
+  await idle(frame);
+  await frame.waitForSelector("#resume");
+  await click(frame, "archive");
+  await idle(frame);
+  assert.match(await frame.innerText(".status"), /已归档.*已暂停/);
+  assert.equal(await frame.locator("#edit, #pause, #resume").count(), 0);
+  frame = await host.reload();
+  await frame.waitForSelector("#goal-a");
+  assert.equal(await frame.locator(".tile").count(), 1);
+  await click(frame, "filter-archived");
+  await click(frame, `goal-${goal.id}`);
+  await click(frame, "restore");
+  await idle(frame);
+  assert.equal(await frame.innerText(".status"), "已暂停");
+  await click(frame, "resume");
+  await idle(frame);
+  assert.equal(await frame.innerText(".status"), "进行中");
+  const before = await snapshot(frame);
+  await click(frame, "remove"); // default is cancel
+  await idle(frame);
+  assert.match(await frame.evaluate(() => mockNt.confirms[0]), /无法撤销.*不会删除 NextTodo/);
+  assert.deepEqual(await snapshot(frame), before);
+  await frame.evaluate(() => mockNt.confirm(true));
+  await click(frame, "remove");
+  await idle(frame);
+  await frame.waitForSelector("#goal-a");
+  assert.deepEqual(await snapshot(frame), { "goal:a": normal });
+  assert.deepEqual(await frame.evaluate(() => mockNt.unexpected), []);
+});
 
+test("recover from read, quota, save and delete errors; prevent duplicate submissions and lost edits", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await frame.evaluate(async () => { await mockNt.failNext("keys", "forbidden"); await mockNt.notify(); });
+  await frame.waitForSelector("#retry");
+  assert.match(await frame.innerText("[role=alert]"), /权限/);
+  assert.equal(await frame.locator("#create").count(), 0);
+  await click(frame, "retry");
+  const form = await open(host);
+  await form.fill("#name", "保存测试");
+  await form.fill("#description", "不能丢失");
+  for (const [code, hint] of [["invalid", /存储/], ["failed", /输入已保留/]]) {
+    await form.evaluate(code => mockNt.failNext("set", code), code);
+    await click(form, "save");
+    await form.waitForSelector("#error");
+    assert.match(await form.innerText("#error"), hint);
+    assert.equal(await form.inputValue("#description"), "不能丢失");
+    assert.equal(await focus(form), "description");
+    assert.deepEqual(await snapshot(frame), {});
+  }
+  await form.evaluate(() => { const save = document.getElementById("save"); save.click(); save.click(); });
+  await frame.waitForSelector(".detail");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+  const [item] = Object.values(await snapshot(frame));
+  const edit = await open(host, "edit");
+  await edit.fill("#name", "我的草稿");
+  const remote = { ...item, name: "另一设备的内容" };
+  await seed(frame, [remote]);
+  await click(edit, "save");
+  await edit.waitForSelector("#error");
+  assert.match(await edit.innerText("#error"), /目标已更改/);
+  assert.equal(await edit.inputValue("#name"), "我的草稿");
+  assert.deepEqual(Object.values(await snapshot(frame)), [remote]);
+  await host.closeEditor();
+  await idle(frame);
+  assert.equal(await frame.innerText("h1"), remote.name);
+  await frame.evaluate(async () => { await mockNt.failNext("remove"); mockNt.confirm(true); });
+  await click(frame, "remove");
+  await idle(frame);
+  assert.match(await frame.innerText(".alert"), /失败/);
+  assert.deepEqual(Object.values(await snapshot(frame)), [remote]);
+  await frame.evaluate(() => mockNt.confirm(true));
+  await click(frame, "remove");
+  await frame.waitForSelector(".welcome");
+  assert.deepEqual(await snapshot(frame), {});
+  assert.equal(await frame.evaluate(() => mockNt.writes), 2);
+});
+
+test("keyboard navigation, context changes, back, focus and cached-page subscriptions", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await seed(frame, [normal]);
+  await frame.waitForSelector("#goal-a");
+  await frame.focus("#filter-archived");
+  await host.page.keyboard.press("Tab");
+  assert.equal(await focus(frame), "goal-a");
+  await host.page.keyboard.press("Enter");
+  await frame.waitForSelector(".detail");
+  const state = await frame.evaluate(() => {
+    mockNt.setContext({ layout: "wide", language: "en" });
+    const padding = getComputedStyle(document.querySelector("main")).paddingLeft;
+    const keys = ["Tab", "Escape"].map(key => document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    const before = mockNt.listeners;
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    const hidden = mockNt.listeners;
+    mockNt.setContext({ language: "zh", layout: "narrow" });
+    const title = document.title;
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    return { padding, keys, title, restored: document.title, before, hidden, after: mockNt.listeners };
+  });
+  const live = { context: 1, data: 1, back: 1 };
+  assert.deepEqual(state, { padding: "32px", keys: [true, true], title: "Goals", restored: "目标管理",
+    before: live, hidden: { context: 0, data: 0, back: 0 }, after: live });
+  const dialog = await open(host, "edit");
+  await dialog.fill("#name", "未保存");
+  await dialog.evaluate(() => mockNt.setContext({ language: "en", theme: { dark: true } }));
+  assert.equal(await dialog.inputValue("#name"), "未保存");
+  assert.equal(await focus(dialog), "name");
+  await dialog.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.equal(await frame.innerText("h1"), normal.name);
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "goal-a");
+  assert.equal(await frame.evaluate(() => mockNt.back()), false);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+});
+
+async function matrix(host, frame, scene, check) {
   for (const [width, height, layout] of [[320, 568, "narrow"], [360, 800, "narrow"], [1280, 800, "wide"]]) {
-    await page.setViewportSize({ width, height });
+    await host.page.setViewportSize({ width, height });
     await frame.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
     for (const base of ["default", "plain", "paper", "glass"]) {
       for (const dark of [false, true]) {
         for (const language of ["zh", "en"]) {
           const context = { layout, language, theme: { base, dark } };
-          const result = await empty.evaluate((element, next) => {
-            window.mockNt.setContext(next);
-            const main = document.querySelector("main");
-            const message = element.querySelector("#message");
+          const where = `${scene} ${width} ${base} ${dark ? "dark" : "light"} ${language}`;
+          const state = await frame.evaluate(async ({ context, scene }) => {
+            mockNt.setContext(context);
+            await Promise.resolve(); // let cached calendar labels render
             const root = document.documentElement;
+            const main = document.querySelector("main");
+            const controls = [...main.querySelectorAll("button, nt-button, input, textarea")];
+            const tooSmall = controls.filter(node => {
+              const { width, height } = node.getBoundingClientRect();
+              return (width || height) && (width < 44 || height < 44);
+            }).map(node => node.id);
+            const text = main.querySelector(".empty-title, h1, label").textContent;
+            const columns = document.querySelector(".grid");
+            const end = controls.at(-1);
+            scrollTo(0, root.scrollHeight);
+            const reachable = end.getBoundingClientRect().bottom <= innerHeight + 1;
+            const scrolled = scrollY > 0;
+            scrollTo(0, 0);
             return {
-              sameNode: element === document.querySelector("nt-empty"),
-              title: document.title, lang: root.lang, message: message.innerText,
-              hint: element.querySelector('[slot="sub"]').innerText,
-              theme: main.dataset.theme, scheme: getComputedStyle(main).colorScheme,
-              tinted: getComputedStyle(message).color === root.style.getPropertyValue("--nt-text"),
-              transparent: [root, document.body, main].every((node) => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)"),
-              padding: getComputedStyle(main).paddingLeft,
-              fits: root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight,
-              subscriptions: window.mockNt.subscriptions,
+              title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
+              scheme: getComputedStyle(main).colorScheme, tooSmall, reachable, scrolled,
+              overflow: root.scrollWidth - innerWidth,
+              transparent: [root, document.body, main].every(node => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)"),
+              columns: columns && getComputedStyle(columns).gridTemplateColumns.split(" ").length,
+              rows: main.querySelectorAll(".tile").length,
+              subscriptions: mockNt.subscriptions, unexpected: mockNt.unexpected,
+              draft: scene === "editor" ? document.getElementById("name").value : null,
             };
-          }, context);
-          assert.deepEqual(result, {
-            sameNode: true, title: manifest.name[language], lang: language,
-            message: language === "zh" ? "还没有目标" : "No goals yet",
-            hint: language === "zh" ? "你的目标和进度会显示在这里。" : "Your goals and progress will appear here.",
-            theme: base, scheme: dark ? "dark" : "light",
-            tinted: true, transparent: true,
-            padding: layout === "wide" ? "32px" : "16px", fits: true, subscriptions: 1,
-          }, JSON.stringify({ width, height, context }));
+          }, { context, scene });
+          assert.deepEqual(state.tooSmall, [], where);
+          assert.deepEqual(state.unexpected, [], where);
+          assert.equal(state.reachable, true, where);
+          assert.equal(state.overflow, 0, where);
+          assert.equal(state.lang, language, where);
+          assert.equal(state.layout, layout, where);
+          assert.equal(state.theme, base, where);
+          assert.equal(state.scheme, dark ? "dark" : "light", where);
+          assert.equal(state.transparent, true, where);
+          assert.equal(state.subscriptions, scene === "editor" ? 1 : 2, where);
+          if (scene !== "editor") assert.equal(state.title, manifest.name[language], where);
+          if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
+          check(state, language, where);
         }
       }
     }
   }
+}
 
-  // Change layout at a fixed viewport; the host's layout, not a media query, wins.
-  const state = await frame.evaluate(() => {
-    const { mockNt } = window;
-    mockNt.setContext({ ...nt.context, layout: "narrow" });
-    const padding = getComputedStyle(document.querySelector("main")).paddingLeft;
-    const keys = ["Tab", "Escape"].map((key) => document.body.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    const hidden = mockNt.subscriptions;
-    mockNt.setContext({ ...nt.context, language: "zh" });
-    const before = document.title;
-    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-    return { padding, keys, hidden, before, after: document.title, restored: mockNt.subscriptions,
-      noFocus: document.activeElement === document.body, unexpected: mockNt.unexpected };
+test("visual matrix: empty, cards, details, long text, editor and 120 goals across 48 contexts each", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await matrix(host, frame, "empty", (state, lang, where) => {
+    assert.equal(state.text, lang === "zh" ? "还没有目标" : "No goals yet", where);
+    assert.equal(state.scrolled, false, where);
   });
-  assert.deepEqual(state, { padding: "16px", keys: [true, true], hidden: 0, before: "Goals",
-    after: "目标管理", restored: 1, noFocus: true, unexpected: [] });
-
-  await page.setViewportSize({ width: 320, height: 568 });
-  await frame.waitForFunction(() => innerWidth === 320);
-  const overflow = await frame.evaluate(() => {
-    const root = document.documentElement;
-    root.style.setProperty("--nt-font-size", "24px");
-    document.querySelector('[slot="sub"]').textContent = "超长文本".repeat(80) + "LongText".repeat(60);
-    window.scrollTo(0, root.scrollHeight);
-    return { horizontal: root.scrollWidth > innerWidth, scrollable: scrollY > 0,
-      endVisible: document.querySelector('[slot="sub"]').getBoundingClientRect().bottom <= innerHeight };
+  const paused = transition(createGoal("c", normal, 300), "pause", 350);
+  const archived = transition(createGoal("d", normal, 400), "archive", 450);
+  await seed(frame, [normal, long, paused, archived]);
+  await frame.waitForSelector("#goal-a");
+  await matrix(host, frame, "overview", (state, lang, where) => {
+    assert.equal(state.text, lang === "zh" ? "我的目标" : "My goals", where);
+    assert.equal(state.rows, 2, where);
   });
-  assert.deepEqual(overflow, { horizontal: false, scrollable: true, endVisible: true });
-  assert.deepEqual(errors, []);
-  t.diagnostic(`Chromium ${browser.version()} · 48 simulated contexts · no reload, network or data access`);
+  await click(frame, "goal-a");
+  await matrix(host, frame, "details", (state, _, where) => assert.equal(state.text, normal.name, where));
+  await click(frame, "back");
+  await click(frame, "goal-b");
+  await matrix(host, frame, "long", (state, _, where) => {
+    assert.equal(state.text, longName, where);
+    assert.equal(state.scrolled, true, where);
+  });
+  const form = await open(host, "edit");
+  await matrix(host, form, "editor", (state, lang, where) => {
+    assert.equal(state.draft, longName, where);
+    assert.equal(state.text, lang === "zh" ? "目标名称" : "Goal name", where);
+  });
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  await form.fill("#due", "2026-04-31");
+  await click(form, "save");
+  assert.equal(await focus(form), "due");
+  assert.equal(await form.evaluate(() => document.getElementById("error").getBoundingClientRect().bottom <=
+    document.querySelector("footer").getBoundingClientRect().top), true);
+  await click(form, "cancel");
+  await idle(frame);
+  await click(frame, "back");
+  await seed(frame, Array.from({ length: 120 }, (_, i) => createGoal(String(i), { ...normal, name: `目标 ${i}` }, i)));
+  await frame.waitForSelector("#goal-0");
+  await matrix(host, frame, "many", (state, _, where) => {
+    assert.equal(state.rows, 120, where);
+    assert.equal(state.scrolled, true, where);
+  });
+  await host.page.setViewportSize({ width: 320, height: 568 });
+  await frame.evaluate(() => {
+    document.documentElement.style.setProperty("--nt-font-size", "24px");
+    mockNt.setContext({ layout: "narrow" });
+  });
+  await click(frame, "goal-0");
+  await click(frame, "back");
+  assert.equal(await focus(frame), "goal-0");
+  assert.deepEqual(await frame.evaluate(() => ({ horizontal: document.documentElement.scrollWidth > innerWidth,
+    scrolled: scrollY > 0, writes: mockNt.writes })), { horizontal: false, scrolled: true, writes: 0 });
+  t.diagnostic(`Edge/Chromium ${host.page.context().browser().version()} · 6 scenes × 48 contexts`);
 });

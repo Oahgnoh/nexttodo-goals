@@ -6,12 +6,20 @@
     <title>Goals</title>
   </head>
   <body>
-    <main>
-      <nt-empty icon="target" role="status">
-        <span id="message"></span>
-        <span slot="sub"></span>
-      </nt-empty>
-    </main>
+    <main id="goals" tabindex="-1"></main>
+    <template id="landscape">
+      <svg class="landscape" viewBox="0 0 224 128" fill="none" aria-hidden="true">
+        <circle cx="103" cy="65" r="57" fill="var(--nt-primary-container)" opacity=".52" />
+        <g stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 107h188M32 96l34-40 20 21 43-49 63 68" opacity=".28" />
+          <path d="M29 107 66 64l14 16 48-52 65 79" fill="var(--nt-group)" />
+          <path d="m56 76 10-12 9 11-9-3zM104 54l24-26 23 28-16-7-7 7-9-7z" fill="var(--nt-primary-container)" />
+          <path d="M128 28V6m0 1c11-6 17 6 29 0l-3 7 3 7c-11 6-18-6-29 0z" fill="currentColor" />
+          <path d="M87 107c-10-17 54-12 44-26-4-6-20-4-10-15" stroke-dasharray="4 5" />
+          <path d="M27 41h26m-17-7h9m129 26h21m-4-7h-7M15 113h8m142 1h22" opacity=".55" />
+        </g>
+      </svg>
+    </template>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

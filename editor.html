@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Goals</title>
+  </head>
+  <body>
+    <main id="editor">
+      <div id="fields" hidden>
+        <label for="name" data-text="name"></label>
+        <div class="input-line">
+          <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
+          <input id="name" type="text" autocomplete="off" required />
+        </div>
+        <label for="description" data-text="description"></label>
+        <textarea id="description" rows="3"></textarea>
+        <label for="start" data-text="start"></label>
+        <div class="input-line date-line">
+          <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
+          <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
+          <button id="clear-start" type="button"><nt-icon name="x"></nt-icon></button>
+        </div>
+        <label for="due" data-text="due"></label>
+        <div class="input-line date-line">
+          <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
+          <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
+          <button id="clear-due" type="button"><nt-icon name="x"></nt-icon></button>
+        </div>
+      </div>
+      <footer>
+        <p id="error" role="alert" hidden></p>
+        <div class="actions">
+          <nt-button variant="text" id="cancel" data-text="cancel"></nt-button>
+          <nt-button id="save" hidden></nt-button>
+        </div>
+      </footer>
+    </main>
+    <script type="module" src="./src/editor.ts"></script>
+  </body>
+</html>

@@ -1,65 +1,198 @@
-import type { Appearance, PageHost } from "../src/host";
+import type { Context, ErrorCode, Json, Nt } from "@nexttodo/plugin";
 
-// Injected before the page module, as a host would do. No user or task fixtures.
-export function installMockNt(initial: Appearance) {
+type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
+type FrameContext = Appearance & Pick<Context, "place" | "id" | "args">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "toast" | "onBack" | "dialog" | "close">;
+
+// Serialized into each sandbox before its module. Only the parent owns shared state.
+export function installMockNt(initial: FrameContext, writes = 0) {
   let context = initial;
-  const listeners = new Set<(value: Appearance) => void>();
-  const unexpected: string[] = [];
-  const host: PageHost = {
+  const contexts = new Set<(value: FrameContext) => void>();
+  const changes = new Set<() => void>();
+  const backs: Array<() => void> = [];
+  const unexpected: string[] = [], toasts: string[] = [], confirms: string[] = [];
+  let confirmed = false, date: string | null = null;
+  let look: Awaited<ReturnType<MockUi["pickLook"]>> = null;
+
+  let sequence = 0;
+  const pending = new Map<number, (value: unknown, error?: ErrorCode) => void>();
+  function call<T = void>(method: string, ...args: unknown[]) {
+    return new Promise<T>((resolve, reject) => {
+      const id = ++sequence;
+      pending.set(id, (value, error) => error
+        ? reject(Object.assign(new Error(error), { code: error }))
+        : resolve(value as T));
+      parent.postMessage({ id, method, args }, "*");
+    });
+  }
+  window.addEventListener("message", ({ source, data }) => {
+    if (source !== parent) return;
+    if (data.event === "data") {
+      writes = data.writes;
+      for (const listener of [...changes]) listener();
+    } else {
+      pending.get(data.id)?.(data.value, data.error);
+      pending.delete(data.id);
+    }
+  });
+
+  function forbidden(name: string): never {
+    unexpected.push(name);
+    throw Object.assign(new Error(`Unexpected API: ${name}`), { code: "forbidden" });
+  }
+  const storage: Nt["storage"] = {
+    keys: () => call("keys"), get: key => call("get", key),
+    set: (key, value) => call("set", key, value), remove: key => call("remove", key),
+  };
+  const ui: MockUi = {
+    async toast(text) { toasts.push(text); },
+    async confirm(text) { confirms.push(text); const answer = confirmed; confirmed = false; return answer; },
+    async pickDate() { const answer = date; date = null; return answer; },
+    async pickLook() { const answer = look; look = null; return answer; },
+    onBack(back) {
+      backs.push(back);
+      return () => { const at = backs.lastIndexOf(back); if (at >= 0) backs.splice(at, 1); };
+    },
+    dialog: (id, options) => call("dialog", id, options),
+    async close(result = null) { parent.postMessage({ method: "close", args: [result] }, "*"); },
+  };
+  const host = {
     get context() { return context; },
-    on(event, listener) {
-      if (event !== "context") throw new Error(`Unexpected subscription: ${event}`);
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+    on(event: "context" | "data", listener: (value: FrameContext) => void) {
+      if (event === "context") {
+        contexts.add(listener);
+        return () => contexts.delete(listener);
+      }
+      if (event !== "data") return forbidden(`on:${event}`);
+      const change = listener as () => void;
+      changes.add(change);
+      return () => changes.delete(change);
+    },
+    id() {
+      const ms = Date.now().toString(16).padStart(12, "0");
+      const random = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, "0")).join("");
+      return `${ms.slice(0, 8)}-${ms.slice(8)}-7${random.slice(0, 3)}-8${random.slice(3, 6)}-${random.slice(6)}`;
+    },
+    storage, ui,
+    format: {
+      async date(day: string) {
+        return new Intl.DateTimeFormat(context.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day));
+      },
     },
   };
-
-  function applyTheme() {
-    const style = document.documentElement.style;
-    const shade = { default: 24, plain: 0, paper: 48, glass: 32 }[context.theme.base];
-    const tone = context.theme.dark ? 255 - shade : shade;
-    style.setProperty("--nt-text", `rgb(${tone}, ${tone}, ${tone})`);
-    style.setProperty("--nt-text-variant", context.theme.dark ? "rgb(204, 204, 204)" : "rgb(80, 80, 80)");
-  }
-
+  const mockNt = {
+    unexpected, toasts, confirms,
+    get writes() { return writes; },
+    get subscriptions() { return contexts.size + changes.size; },
+    get listeners() { return { context: contexts.size, data: changes.size, back: backs.length }; },
+    confirm(answer: boolean) { confirmed = answer; },
+    pickDate(answer: string | null) { date = answer; },
+    pickLook(answer: typeof look) { look = answer; },
+    back() {
+      const callback = backs.pop();
+      if (callback) callback();
+      else if (context.place === "dialog") void ui.close();
+      return !!callback;
+    },
+    seed: (values: Record<string, Json>, replace = false) => call("seed", values, replace),
+    notify: () => call("notify"),
+    snapshot: () => call<Record<string, Json>>("snapshot"),
+    failNext: (method: keyof Nt["storage"], code: ErrorCode = "failed") => call("failNext", method, code),
+    setContext(next: Partial<Pick<Appearance, "language" | "layout">> & { theme?: Partial<Appearance["theme"]> }) {
+      context = { ...context, ...next, theme: { ...context.theme, ...next.theme } };
+      applyTheme();
+      if (context.place === "page") parent.postMessage({ method: "context", args: [context] }, "*");
+      for (const listener of [...contexts]) listener(context);
+    },
+  };
   Object.assign(window, {
     nt: new Proxy(host, {
       get(target, key) {
-        if (key === "context" || key === "on") return target[key];
-        unexpected.push(String(key));
-        throw Object.assign(new Error(`Unexpected API: ${String(key)}`), { code: "forbidden" });
+        if (!Object.hasOwn(target, key)) return forbidden(String(key));
+        return Reflect.get(target, key);
       },
     }),
-    mockNt: {
-      unexpected,
-      get subscriptions() { return listeners.size; },
-      setContext(next: Appearance) {
-        context = next;
-        applyTheme();
-        for (const listener of listeners) listener(context);
-      },
-    },
+    mockNt,
   });
 
-  // Approximate the iframe defaults and the two slots, not the client's artwork or palettes.
-  customElements.define("nt-empty", class extends HTMLElement {
-    constructor() {
-      super();
-      this.attachShadow({ mode: "open" }).innerHTML = `
-        <style>
-          :host { display: block; padding: 48px var(--nt-space); text-align: center; }
-          :host([icon])::before { content: ''; display: block; height: 40px; margin-bottom: 12px; }
-        </style>
-        <div><slot></slot></div><div><slot name="sub"></slot></div>`;
+  // Fixture-only palette and component metrics. Leave the plugin's own layout untouched.
+  function applyTheme() {
+    const root = document.documentElement;
+    const { base, dark } = context.theme;
+    const shade = { default: 24, plain: 0, paper: 48, glass: 32 }[base];
+    const tone = dark ? 255 - shade : shade;
+    root.dataset.ntTheme = base;
+    root.dataset.ntScheme = root.style.colorScheme = dark ? "dark" : "light";
+    root.style.setProperty("--nt-text", `rgb(${tone}, ${tone}, ${tone})`);
+    root.style.setProperty("--nt-text-variant", dark ? "rgb(204, 204, 204)" : "rgb(80, 80, 80)");
+  }
+  const style = document.createElement("style");
+  style.textContent = `
+    :root {
+      --nt-space: 16px; --nt-font-size: 16px; --nt-title-weight: 600; --nt-font-weight: 400;
+      --nt-font: system-ui, sans-serif; --nt-title-font: var(--nt-font); --nt-line-height: 1.45;
+      --nt-radius: 16px; --nt-radius-small: 8px; --nt-radius-button: 20px; --nt-card-margin: 16px;
+      --nt-primary: #285ba0; --nt-on-primary: white; --nt-primary-container: #d6e6ff;
+      --nt-on-primary-container: #142d58; --nt-error: #b42123; --nt-group: white;
+      --nt-surface: #f8f8fa; --nt-surface-high: #e4e6eb; --nt-outline-variant: #ccc; --nt-outline: #777;
+      --nt-surface-container: var(--nt-surface-high); --nt-press: #80808018;
+      font: var(--nt-font-weight) var(--nt-font-size)/var(--nt-line-height) var(--nt-font); color: var(--nt-text);
     }
-  });
-  document.addEventListener("DOMContentLoaded", () => {
-    const style = document.createElement("style");
-    style.textContent = `
-      :root { --nt-space: 16px; --nt-font-size: 16px; --nt-title-weight: 600; font-size: var(--nt-font-size); }
-      body { margin: 0; }
-      * { box-sizing: border-box; }`;
-    document.head.prepend(style);
-    applyTheme();
-  });
+    :root[data-nt-scheme=dark] { --nt-group: #242428; --nt-surface: #17171b; --nt-primary: #abcaff;
+      --nt-on-primary: #142d58; --nt-primary-container: #25436c; --nt-on-primary-container: white;
+      --nt-error: #ffb4ad; --nt-surface-high: #33353b; --nt-outline-variant: #555; --nt-outline: #aaa; }
+    :root[data-nt-theme=plain] { --nt-radius: 0; --nt-card-margin: 0px; --nt-radius-button: 4px; }
+    :root[data-nt-theme=paper] { --nt-radius: 4px; --nt-radius-button: 6px; --nt-card-edge: 0 0 0 1px var(--nt-outline-variant); }
+    :root[data-nt-theme=glass] { --nt-card-backdrop: blur(12px); --nt-group: color-mix(in srgb,var(--nt-surface) 68%,transparent); }
+    body { margin: 0; } * { box-sizing: border-box; }
+    input, textarea { min-width: 0; max-width: 100%; min-height: 48px; padding: 0 14px; font: inherit;
+      color: var(--nt-text); background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small); }
+    textarea { padding-block: 10px; }
+    button { min-height: 40px; padding: 0 20px; border: 0; border-radius: var(--nt-radius-button); white-space: nowrap;
+      font: inherit; font-size: 14px; font-weight: 600; color: var(--nt-on-primary); background: var(--nt-primary); }
+  `;
+  document.head.prepend(style);
+  applyTheme();
+  function component(name: string, template: string, attrs: string[] = [], update?: (host: HTMLElement, root: ShadowRoot) => void) {
+    customElements.define(name, class extends HTMLElement {
+      static observedAttributes = attrs;
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" }).innerHTML = template;
+      }
+      connectedCallback() { this.attributeChangedCallback(); }
+      attributeChangedCallback() { update?.(this, this.shadowRoot!); }
+    });
+  }
+  component("nt-empty", `
+    <style>
+      :host { display:block; padding:48px var(--nt-space); text-align:center; color:var(--nt-text-variant) }
+      :host([icon])::before { content:''; display:block; height:40px; margin-bottom:12px }
+      div { font-size:17px; color:var(--nt-text) } div+div { margin-top:4px; font-size:14px; color:inherit }
+    </style><div><slot></slot></div><div><slot name="sub"></slot></div>`);
+  component("nt-card", `
+    <style>
+      :host { display:block; margin-inline:var(--nt-card-margin) }
+      :host([label])::before { content:attr(label); display:block; overflow-wrap:anywhere; font-size:14px; padding-block:8px; }
+      div { position:relative; overflow:clip; background:var(--nt-group); border-radius:var(--nt-radius);
+        box-shadow:var(--nt-card-edge); backdrop-filter:var(--nt-card-backdrop) }
+    </style><div><slot></slot></div><slot name="note"></slot>`);
+  component("nt-button", `
+    <style>
+      :host { display:inline-flex }
+      button { display:inline-flex; align-items:center; justify-content:center; flex:auto; gap:8px; min-height:40px;
+        padding:0 20px; border:0; border-radius:var(--nt-radius-button); font:inherit; font-size:14px; font-weight:600;
+        white-space:nowrap; color:var(--nt-on-primary); background:var(--nt-primary) }
+      :host([variant=tonal]) button { color:var(--nt-on-primary-container); background:var(--nt-primary-container) }
+      :host(:is([variant=text],[variant=danger])) button { padding:0 14px; color:var(--nt-primary); background:none }
+      :host([variant=danger]) button { color:var(--nt-error) } button:disabled { opacity:.45 }
+    </style><button><slot></slot></button>`, ["disabled"], (host, root) => {
+      root.querySelector("button")!.disabled = host.hasAttribute("disabled");
+    });
+  for (const name of ["nt-icon", "nt-glyph"]) {
+    component(name, `<style>:host { display:inline-flex; vertical-align:middle }</style><span></span>`, ["size"], (host, root) => {
+      const icon = root.querySelector("span")!;
+      icon.style.width = icon.style.height = `${Number(host.getAttribute("size")) || 20}px`;
+    });
+  }
 }
