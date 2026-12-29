@@ -1,6 +1,9 @@
 import { completeGoal, progressOf, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
 import type { Mode, Result, ResultMode, Score } from "./progress";
-import { connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
+import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, store, ui, type Board } from "./host";
+import { blocked, nextAction } from "./next";
+import { actionButton, reasonText } from "./next-view";
+import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { isNumeric, type Entry } from "./entries";
 import { taskList, type TaskFilter } from "./task-list";
@@ -86,8 +89,23 @@ function caption(mode: Mode | ResultMode, score: Score) {
   return `${score.current} / ${mode.target} ${mode.unit} · ${t.baseline} ${mode.start}`;
 }
 
+function showStep(goal: Goal, evaluation: ReturnType<typeof viewOf>["evaluation"], container: HTMLElement, hint = container) {
+  if (category(goal) !== "active") return;
+  const next = nextAction(goal, board);
+  if (next) {
+    container.append(actionButton(t, next, () => void run(async () => {
+      await refresh();
+      if (!loadIssue) await openAction(next, board);
+    })));
+  } else if (!evaluation.score.achieved) {
+    // The existing completion prompt already explains a reached goal.
+    hint.append(el("span", "step-hint", reasonText(t, blocked(goal, board, evaluation))));
+  }
+}
+
 function tile(goal: Goal) {
-  const { score } = viewOf(goal).evaluation;
+  const { evaluation } = viewOf(goal);
+  const { score } = evaluation;
   const title = el("span", "goal-name", goal.name);
   const progress = goal.summary?.legacy?.result ?? (goal.progress || score.state === "incomplete" ? scoreText(score) : t.unconfigured);
   const meta = el("span", "meta", el("span", "date", icon("calendar"), day(goal.due, t.noDue)),
@@ -98,7 +116,11 @@ function tile(goal: Goal) {
   const button = el("button", "tile", crest(goal), copy, icon("chevron-right"));
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
-  return el("nt-card", "", button);
+  // The host clips its card slot. Give the two independent buttons their
+  // own grid so the goal button cannot consume the action's height.
+  const stack = el("div", "tile-stack", button);
+  showStep(goal, evaluation, stack, copy);
+  return el("nt-card", "", stack);
 }
 
 function overview(goals: Goal[]) {
@@ -401,6 +423,7 @@ function details(goal: Goal) {
     }
     body.append(panel);
   }
+  showStep(goal, evaluation, body);
   body.append(facts);
   if (goal.description) body.append(el("div", "notes", el("h2", "muted", t.description), el("p", "", goal.description)));
   const buttons = el("div", "actions");
@@ -537,29 +560,15 @@ function draw() {
   }
 }
 
-// Coalesce a burst of data events; never let a slower read overwrite a newer one.
-let dirty = false;
-let inFlight: Promise<void> | undefined;
-function refresh(): Promise<void> {
-  dirty = true;
-  return inFlight ??= readChanges();
-}
-async function readChanges() {
-  while (dirty) {
-    dirty = false;
-    try {
-      const snapshot = await loadBoard();
-      if (dirty) continue;
-      snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
-      board = snapshot;
-      loadIssue = null;
-    } catch (e) {
-      loadIssue = errorKey(e);
-    }
-  }
-  inFlight = undefined;
+const refresh = boardReader((snapshot, error) => {
+  if (snapshot) {
+    if (board?.clock.day !== snapshot.clock.day) dates.clear();
+    snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+    board = snapshot;
+    loadIssue = null;
+  } else loadIssue = errorKey(error);
   draw();
-}
+});
 
 async function edit(goal?: Goal) {
   const id = await ui.dialog("editor", { title: goal ? t.editTitle : t.create, args: goal?.id ?? null });

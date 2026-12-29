@@ -35,7 +35,11 @@ export type TaskView = {
   status: Status;
   repeating: boolean;
   due: string | null;
+  dueTime?: string;
   start: string | null;
+  startTime?: string;
+  restricted?: "assignedAway" | "readOnly" | "folderArchived" | "notListed";
+  before?: string[];
 };
 
 export function validId(value: unknown): value is string {
@@ -62,7 +66,7 @@ export function canCount(goal: Goal, result: Result | undefined, task: Pick<Task
 
 export function taskView(task: Data["tasks"][number]): TaskView {
   return { id: task.id, title: task.title, status: task.status, repeating: !!task.due?.repeat,
-    due: task.due?.date ?? null, start: task.start ?? null };
+    due: task.due?.date ?? null, dueTime: task.due?.time, start: task.start ?? null, startTime: task.start_time };
 }
 
 export type References = {

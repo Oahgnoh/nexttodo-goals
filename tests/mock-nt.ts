@@ -122,6 +122,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     folders: (folders: FixtureFolder[], shares: Data["shares"] = []) => call("folders", folders, shares),
     writable: (enabled: boolean) => call("writable", enabled),
     applied: () => call<PluginOp[][]>("applied"),
+    dependencies: (edges: Data["dependencies"]) => call("dependencies", edges),
     native: (tasks: FixtureTask[], denied = false) => call("native", tasks, denied),
     deleted: (id: TaskId) => call("deleted", id),
     back() {

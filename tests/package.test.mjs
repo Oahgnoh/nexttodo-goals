@@ -12,6 +12,7 @@ const editorHtml = strFromU8(files[manifest.dialogs[0].file]);
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = strFromU8(files[manifest.dialogs[2].file]);
 const entryHtml = strFromU8(files[manifest.dialogs[3].file]);
+const panelHtml = strFromU8(files[manifest.panels[0].file]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
@@ -29,15 +30,15 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
   return host;
 }
 
-test("ZIP has five self-contained pages; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "create-task.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "plugin.json"]);
+test("ZIP has six self-contained pages; only the creation dialog can submit task.create", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "create-task.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.equal(manifest.api, "1.2");
@@ -48,7 +49,9 @@ test("ZIP has five self-contained pages; only the creation dialog can submit tas
   assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" },
     { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml]) {
+  assert.deepEqual(manifest.panels, [{ id: "goal-next", at: "next", file: "next.html" }]);
+  assert.doesNotMatch(panelHtml, /\bnt\.filter\b|\.filter\.set\(/);
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml]) {
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
     assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(|\btask\.(?:delete|update|drop)\b/i);
@@ -419,16 +422,21 @@ async function matrix(host, frame, scene, check) {
               const { width, height } = node.getBoundingClientRect();
               return (width || height) && (width < 44 || height < 44);
             }).map(node => node.id);
-            const text = main.querySelector(".empty-title, h1, label").textContent;
+            const clipped = [...main.querySelectorAll(".step")].filter(node => {
+              const card = node.closest("nt-card").getBoundingClientRect();
+              const step = node.getBoundingClientRect();
+              return step.bottom > card.bottom + 1 || step.right > card.right + 1;
+            }).map(node => node.id);
+            const text = main.querySelector(".empty-title, h1, label")?.textContent ?? "";
             const columns = document.querySelector(".grid");
             const end = controls.filter(node => node.getClientRects().length).at(-1);
             scrollTo(0, root.scrollHeight);
-            const reachable = end.getBoundingClientRect().bottom <= innerHeight + 1;
+            const reachable = end ? end.getBoundingClientRect().bottom <= innerHeight + 1 : main.id === "goal-next";
             const scrolled = scrollY > 0;
             scrollTo(0, 0);
             return {
               title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
-              scheme: getComputedStyle(main).colorScheme, tooSmall, reachable, scrolled,
+              scheme: getComputedStyle(main).colorScheme, tooSmall, clipped, reachable, scrolled,
               overflow: root.scrollWidth - innerWidth,
               transparent: [root, document.body, main].every(node => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)"),
               columns: columns && getComputedStyle(columns).gridTemplateColumns.split(" ").length,
@@ -439,9 +447,12 @@ async function matrix(host, frame, scene, check) {
               parts: main.querySelectorAll(".result").length,
               taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
               logging: main.id === "entry-form", entries: main.querySelectorAll(".entry").length,
+              panel: main.id === "goal-next", steps: main.querySelectorAll(".step").length,
+              hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
             };
           }, { context, scene });
           assert.deepEqual(state.tooSmall, [], where);
+          assert.deepEqual(state.clipped, [], where);
           assert.deepEqual(state.unexpected, [], where);
           assert.equal(state.reachable, true, where);
           assert.equal(state.overflow, 0, where);
@@ -451,7 +462,8 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
           assert.equal(state.subscriptions, state.draft === null && !state.logging ? 2 : 1, where);
-          if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
+          if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
+          else if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
           else if (state.logging) assert.equal(state.title, state.text, where);
           else if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
           if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
@@ -1374,4 +1386,185 @@ test("S06 visual matrix: numeric detail, blank and long forms, many entries and 
   assert.equal(await edit.inputValue("#entry-value"), "1.5");
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
   t.diagnostic("5 additional S06 scenes × 48 contexts, 80 numeric entries");
+});
+
+const nextIds = frame => frame.locator(".step").evaluateAll(nodes => nodes.map(n => n.id.slice(5)));
+const waitSteps = (frame, ids) => frame.waitForFunction(ids =>
+  JSON.stringify([...document.querySelectorAll(".step")].map(n => n.id.slice(5))) === JSON.stringify(ids), ids);
+const edge = (before, after) => ({ before, after, created_at: 100 });
+const actionLink = (taskId, goalId, resultId = null) => ({ ...rowLink(taskId, "action"), goalId, resultId });
+
+test("S07 story: A unlocks B across folders and undo restores A on cards, details and Next without changing 25%", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const read = { ...submission, id: "read", title: "阅读", order: 1, progress: pageMode };
+  const log = { version: 1, id: "log", goalId: "h", resultId: "read", kind: "sum", value: 150, day: "2026-12-19", time: "09:00",
+    at: 1797642000000, createdAt: 1797642000000, updatedAt: 1797642000000, revoked: false, note: "" };
+  const records = { "goal:h": combo, "result:h:read": read, "result:h:submit": submission, "entry:h:log": log,
+    "link:a": actionLink("a", "h"), "link:b": { ...rowLink("b"), goalId: "h", resultId: "submit" } };
+  const first = { ...a, status: "ready", title: "读完本书" };
+  const second = { ...b, title: "提交书评" };
+  const undo = () => native(frame, [first, second]);
+  await frame.evaluate(edges => mockNt.dependencies(edges), [edge("a", "b")]);
+  await undo();
+  await seedData(frame, records);
+  await waitSteps(frame, ["a"]);
+  assert.equal(await frame.innerText("#goal-h .percentage"), "25%");
+  await click(frame, "step-a");
+  await idle(frame);
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["a"]);
+  await click(frame, "goal-h");
+  await waitText(frame, "#open-b", "等前置 · 读完本书");
+  const panel = await host.openPanel();
+  await waitSteps(panel, ["a"]);
+  await native(frame, [{ ...first, status: "done" }, { ...second, status: "ready" }]);
+  await Promise.all([waitSteps(frame, ["b"]), waitSteps(panel, ["b"])]);
+  assert.equal(await frame.innerText(".score-panel .percentage"), "25%");
+  await panel.locator("#step-b").press("Enter");
+  await panel.waitForFunction(() => mockNt.opened.length === 1);
+  assert.deepEqual(await panel.evaluate(() => mockNt.opened), ["b"]);
+  await undo();
+  await Promise.all([waitSteps(frame, ["a"]), waitSteps(panel, ["a"])]);
+  await host.closeEditor();
+  await click(frame, "step-a");
+  await idle(frame);
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["a", "a"]);
+  await click(frame, "back");
+  assert.deepEqual(await nextIds(frame), ["a"]);
+  assert.deepEqual(await snapshot(frame), records);
+  assert.deepEqual(await frame.evaluate(() => [mockNt.writes, mockNt.unexpected]), [0, []]);
+});
+
+test("S07 waits, parallel prerequisites, scoped names, time, pause, permission failure and native open failure", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await frame.evaluate(edges => mockNt.dependencies(edges), [edge("pre", "b"), edge("other", "b")]);
+  const pre = { ...nativeRow("pre", "ready"), title: "前置甲 <img src=x>" };
+  const other = { ...nativeRow("other", "paused"), title: "前置乙" };
+  await native(frame, [b, pre, other]);
+  await seedData(frame, { "goal:g": simple, "link:b": rowLink("b"), "goal:q": reading, "goal:h": combo });
+  await waitText(frame, "#goal-g .step-hint", "前置甲 <img src=x> / 前置乙");
+  assert.equal(await frame.innerText("#goal-q .step-hint"), "待记录数值");
+  assert.equal(await frame.innerText("#goal-h .step-hint"), "未关联行动");
+  await click(frame, "goal-g");
+  await waitText(frame, ".detail .step-hint", "前置乙");
+  assert.equal(await frame.locator("img").count(), 0);
+  const panel = await host.openPanel();
+  await native(frame, [b, { ...other, status: "done" }]);
+  await waitText(frame, ".step-hint", "等待中");
+  assert.doesNotMatch(await frame.innerText("main"), /前置甲|前置乙/);
+  await native(frame, [{ ...b, start: "2099-01-01", start_time: "09:30" }]);
+  await waitText(frame, ".step-hint", "未到可做时间 · 2099-01-01 09:30");
+  assert.deepEqual(await nextIds(panel), []);
+  for (const [row, hint] of [[{ ...b, status: "paused" }, "事项已暂停"],
+    [{ ...b, status: "ready", assignees: ["someone"] }, "由他人负责"]]) {
+    await native(frame, [row]);
+    await waitText(frame, ".step-hint", hint);
+    assert.deepEqual(await nextIds(frame), []);
+  }
+  const ready = { ...b, status: "ready" };
+  await native(frame, [ready]);
+  await waitSteps(panel, ["b"]);
+  await panel.evaluate(() => mockNt.failNext("open", "not_found"));
+  await click(panel, "step-b");
+  await panel.waitForFunction(() => mockNt.toasts.length === 1);
+  assert.match(await panel.evaluate(() => mockNt.toasts[0]), /事项不可用/);
+  await native(frame, [ready], true);
+  await waitText(frame, ".step-hint", "事项不可见");
+  await waitSteps(panel, []);
+  assert.equal(await panel.evaluate(() => document.documentElement.getBoundingClientRect().height), 0);
+  assert.doesNotMatch(await frame.innerText("main"), /原生-b/);
+  await native(frame, [ready]);
+  await waitSteps(panel, ["b"]);
+  await frame.evaluate(() => document.querySelector("#pause").click());
+  await frame.waitForSelector("#resume");
+  await waitSteps(panel, []);
+  assert.deepEqual(await nextIds(frame), []);
+  await frame.evaluate(() => document.querySelector("#resume").click());
+  await waitSteps(panel, ["b"]);
+  assert.deepEqual(await frame.evaluate(() => [mockNt.writes, mockNt.unexpected]), [2, []]);
+});
+
+function actionSet(longText = false) {
+  const records = {}, rows = [];
+  for (const id of ["z", "f", "d", "b", "a", "c"]) {
+    const owner = id === "b" ? "a" : id;
+    records[`goal:${owner}`] = { ...simple, id: owner, name: longText ? longName : `Goal ${owner}` };
+    records[`link:${id}`] = actionLink(id, owner);
+    const due = id === "z" ? null : id === "f" ? { date: "2027-01-01" } :
+      { date: "2026-12-29", time: ({ a: "10:30", b: "10:31", c: "11:00", d: "09:00" })[id] };
+    rows.push({ ...nativeRow(id, "ready", null, due), title: longText ? `${id}${"veryLongTask".repeat(30)}` : `Next ${id}` });
+  }
+  return { records, rows };
+}
+
+test("S07 global order, one per active goal, fixed-zone changes, stale clicks, hidden frames and undated fallback", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const { records, rows } = actionSet();
+  await host.page.clock.setFixedTime(new Date("2026-12-29T02:30:00Z"));
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  await native(frame, rows);
+  await seedData(frame, records);
+  const panel = await host.openPanel();
+  await waitSteps(panel, ["d", "a", "c"]);
+  assert.match(await panel.innerText("#step-a"), /已逾期/);
+  assert.match(await panel.innerText("#step-c"), /今天/);
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "America/Los_Angeles" }));
+  await waitText(panel, "#step-d", "截止 2026-12-29 09:00");
+  await panel.evaluate(() => { window.oldStep = document.querySelector("#step-a"); });
+  await native(frame, rows.map(r => r.id === "a" ? { ...r, status: "waiting" } : r));
+  await waitSteps(panel, ["d", "b", "c"]);
+  await panel.evaluate(() => window.oldStep.click());
+  await panel.waitForFunction(() => mockNt.toasts.length === 1);
+  assert.deepEqual(await panel.evaluate(() => mockNt.opened), []);
+  await panel.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  assert.deepEqual(await panel.evaluate(() => [mockNt.subscriptions, document.body.innerText.trim()]), [0, ""]);
+  await native(frame, rows.filter(r => ["f", "z"].includes(r.id)));
+  await panel.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await waitSteps(panel, ["f", "z"]);
+  assert.match(await panel.innerText("#step-z"), /无截止日期/);
+  await native(frame, []);
+  await waitSteps(panel, []);
+  assert.deepEqual(await panel.evaluate(() => [mockNt.subscriptions, mockNt.writes, mockNt.unexpected]), [2, 0, []]);
+  assert.deepEqual(await snapshot(frame), records);
+});
+
+test("S07 visual matrix: empty, normal and long panel, goal cards, details and long waits", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const panel = await host.openPanel();
+  await matrix(host, panel, "collapsed panel", (s, _, where) => {
+    assert.equal(s.steps, 0, where);
+    assert.equal(s.height, 0, where);
+  });
+  for (const longText of [false, true]) {
+    const { records, rows } = actionSet(longText);
+    await seedData(frame, records);
+    await native(frame, rows);
+    await waitSteps(panel, ["d", "a", "c"]);
+    await waitText(panel, "#step-d", longText ? "veryLongTask" : "Next d");
+    await matrix(host, panel, longText ? "long panel" : "panel", (s, lang, where) => {
+      assert.equal(s.steps, 3, where);
+      assert.equal(s.text, lang === "zh" ? "目标下一步" : "Next steps for goals", where);
+      assert.ok(s.height > 0 && s.height <= s.viewport / 2, `${where} ${s.height}`);
+    });
+  }
+  await host.page.setViewportSize({ width: 320, height: 180 });
+  await panel.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await panel.locator("#step-c").focus();
+  await panel.locator("#step-c").scrollIntoViewIfNeeded();
+  assert.equal(await focus(panel), "step-c");
+  assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+    document.querySelector("#step-c").getBoundingClientRect().bottom <= innerHeight + 1), true);
+  await host.closeEditor();
+  await matrix(host, frame, "long next tiles", (s, _, where) => assert.equal(s.steps, 5, where));
+  await click(frame, "goal-d");
+  await matrix(host, frame, "long detail action", (s, _, where) => assert.equal(s.steps, 1, where));
+  await frame.evaluate(edges => mockNt.dependencies(edges), [edge("pre", "d")]);
+  await native(frame, [nativeRow("d", "waiting"), { ...a, id: "pre", status: "ready", title: longName }]);
+  await waitText(frame, ".step-hint", longName);
+  await matrix(host, frame, "long prerequisite", (s, _, where) => assert.equal(s.hints, 1, where));
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  t.diagnostic("6 additional S07 scenes × 48 contexts; also 320 × 180 at 24px");
 });

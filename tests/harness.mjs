@@ -3,11 +3,11 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, finishDialog;
-  let tasks = [], denied = false, pickedTask = null;
+  let tasks = [], dependencies = [], denied = false, pickedTask = null;
   let folders = [], shares = [], writable = true, pickedFolder = null;
   let prefs = {};
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
@@ -95,7 +95,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, inject
       }
       case "close": if (!fromMain) closeEditor(first); return;
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, prefs,
-        dependencies: [], completions: [], shares, people: [], attachments: [] });
+        dependencies, completions: [], shares, people: [], attachments: [] });
       case "apply": {
         const error = createTask(first);
         if (error) return reply(undefined, error);
@@ -121,6 +121,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, inject
       case "chooseFolder": pickedFolder = first; break;
       case "writable": writable = first; notify(); break;
       case "chooseTask": pickedTask = first; break;
+      case "dependencies": dependencies = first; notify(); break;
       case "native":
         tasks = first;
         for (const task of tasks) usedIds.add(task.id);
@@ -164,6 +165,11 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, inject
   window.mockHost = {
     closeEditor,
     get editor() { return editor; },
+    openPanel() {
+      if (!panelHtml || editor) throw new Error("Panel unavailable");
+      editor = mount(panelHtml, { ...context, place: "panel", id: "goal-next" });
+      return editor.loaded;
+    },
     openMenu(task) {
       if (!linkHtml || editor) throw new Error("Cannot open task menu without link HTML or while another dialog is open");
       editor = mount(linkHtml, { ...context, place: "menu", id: "link-menu", task });
@@ -179,7 +185,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, inject
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -207,7 +213,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -216,6 +222,10 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),
     openEntry: () => dialog("entry"),
+    async openPanel() {
+      await page.evaluate(() => window.mockHost.openPanel());
+      return ready("goal-next");
+    },
     async openMenu(taskId) {
       await page.evaluate(id => window.mockHost.openMenu(id), taskId);
       return ready("link-menu");

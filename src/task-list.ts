@@ -1,4 +1,6 @@
 import { el, icon } from "./dom";
+import { waitingFor } from "./next";
+import { reasonText } from "./next-view";
 import type { Link, References, TaskView } from "./links";
 import type { Result } from "./progress";
 import type { strings } from "./strings";
@@ -13,10 +15,10 @@ function matches(filter: TaskFilter, task?: TaskView) {
   const ended = task.status === "done" || task.status === "dropped";
   if (filter === "ended") return ended;
   if (filter === "unscheduled") return !ended && !task.start && !task.due;
-  return task.status === (filter === "doable" ? "ready" : filter);
+  return filter === "doable" ? task.status === "ready" && !task.restricted : task.status === filter;
 }
 
-export function taskList(t: typeof strings.zh, refs: References, links: Link[], items: Result[],
+export function taskList(t: typeof strings.zh, refs: References & { clock: { day: string; time: string } }, links: Link[], items: Result[],
   selection: TaskFilter, actions: Actions) {
   const list = el("div", "task-list");
   const labels = { ready: t.doable, waiting: t.waiting, paused: t.paused, done: t.completed, dropped: t.dropped };
@@ -43,7 +45,8 @@ export function taskList(t: typeof strings.zh, refs: References, links: Link[], 
     if (!groups.has(resultId)) groups.set(resultId, el("section", "task-group", el("h3", "", t.lostResult)));
     const deleted = refs.deleted.has(taskId);
     const title = task?.title ?? (deleted ? t.deletedTask : t.hiddenTask);
-    const info = [task ? labels[task.status] : "", task?.repeating ? t.repeat : "",
+    const reason = task && task.status !== "done" && task.status !== "dropped" && waitingFor(task, refs.clock);
+    const info = [reason ? reasonText(t, reason) : task ? labels[task.status] : "", task?.repeating ? t.repeat : "",
       role === "action" || task?.repeating ? t.actionRole : t.countRole,
       deleted || task?.status === "dropped" ? t.excluded : "", task?.due ?? ""];
     const copy = el("span", "task-copy", el("span", "task-title", title), el("span", "basis", info.filter(Boolean).join(" · ")));

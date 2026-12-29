@@ -248,9 +248,10 @@ function deleting(value: unknown, id: string) {
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
-  async function list() {
+  async function list(actionsOnly = false) {
+    // The Next panel needs positions, not the numeric history or creation journals.
     const keys = (await storage.keys()).filter(key => key.startsWith(prefix) || key.startsWith("result:") ||
-      key.startsWith(linkPrefix) || key.startsWith(createPrefix) || key.startsWith("entry:"));
+      key.startsWith(linkPrefix) || (!actionsOnly && (key.startsWith(createPrefix) || key.startsWith("entry:"))));
     const records = await Promise.all(keys.map((key) => storage.get(key)));
     const goals: Goal[] = [];
     const results = new Map<string, Result[]>();

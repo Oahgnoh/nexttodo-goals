@@ -1,6 +1,6 @@
 # Goals
 
-Log amounts and readings for goals and key results, or create and link NextTodo tasks. Progress reflects your entries and task status. Confirm completion to keep a dated snapshot.
+Track goals and key results and open ready actions from Next. Log amounts or readings, or create and link NextTodo tasks. Confirm completion to keep a dated snapshot.
 
 ## How to use
 
@@ -15,6 +15,14 @@ If interrupted, return to Goals or goal details and choose Finish linking or Fin
 Choose Link existing task in goal details or Link to goal in a task’s More menu. Pick a destination and role, then save. Each task has one link. Selecting it again never counts it twice. Use Manage link to change or remove a link. Move or unlink tasks before deleting their result. Linking across folders does not move or rename tasks or change dependencies.
 
 For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Repeating tasks, links directly under a composite goal and non-task measurements only support Action only. Pausing a goal does not stop its tasks from updating progress.
+
+**Next steps**
+
+Each active goal shows one task you can do now, including action-only links. Select it on the goal card or in goal details to open the original task. The panel above Next shows one action per goal for up to three goals. It disappears when nothing is ready and never changes your filters.
+
+NextTodo determines readiness. Overdue tasks come first, followed by tasks due later today, future dates and undated tasks. Each group uses the task’s own deadline (end of day if no time), then task ID. Goals does not infer deadlines from dependent tasks. Tasks assigned only to others, read-only, paused or archived are excluded.
+
+When nothing is ready, check the goal for prerequisites, a future start time, a value to log or completion to confirm. Only visible prerequisites are named. Completing or undoing a prerequisite updates suggestions as NextTodo changes task status.
 
 **Log values**
 
@@ -33,7 +41,7 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 ## Permissions
 
-Read tasks, folders and sharing: verify selections and folder access, display current task titles and status, and calculate progress. Links and temporary recovery records store identifiers, role, time and step, never task text.
+Read tasks, folders and sharing: verify selections and folder access, calculate progress, suggest ready actions and explain waits. Links and temporary recovery records store identifiers, role, time and step, never task text.
 
 Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal. Numeric entries are written only to plugin storage.
 
