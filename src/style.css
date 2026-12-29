@@ -81,6 +81,37 @@ dd { text-align: end; }
 .notes p { white-space: pre-wrap; margin-top: var(--half); line-height: 1.6; }
 .detail-body > p { margin-top: var(--gap); font-size: .9rem; }
 
+/* One visual language for the goal, its equal shares and frozen snapshots. */
+.percentage, .basis, .snapshot { font-variant-numeric: tabular-nums; }
+.percentage { font-weight: 600; color: var(--nt-primary); }
+.meta .percentage { margin-inline-start: auto; }
+.track, .fill { display: block; height: 6px; border-radius: 10px; }
+.track { background: var(--nt-surface-high); margin-top: .6rem; }
+.fill { background: var(--nt-primary); }
+.pair, .finish, .result-meta, .result-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--half); justify-content: space-between;
+}
+.pair > *, .result-meta > * { min-width: 0; }
+.pair .percentage { max-width: 100%; margin-inline-start: auto; }
+.pair h2 { font-size: 1rem; font-weight: var(--nt-title-weight); }
+.score-panel { margin-top: var(--gap); }
+.score-panel strong { font-size: 1.35rem; }
+.basis, .snapshot, .result-meta { font-size: .85rem; color: var(--nt-text-variant); line-height: 1.5; }
+.basis, .finish, .met { margin-top: var(--half); }
+.met { color: var(--nt-primary); display: block; font-size: .86rem; }
+.finish .met { margin: 0; }
+.result-list { padding: var(--gap); }
+.result { padding-block-start: var(--gap); margin-block-start: var(--gap); border-top: 1px solid var(--nt-outline-variant); }
+.result-meta { justify-content: flex-start; margin-bottom: .5rem; }
+.kind { padding: .15rem .55rem; border-radius: var(--nt-radius-small); background: var(--nt-surface-container); }
+.result h3 { font-size: 1rem; font-weight: 600; margin: 0; flex: 1 1 65%; user-select: text; -webkit-user-select: text; }
+.result-actions { margin-top: var(--half); gap: .25rem; justify-content: flex-start; }
+.row-action { color: var(--nt-primary); font-size: .9rem; padding-inline: .6rem; }
+.row-action.manage { margin-inline-start: auto; color: var(--nt-text-variant); }
+.row-action.mark { color: var(--nt-on-primary-container); background: var(--nt-primary-container); }
+.row-action.deleteResult { color: var(--nt-error); margin-inline-start: auto; }
+.tools { border-top: 1px dashed var(--nt-outline-variant); padding-top: var(--half); }
+
 #editor { max-width: 34rem; padding: var(--gap); }
 #fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); }
 #fields label:not(:first-child) { margin-top: var(--half); }

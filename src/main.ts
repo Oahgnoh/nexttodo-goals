@@ -1,4 +1,5 @@
-import { transition, type Goal, type Transition } from "./goals";
+import { completeGoal, progressOf, reopenGoal, reposition, transition, type Goal, type Transition } from "./goals";
+import type { Mode, Result, ResultMode, Score } from "./progress";
 import { connect, errorKey, formatDate, store, ui } from "./host";
 import { strings, type TextKey } from "./strings";
 import "./style.css";
@@ -9,6 +10,10 @@ const landscape = document.querySelector<HTMLTemplateElement>("#landscape")!;
 const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
 let t = strings.zh;
 let records: Goal[] | undefined;
+let results = new Map<string, Result[]>();
+let incomplete = new Set<string>();
+let cleanup: string[] = [];
+let managing: string | null = null;
 let invalid = 0;
 let filter: Filter = "active";
 let selected: string | null = null;
@@ -63,11 +68,46 @@ function day(value: string | null, fallback = t.none) {
   return time;
 }
 
+function viewOf(goal: Goal) {
+  return progressOf(goal, results.get(goal.id) ?? [], { incomplete: incomplete.has(goal.id) });
+}
+
+function scoreText(score: Score) {
+  if (score.state === "incomplete") return t.incomplete;
+  return score.percent === null ? t.unset : `${score.percent}%`;
+}
+
+function track(score: Score) {
+  const rail = el("span", "track");
+  const fill = el("span", "fill");
+  fill.style.width = `${score.percent ?? 0}%`;
+  rail.append(fill);
+  rail.setAttribute("aria-hidden", "true");
+  return rail;
+}
+
+function stamp(at: number) {
+  return new Date(at).toLocaleString(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function caption(mode: Mode | ResultMode, score: Score) {
+  if (score.state === "incomplete") return t.incomplete;
+  if (mode.kind === "tasks") return score.total ? `${score.current} / ${score.total}` : t.noTasks;
+  if (mode.kind === "results") return t.equal;
+  if (mode.kind === "milestone") return mode.doneAt === null ? t.notYet : `${t.reached} · ${stamp(mode.doneAt)}`;
+  return `${score.current} / ${mode.target} ${mode.unit} · ${t.baseline} ${mode.start}`;
+}
+
 function tile(goal: Goal) {
+  const { score } = viewOf(goal).evaluation;
   const title = el("span", "goal-name", goal.name);
+  const progress = goal.summary?.legacy?.result ?? (goal.progress ? scoreText(score) : t.unconfigured);
   const meta = el("span", "meta", el("span", "date", icon("calendar"), day(goal.due, t.noDue)),
-    el("span", "muted", goal.summary?.result ?? t.unconfigured));
-  const button = el("button", "tile", crest(goal), el("span", "tile-copy", title, meta), icon("chevron-right"));
+    el("span", score.percent === null ? "muted" : "percentage", progress));
+  const copy = el("span", "tile-copy", title, meta);
+  if (score.percent !== null) copy.append(track(score));
+  if (score.achieved && goal.status === "active" && !goal.summary) copy.append(el("span", "met", t.ready));
+  const button = el("button", "tile", crest(goal), copy, icon("chevron-right"));
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
   return el("nt-card", "", button);
@@ -106,23 +146,120 @@ function overview(goals: Goal[]) {
   return section;
 }
 
+function shortName(name: string) {
+  const chars = Array.from(name);
+  return chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : name;
+}
+
+async function resultDialog(goalId: string, resultId?: string) {
+  const title = resultId ? t.editResult : t.addResult;
+  const args: Record<string, string> = { goalId };
+  if (resultId) args.resultId = resultId;
+  if (await ui.dialog("editor", { title, args })) await refresh();
+}
+
+function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
+  const item = items[index];
+  const { progress, id } = item;
+  const row = el("article", "result");
+  row.id = `result-${id}`;
+  const kind = el("span", "kind", t[progress.kind]);
+  const meta = el("div", "result-meta", kind);
+  if (item.due) meta.append(el("span", "date", icon("calendar"), day(item.due)));
+  const title = el("h3", "", item.title);
+  const value = el("span", "percentage", scoreText(score));
+  row.append(meta, el("div", "pair", title, value));
+  if (score.percent !== null && progress.kind !== "milestone") row.append(track(score));
+  row.append(el("p", "basis", caption(progress, score)));
+  if (goal.summary) return row;
+
+  function control(key: TextKey, onClick: () => void) {
+    const button = el("button", `row-action ${key}`, t[key]);
+    button.id = `${key}-${id}`;
+    button.setAttribute("aria-label", `${t[key]} · ${shortName(item.title)}`);
+    button.onclick = onClick;
+    return button;
+  }
+  async function update(next: Result) {
+    await store.saveResult(next, item);
+    await refresh();
+    document.getElementById(row.id)?.scrollIntoView({ block: "nearest" });
+  }
+  const actions = el("div", "result-actions");
+  if (progress.kind === "milestone" && goal.status === "active") {
+    const reached = progress.doneAt !== null;
+    const toggle = control(reached ? "unmark" : "mark", () => void run(() => update({ ...item,
+      progress: { kind: "milestone", doneAt: reached ? null : Date.now() } })));
+    toggle.id = `toggle-${id}`;
+    toggle.prepend(icon(reached ? "rotate-ccw" : "check"));
+    actions.append(toggle);
+  }
+  const expanded = managing === id;
+  const manage = control("manage", () => {
+    managing = expanded ? null : id;
+    draw();
+    document.getElementById(`tools-${id}`)?.scrollIntoView({ block: "nearest" });
+  });
+  manage.setAttribute("aria-expanded", String(expanded));
+  manage.append(icon(expanded ? "chevron-up" : "chevron-down"));
+  actions.append(manage);
+  row.append(actions);
+  if (expanded) {
+    const tools = el("div", "result-actions tools", control("edit", () => void run(() => resultDialog(goal.id, id))));
+    tools.id = `tools-${id}`;
+    if (index > 0) tools.append(control("moveUp", () => void run(() => update(reposition(items, index, -1)))));
+    if (index < items.length - 1) tools.append(control("moveDown", () => void run(() => update(reposition(items, index, 1)))));
+    tools.append(control("deleteResult", () => void run(async () => {
+      if (!await ui.confirm(t.deletePrompt(shortName(item.title)))) return;
+      await store.removeResult(item);
+      managing = null;
+      await refresh();
+    })));
+    row.append(tools);
+  }
+  return row;
+}
+
 function details(goal: Goal) {
   const archived = goal.archivedAt !== null;
+  const { results: items, evaluation: { score, parts }, legacy } = viewOf(goal);
+  const mode = goal.progress;
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const header = el("header", "", action("back", "chevron-left", back));
   if (!archived && goal.status !== "completed") header.append(action("edit", "pencil", () => void run(() => edit(goal)), "tonal"));
   const heading = el("div", "heading", crest(goal), el("div", "", el("span", "status", status), el("h1", "", goal.name)));
   const facts = el("dl", "facts");
-  for (const [label, value] of [[t.start, day(goal.start)], [t.due, day(goal.due, t.noDue)],
-    [t.progress, goal.summary?.result ?? t.unconfigured]] as const) {
+  for (const [label, value] of [[t.start, day(goal.start)], [t.due, day(goal.due, t.noDue)]] as const) {
     facts.append(el("div", "fact", el("dt", "muted", label), el("dd", "", value)));
   }
-  const body = el("div", "detail-body", heading, facts);
+  if (!mode) facts.append(el("div", "fact", el("dt", "muted", t.progress), el("dd", "", legacy?.result ?? t.unconfigured)));
+  const body = el("div", "detail-body", heading);
+  if (goal.summary) body.append(el("p", "snapshot", goal.status === "completed" ? t.completedOn : t.archivedOn,
+    " · ", stamp(goal.summary.at)));
+  if (legacy) body.append(el("p", "basis", legacy.basis));
+  if (mode) {
+    const panel = el("section", "score-panel", el("div", "pair", el("h2", "", t[mode.kind]),
+      el("strong", "percentage", scoreText(score))));
+    if (score.percent !== null) panel.append(track(score));
+    if (score.state !== "incomplete") panel.append(el("p", "basis", caption(mode, score)));
+    if (mode.kind === "sum" || mode.kind === "latest" || items.some(r => "unit" in r.progress)) {
+      panel.append(el("p", "basis", t.noEntries));
+    }
+    if (score.achieved && goal.status === "active" && !archived) {
+      panel.append(el("div", "finish", el("span", "met", t.ready), action("complete", "check", () => void run(async () => {
+        if (!await ui.confirm(t.completePrompt)) return;
+        await store.save(completeGoal(goal, items, Date.now()), goal);
+        await refresh();
+      }), "")));
+    }
+    body.append(panel);
+  }
+  body.append(facts);
   if (goal.description) body.append(el("div", "notes", el("h2", "muted", t.description), el("p", "", goal.description)));
   const buttons = el("div", "actions");
   function change(key: Transition, symbol: string, variant: string) {
     return action(key, symbol, () => void run(async () => {
-      await store.save(transition(goal, key, Date.now()), goal);
+      await store.save(transition(goal, key, Date.now(), items), goal);
       await refresh();
     }), variant);
   }
@@ -132,21 +269,35 @@ function details(goal: Goal) {
   } else {
     if (goal.status === "active") buttons.append(change("pause", "pause", "tonal"));
     if (goal.status === "paused") buttons.append(change("resume", "play", "tonal"));
-    buttons.append(change("archive", "flag", "text"));
+    if (goal.status === "completed") buttons.append(action("reopen", "rotate-ccw", () => void run(async () => {
+      if (!await ui.confirm(t.reopenPrompt)) return;
+      await store.save(reopenGoal(goal, Date.now()), goal);
+      await refresh();
+    }), "tonal"));
+    if (!incomplete.has(goal.id)) buttons.append(change("archive", "flag", "text"));
   }
   const remove = action("remove", "trash-2", () => void run(async () => {
-    const chars = Array.from(goal.name);
-    const label = chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : goal.name;
-    if (!await ui.confirm(t.confirm(label))) return;
+    if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
     await store.remove(goal);
     await refresh();
   }), "danger");
-  return el("section", "detail", header, el("nt-card", "", body), el("div", "toolbar", buttons, remove));
+  const page = el("section", "detail", header, el("nt-card", "", body));
+  if (mode?.kind === "results") {
+    const bar = el("div", "pair", el("h2", "", t.results, ` · ${items.length}`));
+    if (!goal.summary && !incomplete.has(goal.id)) bar.append(action("addResult", "plus", () => void run(() => resultDialog(goal.id)), "tonal"));
+    const section = el("section", "result-list", bar);
+    if (!items.length && !goal.summary && !incomplete.has(goal.id)) section.append(el("p", "basis", t.emptyResults));
+    items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index])));
+    page.append(el("nt-card", "", section));
+  }
+  page.append(el("div", "toolbar", buttons, remove));
+  return page;
 }
 
 function back() {
   const id = selected;
   selected = null;
+  managing = null;
   unregister?.();
   unregister = undefined;
   issue = null;
@@ -193,6 +344,10 @@ function draw() {
   }
   if (!loadIssue) {
     if (invalid) body.append(el("p", "alert", t.invalid(invalid)));
+    if (cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
+      await store.retryRemoval(cleanup[0]);
+      await refresh();
+    }))));
     body.append(!records ? el("p", "muted", t.loading) : active ? details(active) : overview(records));
   }
   main.replaceChildren(body);
@@ -217,6 +372,9 @@ async function readChanges() {
       const snapshot = await store.list();
       if (dirty) continue;
       records = snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      results = snapshot.results;
+      incomplete = snapshot.incomplete;
+      cleanup = snapshot.cleanup;
       invalid = snapshot.invalid;
       loadIssue = null;
     } catch (e) {

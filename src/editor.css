@@ -1,0 +1,26 @@
+#mode {
+  width: 100%; min-width: 0; min-height: 46px; padding: .5em .8em;
+  font: inherit; color: var(--nt-text); background-color: var(--nt-group);
+  border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
+}
+#mode:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+#mode:disabled, #measurement input:read-only {
+  opacity: 1; color: var(--nt-text-variant); background-color: var(--nt-surface-container);
+}
+#mode-help, #mode-lock, #preview { font-size: .87rem; line-height: 1.5; }
+#measurement, #measurement > div {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); align-content: start;
+}
+#measurement { margin-top: var(--half); gap: var(--gap); }
+#measurement input, #preview { font-variant-numeric: tabular-nums; }
+#preview {
+  white-space: pre-line; padding: var(--half) var(--gap); border-radius: var(--nt-radius-small);
+  background: var(--nt-primary-container); color: var(--nt-on-primary-container);
+}
+@media (min-width: 30rem) {
+  #measurement { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--half); }
+}
+@media (min-height: 360px) {
+  #editor footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }
+  #fields :is(input, button, select, textarea) { scroll-margin-bottom: 4rem; }
+}

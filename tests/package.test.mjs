@@ -235,6 +235,162 @@ test("keyboard navigation, context changes, back, focus and cached-page subscrip
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
 });
 
+async function saveForm(host, form) {
+  await click(form, "save");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
+}
+
+async function act(frame, id, confirm = false) {
+  if (confirm) await frame.evaluate(() => mockNt.confirm(true));
+  await click(frame, id);
+  await idle(frame);
+}
+
+test("a result goal goes from unset through manual milestones to a frozen snapshot and a live reopen", async t => {
+  const host = await start(t);
+  let frame = host.frame;
+  const form = await open(host);
+  await form.fill("#name", "完成阅读计划");
+  assert.deepEqual(await form.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
+    ["", "tasks", "sum", "latest", "results"]);
+  await form.selectOption("#mode", "results");
+  await saveForm(host, form);
+  const score = () => frame.innerText(".score-panel .percentage");
+  assert.equal(await score(), "待设置");
+  assert.doesNotMatch(await frame.innerText("main"), /0\/0|确认达成/);
+  const owner = Object.values(await snapshot(frame))[0];
+  for (const title of ["读完本书", "提交书评"]) {
+    const add = await open(host, "addResult");
+    assert.deepEqual(await add.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
+      ["milestone", "tasks", "sum", "latest"]);
+    await add.fill("#name", title);
+    await add.fill("#due", "2028-02-29");
+    await saveForm(host, add);
+  }
+  const rows = Object.values(await snapshot(frame)).filter(v => v.goalId === owner.id);
+  assert.equal(rows.length, 2);
+  const [a, b] = rows.map(r => r.id);
+  assert.equal(await score(), "0%");
+  await act(frame, `toggle-${a}`);
+  assert.equal(await score(), "50%");
+  await click(frame, `manage-${b}`);
+  await act(frame, `moveUp-${b}`);
+  assert.deepEqual(await frame.locator(".result h3").allTextContents(), ["提交书评", "读完本书"]);
+  const edit = await open(host, `edit-${b}`);
+  assert.equal(await edit.isDisabled("#mode"), true);
+  await edit.fill("#name", "交稿");
+  await saveForm(host, edit);
+  await click(frame, "back");
+  assert.equal(await frame.innerText(".tile .percentage"), "50%");
+  frame = await host.reload();
+  await click(frame, `goal-${owner.id}`);
+  assert.deepEqual(await frame.locator(".result h3").allTextContents(), ["交稿", "读完本书"]);
+  await act(frame, "pause");
+  assert.equal(await frame.locator("[id^=toggle-]").count(), 0);
+  await act(frame, "resume");
+  await act(frame, `toggle-${b}`);
+  assert.equal(await score(), "100%");
+  assert.equal(await frame.innerText(".status"), "进行中");
+  await act(frame, "complete"); // cancel
+  await act(frame, `toggle-${b}`);
+  assert.equal(await frame.locator("#complete").count(), 0);
+  await act(frame, `toggle-${b}`);
+  await act(frame, "complete", true);
+  assert.match(await frame.innerText(".snapshot"), /达成摘要/);
+  assert.equal(await frame.locator("#addResult, #edit, .result-actions, #complete").count(), 0);
+  const finished = (await snapshot(frame))[`goal:${owner.id}`];
+  assert.equal(finished.summary.results.length, 2);
+  assert.equal(finished.summary.evaluation.score.percent, 100);
+  await act(frame, "archive");
+  await act(frame, "restore");
+  assert.equal(await frame.innerText(".status"), "已完成");
+  await click(frame, "back");
+  assert.equal(await frame.getAttribute("#filter-completed", "aria-pressed"), "true");
+  // A synchronized child update must not rewrite the historical result or the aggregate.
+  await frame.evaluate(row => mockNt.seed({ [`result:${row.goalId}:${row.id}`]: row }), rows[0]);
+  frame = await host.reload();
+  await click(frame, "filter-completed");
+  assert.equal(await frame.innerText(".tile .percentage"), "100%");
+  await click(frame, `goal-${owner.id}`);
+  assert.equal(await frame.innerText(`#result-${a} .percentage`), "100%");
+  await act(frame, "reopen", true);
+  assert.equal(await score(), "50%");
+  assert.equal(await frame.locator(".snapshot").count(), 0);
+  await click(frame, `manage-${a}`);
+  await act(frame, `deleteResult-${a}`);
+  assert.equal(await score(), "50%");
+  await act(frame, `deleteResult-${a}`, true);
+  assert.equal(await score(), "100%");
+  await frame.evaluate(() => mockNt.failNext("remove"));
+  await act(frame, "remove", true);
+  frame = await host.reload();
+  await act(frame, "retryCleanup");
+  assert.deepEqual(await snapshot(frame), {});
+  assert.deepEqual(await frame.evaluate(() => mockNt.unexpected), []);
+});
+
+test("configure each mode, reject invalid measurements, preview and cancel or confirm a target change", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await seed(frame, [{ ...normal, version: 1 }]);
+  await click(frame, "goal-a");
+  const form = await open(host, "edit");
+  await form.selectOption("#mode", "sum");
+  await form.fill("#baseline", "80");
+  for (const bad of ["", "Infinity", "1e999", "80", "70"]) {
+    await form.fill("#target", bad);
+    await click(form, "save");
+    assert.equal(await focus(form), "target");
+  }
+  await form.selectOption("#mode", "latest");
+  await click(form, "save");
+  assert.equal(await focus(form), "unit");
+  await form.fill("#unit", "kg");
+  await saveForm(host, form);
+  assert.match(await frame.innerText(".score-panel"), /80 \/ 70 kg/);
+  assert.equal(await frame.innerText(".percentage"), "0%");
+  const change = await open(host, "edit");
+  assert.equal(await change.isDisabled("#mode"), true);
+  for (const id of ["unit", "baseline"]) assert.equal(await change.isEditable(`#${id}`), false);
+  await change.fill("#target", "65");
+  assert.match(await change.innerText("#preview"), /70 kg → 65 kg[\s\S]*0% → 0%/);
+  await click(change, "save");
+  assert.equal((await snapshot(frame))["goal:a"].progress.target, 70);
+  assert.equal(await change.inputValue("#target"), "65");
+  await change.evaluate(() => mockNt.confirm(true));
+  await saveForm(host, change);
+  assert.equal((await snapshot(frame))["goal:a"].progress.target, 65);
+  await click(frame, "back");
+  const tasks = await open(host);
+  await tasks.fill("#name", "等待关联");
+  await tasks.selectOption("#mode", "tasks");
+  await saveForm(host, tasks);
+  assert.equal(await frame.innerText(".percentage"), "待设置");
+  assert.equal(await frame.locator("#complete").count(), 0);
+  await click(frame, "back");
+  const combo = await open(host);
+  await combo.fill("#name", "定量结果");
+  await combo.selectOption("#mode", "results");
+  await saveForm(host, combo);
+  const result = await open(host, "addResult");
+  await result.fill("#name", "每周阅读");
+  await result.selectOption("#mode", "sum");
+  await result.fill("#baseline", "0");
+  await result.fill("#target", "300");
+  await result.fill("#unit", "页");
+  await result.evaluate(() => mockNt.failNext("set"));
+  await click(result, "save");
+  await result.waitForSelector("#error");
+  assert.equal(await focus(result), "unit");
+  assert.equal(await result.inputValue("#target"), "300");
+  await saveForm(host, result);
+  assert.equal(await frame.locator(".result").count(), 1);
+  assert.match(await frame.innerText(".result .basis"), /0 \/ 300 页/);
+  assert.equal((await snapshot(frame))["goal:a"].progress.target, 65);
+  assert.deepEqual(await frame.evaluate(() => mockNt.unexpected), []);
+});
+
 async function matrix(host, frame, scene, check) {
   for (const [width, height, layout] of [[320, 568, "narrow"], [360, 800, "narrow"], [1280, 800, "wide"]]) {
     await host.page.setViewportSize({ width, height });
@@ -249,7 +405,7 @@ async function matrix(host, frame, scene, check) {
             await Promise.resolve(); // let cached calendar labels render
             const root = document.documentElement;
             const main = document.querySelector("main");
-            const controls = [...main.querySelectorAll("button, nt-button, input, textarea")];
+            const controls = [...main.querySelectorAll("button, nt-button, input, textarea, select")];
             const tooSmall = controls.filter(node => {
               const { width, height } = node.getBoundingClientRect();
               return (width || height) && (width < 44 || height < 44);
@@ -269,7 +425,9 @@ async function matrix(host, frame, scene, check) {
               columns: columns && getComputedStyle(columns).gridTemplateColumns.split(" ").length,
               rows: main.querySelectorAll(".tile").length,
               subscriptions: mockNt.subscriptions, unexpected: mockNt.unexpected,
-              draft: scene === "editor" ? document.getElementById("name").value : null,
+              draft: document.getElementById("name")?.value ?? null,
+              percentage: document.querySelector(".percentage")?.textContent,
+              parts: main.querySelectorAll(".result").length,
             };
           }, { context, scene });
           assert.deepEqual(state.tooSmall, [], where);
@@ -281,8 +439,8 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.theme, base, where);
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
-          assert.equal(state.subscriptions, scene === "editor" ? 1 : 2, where);
-          if (scene !== "editor") assert.equal(state.title, manifest.name[language], where);
+          assert.equal(state.subscriptions, state.draft === null ? 2 : 1, where);
+          if (state.draft === null) assert.equal(state.title, manifest.name[language], where);
           if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
           check(state, language, where);
         }
@@ -345,4 +503,62 @@ test("visual matrix: empty, cards, details, long text, editor and 120 goals acro
   assert.deepEqual(await frame.evaluate(() => ({ horizontal: document.documentElement.scrollWidth > innerWidth,
     scrolled: scrollY > 0, writes: mockNt.writes })), { horizontal: false, scrolled: true, writes: 0 });
   t.diagnostic(`Edge/Chromium ${host.page.context().browser().version()} · 6 scenes × 48 contexts`);
+});
+
+test("S03 visual matrix: unset, mixed results, measurement, snapshots and goal tiles in 48 contexts", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const group = createGoal("g", { ...normal, progress: { kind: "results" } }, 10);
+  await seed(frame, [group]);
+  await click(frame, "goal-g");
+  await matrix(host, frame, "empty results", (state, language, where) => {
+    assert.equal(state.percentage, language === "zh" ? "待设置" : "Setup needed", where);
+    assert.equal(state.parts, 0, where);
+  });
+  const rows = Array.from({ length: 40 }, (_, i) => {
+    const progress = [
+      { kind: "milestone", doneAt: 1_789_000_000_000 }, { kind: "tasks" },
+      { kind: "sum", start: 0, target: 300, unit: i === 2 ? "Unit".repeat(35) : "页" },
+      { kind: "latest", start: 80, target: 70, unit: "kg" },
+    ][i % 4];
+    return { version: 1, goalId: group.id, id: `r${i}`, title: i === 1 ? longName : `结果 ${i}`, order: i,
+      due: "2028-02-29", progress };
+  });
+  await frame.evaluate(items => mockNt.seed(Object.fromEntries(items.map(r => [`result:g:${r.id}`, r]))), rows);
+  await click(frame, "manage-r2");
+  await matrix(host, frame, "mixed", (state, _, where) => {
+    assert.equal(state.percentage, "25%", where);
+    assert.equal(state.scrolled, true, where);
+    assert.equal(state.parts, 40, where);
+  });
+  const form = await open(host, "edit-r2");
+  await form.fill("#target", "458.3");
+  await matrix(host, form, "measurement", (state, language, where) => {
+    assert.equal(state.text, language === "zh" ? "结果名称" : "Result name", where);
+    assert.equal(state.draft, "结果 2", where);
+  });
+  assert.equal(await form.inputValue("#target"), "458.3");
+  await click(form, "save");
+  assert.ok(await form.evaluate(() => mockNt.confirms[0].length <= 500));
+  await click(form, "cancel");
+  await idle(frame);
+  await click(frame, "back");
+  await matrix(host, frame, "scored tiles", (state, _, where) => assert.equal(state.percentage, "25%", where));
+  await click(frame, "goal-g");
+  await act(frame, "archive");
+  await matrix(host, frame, "snapshot", (state, _, where) => {
+    assert.equal(state.percentage, "25%", where);
+    assert.equal(state.parts, 40, where);
+  });
+  await frame.evaluate(() => mockNt.seed({ "result:g:r1": { version: 4 } }));
+  await frame.waitForSelector(".alert");
+  assert.equal(await frame.innerText(".score-panel .percentage"), "25%");
+  await act(frame, "restore");
+  assert.equal(await frame.innerText(".score-panel .percentage"), "Incomplete data");
+  assert.equal(await frame.locator("#complete").count(), 0);
+  await frame.evaluate(item => mockNt.seed({ "result:g:r1": item }), rows[1]);
+  await frame.waitForSelector("#result-r1");
+  assert.equal(await frame.innerText(".score-panel .percentage"), "25%");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 2);
+  t.diagnostic("5 additional S03 scenes × 48 contexts, 40 mixed key results");
 });

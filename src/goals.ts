@@ -1,4 +1,5 @@
 import type { FolderColor, FolderIcon, Nt } from "@nexttodo/plugin";
+import { evaluate, validMode, validResultMode, type Evaluation, type Inputs, type Mode, type Result, type ResultMode, type Score } from "./progress.ts";
 
 export type GoalFields = {
   name: string;
@@ -7,15 +8,21 @@ export type GoalFields = {
   due: string | null;
   icon: FolderIcon | null;
   color: FolderColor | null;
+  progress?: Mode | null;
 };
 
-type Summary = { completedAt: number; result: string; basis: string };
+type Summary = {
+  at: number;
+  results: Result[];
+  evaluation: Evaluation;
+  legacy?: { result: string; basis: string };
+};
 export type Goal = GoalFields & {
   id: string;
-  version: 1;
+  version: 2;
   status: "active" | "paused" | "completed";
   archivedAt: number | null;
-  progress: null; // No measurement has been configured. This is not a zero score.
+  progress: Mode | null;
   createdAt: number;
   updatedAt: number;
   summary: Summary | null;
@@ -26,7 +33,7 @@ function fail(code: "invalid" | "conflict" | "not_found" | "too_fast"): never {
   throw Object.assign(new Error(code), { code });
 }
 
-function validDay(value: string | null) {
+export function validDay(value: string | null) {
   if (value === null) return true;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);
@@ -54,22 +61,76 @@ const colors = new Set<FolderColor>([
 ]);
 
 function timestamp(value: number) {
-  return Number.isSafeInteger(value) && value >= 0;
+  return Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15;
+}
+
+function validId(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() && !value.includes(":");
+}
+
+function isResult(value: unknown, owner: string, id: string): value is Result {
+  if (!value || typeof value !== "object") return false;
+  const r = value as Result;
+  return validId(owner) && validId(id) && r.version === 1 && r.goalId === owner && r.id === id &&
+    typeof r.title === "string" && !!r.title.trim() && Number.isFinite(r.order) && validDay(r.due) && validResultMode(r.progress);
+}
+
+function validScore(score: Score) {
+  if (!score || typeof score.achieved !== "boolean") return false;
+  if (score.state === "unset" || score.state === "incomplete") {
+    return score.ratio === null && score.percent === null && score.current === null && score.total === null && !score.achieved;
+  }
+  const { ratio, percent } = score;
+  return score.state === "ready" && ratio !== null && ratio >= 0 && ratio <= 1 && Number.isFinite(ratio) &&
+    percent !== null && Number.isInteger(percent) && percent >= 0 && percent <= 100 && (percent === 100) === score.achieved &&
+    (ratio === 1) === score.achieved && Number.isFinite(score.current) && Number.isFinite(score.total);
+}
+
+function validSummary(goal: Goal) {
+  const { summary, status, archivedAt, progress } = goal;
+  if (status !== "completed" && archivedAt === null) return summary === null;
+  if (!summary || !timestamp(summary.at) || summary.at < goal.createdAt || summary.at > (archivedAt ?? goal.updatedAt)) return false;
+  const { evaluation, results, legacy } = summary;
+  if (!evaluation || !Array.isArray(results) || !Array.isArray(evaluation.parts) || results.length !== evaluation.parts.length ||
+      !validScore(evaluation.score) || !evaluation.parts.every(validScore)) return false;
+  if (results.length && progress?.kind !== "results") return false;
+  if (!results.every(r => isResult(r, goal.id, r?.id)) || new Set(results.map(r => r.id)).size !== results.length) return false;
+  if (legacy) return progress === null && status === "completed" && typeof legacy.result === "string" && !!legacy.result.trim() &&
+    typeof legacy.basis === "string" && !!legacy.basis.trim();
+  if (progress?.kind === "results") {
+    if (!results.length) return status !== "completed" && summary.at === archivedAt && evaluation.score.state === "unset";
+    if (evaluation.score.total !== results.length || evaluation.score.current !== evaluation.parts.filter(p => p.achieved).length ||
+        evaluation.score.achieved !== evaluation.parts.every(p => p.achieved)) return false;
+  }
+  return status === "completed" ? progress !== null && evaluation.score.achieved : summary.at === archivedAt;
 }
 
 function isGoal(value: unknown, id: string): value is Goal {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const goal = value as Goal;
-  const { version, description, color, icon, createdAt, updatedAt, archivedAt, status, summary } = goal;
-  if (version !== 1 || goal.progress !== null || typeof id !== "string" || !id.trim() || goal.id !== id || validate(goal)) return false;
+  const { version, description, color, icon, createdAt, updatedAt, archivedAt, status } = goal;
+  if (version !== 2 || (goal.progress !== null && !validMode(goal.progress)) || !validId(id) || goal.id !== id || validate(goal)) return false;
   if (typeof description !== "string" || (icon !== null && !icons.has(icon))) return false;
   if (color !== null && !colors.has(color) && !(typeof color === "string" && /^#[a-f\d]{6}$/i.test(color))) return false;
   if (!timestamp(createdAt) || !timestamp(updatedAt) || updatedAt < createdAt) return false;
   if (archivedAt !== null && (!timestamp(archivedAt) || archivedAt < createdAt || archivedAt > updatedAt)) return false;
-  if (status !== "completed") return (status === "active" || status === "paused") && summary === null;
-  return !!summary && timestamp(summary.completedAt) && summary.completedAt >= createdAt &&
-    summary.completedAt <= (archivedAt ?? updatedAt) && typeof summary.result === "string" && !!summary.result.trim() &&
-    typeof summary.basis === "string" && !!summary.basis.trim();
+  return (status === "active" || status === "paused" || status === "completed") && validSummary(goal);
+}
+
+// Convert S02 only in memory. A successful explicit edit is the first v2 write.
+function decode(value: unknown, id: string): Goal | undefined {
+  if (isGoal(value, id)) return value;
+  if (!value || typeof value !== "object" || !("version" in value) || value.version !== 1) return;
+  const old = value as Omit<Goal, "version" | "summary"> & {
+    version: 1; summary: { completedAt: number; result: string; basis: string } | null;
+  };
+  if (old.progress !== null || (old.status === "completed" ? !old.summary : old.summary !== null)) return;
+  const snapshot = { results: [], evaluation: evaluate(null) };
+  const summary = old.summary ? { ...snapshot, at: old.summary.completedAt,
+    legacy: { result: old.summary.result, basis: old.summary.basis } } :
+    old.archivedAt === null ? null : { ...snapshot, at: old.archivedAt };
+  const converted = { ...old, version: 2, summary };
+  return isGoal(converted, id) ? converted : undefined;
 }
 
 function checked(goal: Goal): Goal {
@@ -83,31 +144,58 @@ function editable({ name, description, start, due, icon, color }: GoalFields): G
 }
 
 export function createGoal(id: string, fields: GoalFields, now: number): Goal {
-  return checked({ ...editable(fields), id, version: 1, status: "active", archivedAt: null,
-    createdAt: now, updatedAt: now, progress: null, summary: null });
+  return checked({ ...editable(fields), id, version: 2, status: "active", archivedAt: null,
+    createdAt: now, updatedAt: now, progress: fields.progress ?? null, summary: null });
+}
+
+function compatible(before: Mode | ResultMode | null, after: Mode | ResultMode | null) {
+  if (!before) return true;
+  if (before.kind !== after?.kind) return false;
+  return !("unit" in before) || ("unit" in after && before.start === after.start && before.unit === after.unit);
 }
 
 export function editGoal(goal: Goal, fields: GoalFields, now: number): Goal {
   if (goal.archivedAt !== null || goal.status === "completed") fail("conflict");
-  return checked({ ...goal, ...editable(fields), updatedAt: Math.max(now, goal.updatedAt) });
+  const progress = fields.progress === undefined ? goal.progress : fields.progress;
+  if (!compatible(goal.progress, progress)) fail("conflict");
+  return checked({ ...goal, ...editable(fields), progress, updatedAt: Math.max(now, goal.updatedAt) });
 }
 
-export function transition(goal: Goal, action: Transition, now: number): Goal {
+export function progressOf(goal: Goal, results: Result[], inputs: Inputs = {}): Summary {
+  if (goal.summary) return goal.summary;
+  if (results.some(r => goal.progress?.kind !== "results" || r.goalId !== goal.id)) fail("conflict");
+  const evaluation = evaluate(goal.progress, results, inputs);
+  return { results, evaluation, at: goal.updatedAt };
+}
+
+function snapshot(goal: Goal, results: Result[], inputs: Inputs, at: number): Summary {
+  const view = progressOf(goal, results, inputs);
+  if (view.evaluation.score.state === "incomplete") fail("conflict");
+  // Keep only configuration and measured outcomes, never source tasks or entries.
+  return structuredClone({ ...view, at });
+}
+
+export function transition(goal: Goal, action: Transition, now: number, results: Result[] = [], inputs: Inputs = {}): Goal {
   const updatedAt = Math.max(now, goal.updatedAt);
   if (goal.archivedAt !== null) {
     if (action !== "restore") fail("conflict");
-    return checked({ ...goal, archivedAt: null, updatedAt });
+    return checked({ ...goal, archivedAt: null, updatedAt, summary: goal.status === "completed" ? goal.summary : null });
   }
-  if (action === "archive") return checked({ ...goal, archivedAt: updatedAt, updatedAt });
+  if (action === "archive") {
+    const summary = goal.summary ?? snapshot(goal, results, inputs, updatedAt);
+    return checked({ ...goal, archivedAt: updatedAt, updatedAt, summary });
+  }
   if (action === "pause" && goal.status === "active") return checked({ ...goal, status: "paused", updatedAt });
   if (action === "resume" && goal.status === "paused") return checked({ ...goal, status: "active", updatedAt });
   fail("conflict");
 }
 
-export function completeGoal(goal: Goal, { result, basis }: Omit<Summary, "completedAt">, now: number): Goal {
+export function completeGoal(goal: Goal, results: Result[], now: number, inputs: Inputs = {}): Goal {
   if (goal.status !== "active" || goal.archivedAt !== null) fail("conflict");
   const updatedAt = Math.max(now, goal.updatedAt);
-  return checked({ ...goal, status: "completed", updatedAt, summary: { completedAt: updatedAt, result, basis } });
+  const summary = snapshot(goal, results, inputs, updatedAt);
+  if (!summary.evaluation.score.achieved) fail("conflict");
+  return checked({ ...goal, status: "completed", updatedAt, summary });
 }
 
 export function reopenGoal(goal: Goal, now: number): Goal {
@@ -116,32 +204,89 @@ export function reopenGoal(goal: Goal, now: number): Goal {
 }
 
 // A host may reorder object keys. Compare values, not serialized JSON or timestamps alone.
-function same(a: Goal, b: Goal): boolean {
-  return Object.keys(a).length === Object.keys(b).length && (Object.keys(a) as (keyof Goal)[]).every((key) =>
-    key === "summary" ? a.summary?.completedAt === b.summary?.completedAt &&
-      a.summary?.result === b.summary?.result && a.summary?.basis === b.summary?.basis : a[key] === b[key]);
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key =>
+    Object.hasOwn(b, key) && same(Reflect.get(a, key), Reflect.get(b, key)));
+}
+
+function compareResults(a: Result, b: Result) {
+  return a.order - b.order || a.id.localeCompare(b.id);
+}
+
+// Change only the moved result. Use the gap on the far side of its neighbour.
+export function reposition(results: Result[], index: number, step: -1 | 1): Result {
+  const moving = results[index], target = results[index + step], beyond = results[index + 2 * step];
+  if (!moving || !target || moving.goalId !== target.goalId) fail("conflict");
+  const order = beyond ? (target.order + beyond.order) / 2 : target.order + step;
+  if (order === target.order || order === beyond?.order) fail("conflict");
+  return { ...moving, order };
+}
+
+const resultPrefix = (id: string) => `result:${id}:`;
+function deleting(value: unknown, id: string) {
+  return validId(id) && same(value, { id, version: 2, deleting: true });
 }
 
 export function goalStore(storage: Nt["storage"]) {
   const prefix = "goal:";
   async function list() {
-    const keys = (await storage.keys()).filter((key) => key.startsWith(prefix));
+    const keys = (await storage.keys()).filter(key => key.startsWith(prefix) || key.startsWith("result:"));
     const records = await Promise.all(keys.map((key) => storage.get(key)));
     const goals: Goal[] = [];
+    const results = new Map<string, Result[]>();
+    const incomplete = new Set<string>();
+    const cleanup: string[] = [];
     let invalid = 0;
     records.forEach((record, i) => {
       if (record === undefined) return; // Deleted between keys() and get().
-      if (isGoal(record, keys[i].slice(prefix.length))) goals.push(record);
-      else invalid++;
+      const key = keys[i];
+      if (key.startsWith(prefix)) {
+        const id = key.slice(prefix.length);
+        const goal = decode(record, id);
+        if (goal) goals.push(goal);
+        else if (deleting(record, id)) cleanup.push(id);
+        else invalid++;
+        return;
+      }
+      const owner = key.split(":")[1];
+      if (!isResult(record, owner, key.slice(resultPrefix(owner).length))) {
+        incomplete.add(owner);
+        invalid++;
+        return;
+      }
+      const group = results.get(owner) ?? [];
+      group.push(record);
+      results.set(owner, group);
     });
-    return { goals, invalid };
+    const parents = new Set(goals.filter(g => g.progress?.kind === "results").map(g => g.id));
+    for (const [owner, group] of results) {
+      if (parents.has(owner)) group.sort(compareResults);
+      else {
+        if (!cleanup.includes(owner)) invalid += group.length;
+        results.delete(owner);
+      }
+    }
+    return { goals, invalid, results, incomplete, cleanup };
   }
 
   async function get(id: string): Promise<Goal | undefined> {
     const record = await storage.get(prefix + id);
     if (record === undefined) return undefined;
-    if (!isGoal(record, id)) fail("conflict");
-    return record;
+    return decode(record, id) ?? fail("conflict");
+  }
+
+  async function getResults(goalId: string) {
+    if (!validId(goalId)) fail("invalid");
+    const start = resultPrefix(goalId);
+    const keys = (await storage.keys()).filter(key => key.startsWith(start));
+    const rows = await Promise.all(keys.map(async key => {
+      const row = await storage.get(key);
+      if (!isResult(row, goalId, key.slice(start.length))) fail("conflict");
+      return row;
+    }));
+    return rows.sort(compareResults);
   }
 
   // Serialize this page's writes. The SDK offers no cross-device compare-and-swap.
@@ -171,8 +316,54 @@ export function goalStore(storage: Nt["storage"]) {
       if (current && same(current, next)) return; // Retry after a lost acknowledgement.
       if (!current && previous) fail("not_found");
       if (current && (!previous || !same(current, previous))) fail("conflict");
+      if (current && !compatible(current.progress, next.progress)) fail("conflict");
+      // A confirmation dialog may have stayed open while another frame edited a child.
+      if (next.summary && !current?.summary && next.progress?.kind === "results" &&
+          !same(next.summary.results, await getResults(next.id))) fail("conflict");
       await storage.set(prefix + next.id, next);
     });
+  }
+
+  async function resultParent(goalId: string) {
+    const goal = await get(goalId);
+    if (!goal) fail("not_found");
+    if (goal.progress?.kind !== "results" || goal.status === "completed" || goal.archivedAt !== null) fail("conflict");
+    return goal;
+  }
+
+  function saveResult(next: Result, previous?: Result) {
+    return write(async () => {
+      const { id, goalId, progress } = next;
+      if (!isResult(next, goalId, id)) fail("invalid");
+      const key = resultPrefix(goalId) + id;
+      const current = await storage.get(key);
+      const parent = await resultParent(goalId);
+      if (same(current, next)) return;
+      if (!same(current, previous) || !compatible(previous?.progress ?? null, progress)) fail("conflict");
+      if (progress.kind === "milestone") {
+        const prior = previous?.progress.kind === "milestone" ? previous.progress.doneAt : null;
+        if (progress.doneAt !== prior && (!previous || parent.status !== "active")) fail("conflict");
+      }
+      await storage.set(key, next);
+    });
+  }
+
+  function removeResult(previous: Result) {
+    return write(async () => {
+      if (!isResult(previous, previous.goalId, previous.id)) fail("invalid");
+      const key = resultPrefix(previous.goalId) + previous.id;
+      if (!same(await storage.get(key), previous)) fail("conflict");
+      await resultParent(previous.goalId);
+      await storage.remove(key);
+    });
+  }
+
+  // Keep the tombstone until all children have gone. Never write on a data event;
+  // a user can explicitly continue even after leaving and reloading the page.
+  async function finishRemoval(id: string) {
+    if (!deleting(await storage.get(prefix + id), id)) fail("conflict");
+    for (const result of await getResults(id)) await storage.remove(resultPrefix(id) + result.id);
+    await storage.remove(prefix + id);
   }
 
   function remove(previous: Goal) {
@@ -180,9 +371,12 @@ export function goalStore(storage: Nt["storage"]) {
       const current = await get(previous.id);
       if (!current) fail("not_found");
       if (!same(current, previous)) fail("conflict");
-      await storage.remove(prefix + previous.id);
+      if ((await getResults(previous.id)).length === 0) return storage.remove(prefix + previous.id);
+      await storage.set(prefix + previous.id, { version: 2, id: previous.id, deleting: true });
+      await finishRemoval(previous.id);
     });
   }
 
-  return { list, get, save, remove };
+  return { list, get, save, remove, getResults, saveResult, removeResult,
+    retryRemoval: (id: string) => write(() => finishRemoval(id)) };
 }

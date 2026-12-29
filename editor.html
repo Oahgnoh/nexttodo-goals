@@ -8,15 +8,34 @@
   <body>
     <main id="editor">
       <div id="fields" hidden>
-        <label for="name" data-text="name"></label>
+        <label for="name"></label>
         <div class="input-line">
           <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
           <input id="name" type="text" autocomplete="off" required />
         </div>
-        <label for="description" data-text="description"></label>
-        <textarea id="description" rows="3"></textarea>
-        <label for="start" data-text="start"></label>
-        <div class="input-line date-line">
+        <label for="mode" data-text="modeLabel"></label>
+        <select id="mode" aria-describedby="mode-help mode-lock"></select>
+        <p id="mode-help" class="muted" hidden></p>
+        <p id="mode-lock" class="muted" hidden></p>
+        <div id="measurement" hidden>
+          <div>
+            <label for="baseline" data-text="baseline"></label>
+            <input id="baseline" type="text" inputmode="decimal" autocomplete="off" required />
+          </div>
+          <div>
+            <label for="target" data-text="targetValue"></label>
+            <input id="target" type="text" inputmode="decimal" autocomplete="off" required />
+          </div>
+          <div>
+            <label for="unit" data-text="unitLabel"></label>
+            <input id="unit" type="text" autocomplete="off" required />
+          </div>
+        </div>
+        <p id="preview" role="status" hidden></p>
+        <label for="description" data-text="description" data-goal-only></label>
+        <textarea id="description" rows="3" data-goal-only></textarea>
+        <label for="start" data-text="start" data-goal-only></label>
+        <div class="input-line date-line" data-goal-only>
           <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
           <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
           <button id="clear-start" type="button"><nt-icon name="x"></nt-icon></button>
