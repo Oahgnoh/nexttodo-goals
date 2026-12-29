@@ -1,0 +1,21 @@
+#folder-goals:empty { display: none; }
+#folder-goals nt-card { display: block; margin: 0; color: var(--nt-text); }
+#folder-goals h1 {
+  display: flex; align-items: center; gap: .4rem; padding: .55rem var(--nt-space) .2rem;
+  font-size: .88rem; font-weight: 600; color: var(--nt-primary); margin: 0;
+}
+.folder-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.folder-row {
+  display: flex; align-items: center; gap: .5rem; padding: .5rem var(--nt-space); min-height: 44px;
+  min-width: 0; background: transparent; border: 0; border-radius: var(--nt-radius-small); box-shadow: none;
+  text-align: start; font: inherit; color: inherit; cursor: pointer; white-space: normal; overflow-wrap: anywhere;
+}
+.folder-row:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -3px; }
+.folder-row:active { background: var(--nt-press); }
+@media (hover: hover) { .folder-row:hover { background: var(--nt-press); } }
+.folder-copy { min-width: 0; flex: 1; }
+.folder-heading, .folder-info { display: flex; align-items: baseline; gap: .12rem .7rem; }
+.folder-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-row nt-icon, .folder-status { flex: none; color: var(--nt-text-variant); font-size: .8rem; }
+.folder-info { flex-wrap: wrap; margin-top: .12rem; color: var(--nt-text-variant); font-size: .82rem; }
+.folder-info strong { color: var(--nt-primary); font-weight: 600; font-variant-numeric: tabular-nums; }

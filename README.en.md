@@ -8,6 +8,14 @@ Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates 
 
 Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
 
+**Folders and calendar**
+
+Select a goal above the folder list to open its details. The local count includes readable tasks directly in this folder, including action-only links, not subfolders. Overall progress is the same as in Goals. If two folders have one counted task each and one is done, both show one link and 50% overall. Missing access never turns a partial count into a live score. Archived goals and goals with no visible links here take no space.
+
+On the calendar, 🎯 means a goal is due and 🚩 means an unreached manual milestone is due. A single mark combines all deadlines that day, e.g. 🎯2 or 🎯🚩3. Counts above 99 show 99+ for one kind, above 9 show 9+ for a mix. Pausing keeps deadlines. Rescheduling, completion, archiving or deletion updates the old dates in the background. Only dates in Goals are used. Task dates, filters and other plugins’ marks stay untouched.
+
+Goals checks for changes about once a minute while NextTodo is open and on return to the app. Marks cover the first 2,000 distinct dates in chronological order. NextTodo shows only one mark per day and may prioritize a tag or an earlier plugin. Check goal details for full deadlines.
+
 **Copying goals and personal templates**
 
 In goal details, choose Copy goal or Save as template. Open My templates in the overview to preview a template, create a goal or delete the template. Templates survive deletion of the source goal. Deleting a template never changes existing copies.

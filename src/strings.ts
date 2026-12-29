@@ -38,6 +38,7 @@ const zh = {
   countRole: "计入结果", actionRole: "仅行动", repeat: "重复", openTask: "打开原生详情", excluded: "不计分",
   allTasks: "全部", doable: "可做", waiting: "等待中", unscheduled: "未排期", ended: "已结束", dropped: "已放弃", noMatch: "没有符合条件的事项。",
   nextStep: "下一步", nextGoals: "目标下一步", taskGoal: "事项目标", viewGoal: "查看目标",
+  folderGoals: "关联目标", localCount: (n: number) => `本文件夹关联 ${n} 项`, overall: "整体进度",
   overdue: "已逾期", today: "今天", upcoming: "截止",
   prerequisites: "等前置", notStarted: "未到可做时间", notLinked: "未关联行动", needsValue: "待记录数值",
   noneReady: "暂无可做事项", taskPaused: "事项已暂停", assignedAway: "由他人负责", readOnly: "文件夹只读",
@@ -99,6 +100,7 @@ const en: typeof zh = {
   countRole: "Counts toward progress", actionRole: "Action only", repeat: "Repeating", openTask: "Open in NextTodo", excluded: "Excluded",
   allTasks: "All", doable: "Ready", waiting: "Waiting", unscheduled: "Unscheduled", ended: "Ended", dropped: "Dropped", noMatch: "No matching tasks.",
   nextStep: "Next step", nextGoals: "Next steps for goals", taskGoal: "Task goal", viewGoal: "View goal",
+  folderGoals: "Linked goals", localCount: n => `${n} linked in this folder`, overall: "Overall progress",
   overdue: "Overdue", today: "Today", upcoming: "Due",
   prerequisites: "Waiting for", notStarted: "Available from", notLinked: "No actions linked", needsValue: "Log a value",
   noneReady: "No tasks ready", taskPaused: "Task paused", assignedAway: "Assigned to someone else", readOnly: "Read-only folder",
@@ -121,4 +123,4 @@ const en: typeof zh = {
 };
 
 export const strings = { zh, en };
-export type TextKey = Exclude<keyof typeof zh, "invalid" | "confirm" | "deletePrompt" | "entryWarning">;
+export type TextKey = { [K in keyof typeof zh]: typeof zh[K] extends string ? K : never }[keyof typeof zh];

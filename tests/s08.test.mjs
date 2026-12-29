@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, transition } from "../src/goals.ts";
-import { createBadgeSync, shortGoalName } from "../src/badge-sync.ts";
+import { createBackgroundSync, shortGoalName } from "../src/background-sync.ts";
 
 const goal = (id, name) => createGoal(id, { name, description: "", icon: null, color: null, start: null, due: null }, 1);
 const link = (taskId, goalId = "g") => ({ version: 1, taskId, goalId, resultId: null, role: "action", linkedAt: 1 });
@@ -11,7 +11,7 @@ function fixture(size = 1) {
   const tasks = Array.from({ length: size }, (_, i) => ({ id: `t${i}` }));
   const records = new Map(tasks.map(({ id }) => [`link:${id}`, link(id)]));
   records.set("goal:g", goal("g", "阅读"));
-  records.set("goal:unrelated", goal("unrelated", "不应读取"));
+  records.set("goal:unrelated", goal("unrelated", "无关联也检查截止"));
   records.set("entry:g:1", {});
   records.set("result:g:r", {});
   records.set("create:pending", {});
@@ -23,6 +23,7 @@ function fixture(size = 1) {
       get: async key => { reads.push(key); return records.get(key); },
     },
     data: async () => { reads.push("data"); return { tasks }; },
+    marks: { list: async () => [] },
     badges: {
       list: async () => [...own].map(([task, badge]) => ({ task, badge })),
       set: async batch => {
@@ -31,7 +32,7 @@ function fixture(size = 1) {
       },
     },
   };
-  return { nt, records, tasks, own, reads, batches, sync: createBadgeSync(nt) };
+  return { nt, records, tasks, own, reads, batches, sync: createBackgroundSync(nt) };
 }
 
 test("S08 short labels fit the host's one-line, eight-code-point limit", () => {
@@ -42,7 +43,8 @@ test("S08 short labels fit the host's one-line, eight-code-point limit", () => {
   assert.equal(shortGoalName("abcdef gh"), "abcdef…");
 });
 
-test("S08 2,501 links: one read per owner, linear delta, no full native polling, isolated cleanup", async () => {
+test("S08 2,501 links: one read per owner, linear delta, no full native polling, isolated cleanup", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100 });
   const { records, reads, batches, own, sync } = fixture(2501);
   own.set("old", badge("stale"));
   own.set("t1", badge("阅读"));
@@ -50,7 +52,7 @@ test("S08 2,501 links: one read per owner, linear delta, no full native polling,
   assert.deepEqual(batches.map(batch => Object.keys(batch).length), [1000, 1000, 501]);
   assert.equal(batches[0].old, null);
   assert.equal(batches.flatMap(Object.keys).includes("t1"), false);
-  assert.equal(reads.filter(key => !key.startsWith("link:")).join(), "goal:g,data");
+  assert.equal(reads.filter(key => !key.startsWith("link:")).join(), "goal:g,goal:unrelated,result:g:r,data");
   await Promise.all(Array.from({ length: 100 }, () => sync(false)));
   assert.equal(reads.filter(key => key === "data").length, 1);
   assert.equal(reads.filter(key => key === "goal:g").length, 2);
@@ -63,6 +65,7 @@ test("S08 2,501 links: one read per owner, linear delta, no full native polling,
   records.set("goal:b", goal("b", "改名目标"));
   await sync(false);
   assert.deepEqual(batches.at(-1), { t0: badge("改名目标") });
+  t.mock.timers.tick(60_000); // Five background writes in the first minute.
   records.set("goal:b", transition(records.get("goal:b"), "archive", 2));
   await sync(false);
   assert.deepEqual(batches.at(-1), { t0: null });
@@ -74,6 +77,10 @@ test("S08 2,501 links: one read per owner, linear delta, no full native polling,
   assert.deepEqual(batches.at(-1), { t0: null });
   records.delete("goal:g");
   await sync(false);
+  assert.equal(own.size, 499); // Two cleanup batches fit the remaining budget.
+  t.mock.timers.tick(60_000);
+  await sync(false);
+  assert.equal(Object.keys(batches.at(-1)).length, 499);
   assert.equal(own.size, 0);
   assert.equal(records.has("link:t0"), true);
 });

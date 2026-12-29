@@ -1,8 +1,8 @@
-import { createBadgeSync } from "./badge-sync";
+import { createBackgroundSync } from "./background-sync";
 
 let mounted = true;
 const active = () => mounted && !document.hidden;
-const sync = createBadgeSync(nt, active);
+const sync = createBackgroundSync(nt, active);
 const resume = () => { if (active()) void sync(); };
 
 // The host doesn't deliver data to the background, nor changed for plugin

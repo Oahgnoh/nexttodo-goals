@@ -32,6 +32,7 @@ export function isPending(value: unknown, operationId: string): value is Pending
 
 export type TaskView = {
   id: string;
+  folderId: string | null;
   title: string;
   status: Status;
   doneAt?: number;
@@ -68,7 +69,7 @@ export function canCount(goal: Goal, result: Result | undefined, task: Pick<Task
 }
 
 export function taskView(task: Data["tasks"][number]): TaskView {
-  return { id: task.id, title: task.title, status: task.status, repeating: !!task.due?.repeat,
+  return { id: task.id, folderId: task.folder_id, title: task.title, status: task.status, repeating: !!task.due?.repeat,
     ...(task.status === "done" && task.done_at != null ? { doneAt: task.done_at } : {}),
     due: task.due?.date ?? null, dueTime: task.due?.time, start: task.start ?? null, startTime: task.start_time };
 }

@@ -3,7 +3,7 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
@@ -11,6 +11,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   let folders = [], shares = [], writable = true, pickedFolder = null;
   let prefs = {};
   const badges = new Map(), badgeBatches = [], goes = [], backgroundCalls = [];
+  const marks = new Map(), markBatches = [];
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
 
   function mount(source, initial, name = initial.id ?? "background") {
@@ -182,6 +183,25 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       case "snapshot": return reply(Object.fromEntries(store));
       case "failNext": failures.set(first, second); break;
       case "notify": notify(); break;
+      case "marks.list": return reply([...marks].filter(([day]) => day >= first && day <= second).map(([day, mark]) => ({ day, mark })));
+      case "marks.set": {
+        if (!fromBackground || !first || !Object.keys(first).length || Object.keys(first).length > 1000) {
+          throw new Error("Invalid mark writer or batch");
+        }
+        for (const [day, mark] of Object.entries(first)) {
+          if (mark === null) marks.delete(day);
+          else {
+            if (!mark.text || [...mark.text].length > 4 || !["primary", "warn", "neutral", "error"].includes(mark.color)) {
+              throw new Error("Invalid mark");
+            }
+            marks.set(day, mark);
+            if (marks.size > 2000) throw new Error("Too many calendar days");
+          }
+        }
+        markBatches.push(first);
+        notify();
+        return reply();
+      }
       case "badges.list": return reply([...badges].map(([task, badge]) => ({ task, badge })));
       case "badges.set": {
         if (!fromBackground || !first || !Object.keys(first).length || Object.keys(first).length > 1000) {
@@ -206,6 +226,11 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     openPanel() {
       if (!panelHtml || editor) throw new Error("Panel unavailable");
       editor = mount(panelHtml, { ...context, place: "panel", id: "goal-next" });
+      return editor.loaded;
+    },
+    openFolder(folder) {
+      if (!folderHtml || editor) throw new Error("Folder panel unavailable");
+      editor = mount(folderHtml, { ...context, place: "panel", id: "folder-goals", folder });
       return editor.loaded;
     },
     openDetail(task) {
@@ -238,12 +263,14 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   };
   window.mockHost.badges = badges;
   window.mockHost.badgeBatches = badgeBatches;
+  window.mockHost.marks = marks;
+  window.mockHost.markBatches = markBatches;
   window.mockHost.goes = goes;
   window.mockHost.backgroundCalls = backgroundCalls;
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -271,7 +298,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -285,6 +312,10 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     async openPanel() {
       await page.evaluate(() => window.mockHost.openPanel());
       return ready("goal-next");
+    },
+    async openFolder(folder) {
+      await page.evaluate(id => window.mockHost.openFolder(id), folder);
+      return ready("folder-goals");
     },
     async openDetail(taskId) {
       await page.evaluate(id => window.mockHost.openDetail(id), taskId);

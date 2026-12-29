@@ -1,12 +1,13 @@
 import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, TaskId } from "@nexttodo/plugin";
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
-type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "user" | "item">;
+type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "folder" | "user" | "item">;
 type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
 type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" | "go" | "badges.set" |
-  "linkWrite" | "pendingRemove" | "exitAfterApply" | "entryReply" | "copyChild" | "copyCommit" | "copyReply" | "templateReply";
+  "linkWrite" | "pendingRemove" | "exitAfterApply" | "entryReply" | "copyChild" | "copyCommit" | "copyReply" | "templateReply" |
+  "marks.list" | "marks.set";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
@@ -112,6 +113,10 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       list: () => call("badges.list"),
       set: (value: Record<string, unknown>) => call("badges.set", value),
     }, "badges."),
+    marks: guarded({
+      list: (from: string, to: string) => call("marks.list", from, to),
+      set: (value: Record<string, unknown>) => call("marks.set", value),
+    }, "marks."),
     storage: guarded(storage, "storage."), ui: guarded(ui, "ui."),
     format: guarded({
       async date(day: string) {
@@ -149,7 +154,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     notify: () => call("notify"),
     snapshot: () => call<Record<string, Json>>("snapshot"),
     failNext: (method: FailureSite, code: ErrorCode = "failed") => call("failNext", method, code),
-    setContext(next: Partial<Pick<FrameContext, "language" | "layout" | "task" | "item">> & { theme?: Partial<Appearance["theme"]> }) {
+    setContext(next: Partial<Pick<FrameContext, "language" | "layout" | "task" | "folder" | "item">> & { theme?: Partial<Appearance["theme"]> }) {
       context = { ...context, ...next, theme: { ...context.theme, ...next.theme } };
       applyTheme();
       if (context.place === "page" || context.id === "task-goal") parent.postMessage({ method: "context", args: [context] }, "*");

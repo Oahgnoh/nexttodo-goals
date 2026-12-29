@@ -16,6 +16,7 @@ const weightsHtml = strFromU8(files[manifest.dialogs[4].file]);
 const templateHtml = strFromU8(files[manifest.dialogs[5].file]);
 const panelHtml = strFromU8(files[manifest.panels[0].file]);
 const detailHtml = strFromU8(files[manifest.panels[1].file]);
+const folderHtml = strFromU8(files[manifest.panels[2].file]);
 const backgroundHtml = strFromU8(files[manifest.background]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
@@ -34,15 +35,15 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
   return host;
 }
 
-test("ZIP has S08 detail/background pages; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "template.html", "weights.html"]);
+test("ZIP has the folder panel and background marks; only the creation dialog can submit task.create", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "folder.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "template.html", "weights.html"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.screens, ["phone", "computer"]);
@@ -63,10 +64,10 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
     { id: "template", file: "template.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
   assert.deepEqual(manifest.panels, [{ id: "goal-next", at: "next", file: "next.html" },
-    { id: "task-goal", at: "detail", file: "detail.html" }]);
-  assert.doesNotMatch(panelHtml, /\bnt\.filter\b|\.filter\.set\(/);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml, templateHtml]) {
-    assert.doesNotMatch(page, /\.badges\b/);
+    { id: "task-goal", at: "detail", file: "detail.html" }, { id: "folder-goals", at: "folder", file: "folder.html" }]);
+  const views = [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml, templateHtml, folderHtml];
+  for (const page of views) {
+    assert.doesNotMatch(page, /\.(badges|marks)\b/);
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
     assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(|\btask\.(?:delete|update|drop)\b/i);
@@ -75,8 +76,10 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   }
   assert.match(backgroundHtml, /<script type="module">/);
   assert.match(backgroundHtml, /\.badges/);
-  assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create/);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml]) {
+  assert.match(backgroundHtml, /\.marks/);
+  assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create|\.apply\(\[/);
+  for (const page of [...views, backgroundHtml]) {
+    assert.doesNotMatch(page, /\bnt\.filter\b|\.filter\.set\(/);
     assert.doesNotMatch(page, /\bnt\.(?:notify|ai)\b/);
     assert.doesNotMatch(page, /["'`]completion\.(?:update|delete|restore|undo)["'`]/);
   }
@@ -453,7 +456,7 @@ async function matrix(host, frame, scene, check) {
             const columns = document.querySelector(".grid");
             const end = controls.filter(node => node.getClientRects().length).at(-1);
             scrollTo(0, root.scrollHeight);
-            const reachable = end ? end.getBoundingClientRect().bottom <= innerHeight + 1 : ["goal-next", "task-goal"].includes(main.id);
+            const reachable = end ? end.getBoundingClientRect().bottom <= innerHeight + 1 : ["goal-next", "task-goal", "folder-goals"].includes(main.id);
             const scrolled = scrollY > 0;
             scrollTo(0, 0);
             return {
@@ -472,6 +475,8 @@ async function matrix(host, frame, scene, check) {
               weighting: main.id === "weights-form", weights: main.querySelectorAll(".weight-row").length,
               copying: main.id === "template-form", previewRows: main.querySelectorAll(".preview-result").length,
               panel: main.id === "goal-next", taskGoal: main.id === "task-goal", steps: main.querySelectorAll(".step").length,
+              folderPanel: main.id === "folder-goals", folderRows: main.querySelectorAll(".folder-row").length,
+              folderInfo: main.querySelector(".folder-info")?.innerText,
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
             };
           }, { context, scene });
@@ -488,6 +493,7 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.subscriptions, state.draft === null && !state.logging && !state.copying ? 2 : 1, where);
           if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
           else if (state.taskGoal) assert.equal(state.title, language === "zh" ? "事项目标" : "Task goal", where);
+          else if (state.folderPanel) assert.equal(state.title, language === "zh" ? "关联目标" : "Linked goals", where);
           else if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
           else if (state.weighting) assert.equal(state.title, language === "zh" ? "结果权重" : "Result weights", where);
           else if (state.copying) assert.match(state.title, language === "zh" ? /目标|模板|继续创建/ : /goal|template|Resume/, where);
@@ -1743,6 +1749,7 @@ test("S08 only background writes: real rename, move, unlink, archive, restore an
   await act(frame, "archive");
   await resumeBackground(bg);
   await waitBadge(host, "b", null);
+  await page.clock.fastForward(60_000); // archive also updates the merged calendar mark
   await act(frame, "restore");
   await resumeBackground(bg);
   await waitBadge(host, "b", "读完三百页并在…");
@@ -1755,7 +1762,7 @@ test("S08 only background writes: real rename, move, unlink, archive, restore an
   assert.deepEqual(batches.at(-1), { b: null });
   assert.deepEqual(await frame.evaluate(async () => [(await nt.data()).tasks, await mockNt.applied()]), [[a, b], []]);
   assert.deepEqual(await snapshot(frame), { "goal:h": combo, "result:h:submit": submission });
-  assert.deepEqual(await page.evaluate(() => [...new Set(mockHost.backgroundCalls)].sort()), ["badges.list", "badges.set", "data", "get", "keys"]);
+  assert.deepEqual(await page.evaluate(() => [...new Set(mockHost.backgroundCalls)].sort()), ["badges.list", "badges.set", "data", "get", "keys", "marks.list", "marks.set"]);
 });
 
 test("S08 scope recovery, suspended background and 1,201 changes converge without a data loop", async t => {
@@ -3020,4 +3027,230 @@ test("S13 visual matrix: empty templates, preview, saved template, many long res
   await large.evaluate(() => mockNt.back());
   await idle(frame);
   assert.deepEqual(await snapshot(frame), data);
+});
+
+const folderData = { "goal:g": simple, "link:a": rowLink("a"), "link:b": rowLink("b"), "link:c": rowLink("c", "action") };
+const folderTasks = [a, b, nativeRow("c", "ready"), nativeRow("unlinked", "ready", "empty")];
+const switchFolder = (panel, folder) => panel.evaluate(folder => mockNt.setContext({ folder }), folder);
+const collapsedFolder = panel => panel.waitForSelector("#folder-goals:empty", { state: "attached" });
+
+test("S14 count here, score everywhere: switch folders, move, complete, undo and open the exact goal", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await folders(frame, [library, { ...library, id: "work", parent_id: "library" }, { ...library, id: "empty" }]);
+  await native(frame, folderTasks);
+  await seedData(frame, folderData);
+  const panel = await host.openFolder("library");
+  await waitText(panel, ".folder-info", "本文件夹关联 2 项");
+  assert.equal(await panel.locator(".folder-row").count(), 1);
+  assert.equal(await panel.innerText(".folder-info strong"), "整体进度 50%");
+  assert.doesNotMatch(await panel.innerText("main"), /原生-|正文|标签/);
+  await switchFolder(panel, "empty");
+  await collapsedFolder(panel);
+  await switchFolder(panel, "work");
+  await waitText(panel, ".folder-info", "本文件夹关联 1 项");
+  assert.equal(await panel.innerText(".folder-info strong"), "整体进度 50%");
+  await panel.focus("#folder-goal-g");
+  await native(frame, folderTasks.map(row => row.id === "b" ? { ...row, status: "done" } : row));
+  await waitText(panel, ".folder-info strong", "100%");
+  assert.equal(await focus(panel), "folder-goal-g");
+  await native(frame, folderTasks);
+  await waitText(panel, ".folder-info strong", "50%");
+  await native(frame, folderTasks.map(row => row.id === "a" ? { ...row, folder_id: "work" } : row));
+  await waitText(panel, ".folder-info", "本文件夹关联 2 项");
+  await panel.press("#folder-goal-g", "Enter");
+  await waitScore(frame, "50%");
+  assert.equal(await frame.innerText("h1"), simple.name);
+  assert.deepEqual(await page.evaluate(() => mockHost.goes), [["page", { id: "goals", item: "g" }]]);
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  await frame.waitForSelector("#goal-g");
+  await switchFolder(panel, undefined);
+  await collapsedFolder(panel);
+  assert.deepEqual(await snapshot(frame), folderData);
+  assert.deepEqual(await panel.evaluate(async () => [mockNt.unexpected, mockNt.writes, await mockNt.applied()]), [[], 0, []]);
+});
+
+test("S14 scope shrink and stale clicks hide live totals, preserve links and never redirect after a folder switch", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await native(frame, folderTasks);
+  await seedData(frame, folderData);
+  const panel = await host.openFolder("work");
+  await waitText(panel, ".folder-info", "50%");
+  await panel.evaluate(() => { window.stale = document.querySelector(".folder-row"); });
+  await switchFolder(panel, "library");
+  await waitText(panel, ".folder-info", "本文件夹关联 2 项");
+  await panel.evaluate(() => window.stale.click());
+  await panel.waitForFunction(() => mockNt.toasts.length === 1);
+  await native(frame, [a]);
+  await waitText(panel, ".folder-info", "数据不完整");
+  assert.match(await panel.innerText(".folder-info"), /本文件夹关联 1 项/);
+  assert.doesNotMatch(await panel.innerText("main"), /%|原生-/);
+  await panel.evaluate(() => { window.stale = document.querySelector(".folder-row"); });
+  await native(frame, [b]);
+  await collapsedFolder(panel);
+  await panel.evaluate(() => window.stale.click());
+  await panel.waitForFunction(() => mockNt.toasts.length === 2);
+  assert.deepEqual(await page.evaluate(() => mockHost.goes), []);
+  await native(frame, folderTasks);
+  await waitText(panel, ".folder-info", "50%");
+  await panel.evaluate(() => mockNt.failNext("go", "not_found"));
+  await click(panel, "folder-goal-g");
+  await panel.waitForFunction(() => mockNt.toasts.length === 3);
+  await panel.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await collapsedFolder(panel);
+  assert.equal(await panel.evaluate(() => mockNt.subscriptions), 0);
+  await native(frame, [], true);
+  await panel.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await collapsedFolder(panel);
+  await native(frame, folderTasks);
+  await waitText(panel, ".folder-info", "50%");
+  assert.equal(await panel.evaluate(() => mockNt.subscriptions), 2);
+  await frame.evaluate(() => mockNt.deleted("b"));
+  await waitText(panel, ".folder-info", "100%");
+  await native(frame, folderTasks);
+  await waitText(panel, ".folder-info", "50%");
+  assert.deepEqual(await snapshot(frame), folderData);
+  assert.equal(await panel.evaluate(() => mockNt.writes), 0);
+});
+
+const deadline = "2028-02-29", movedDate = "2028-03-01", secondDate = "2028-03-02";
+const flag = { ...submission, id: "flag", title: "定稿", due: deadline, progress: { kind: "milestone", doneAt: null } };
+const waitMarks = (page, expected) => page.waitForFunction(expected => mockHost.marks.size === Object.keys(expected).length &&
+  Object.entries(expected).every(([day, text]) => mockHost.marks.get(day)?.text === text), expected);
+
+test("S14 edit actual deadlines, toggle milestones, archive, restore and delete without changing any native date", async t => {
+  const host = await start(t);
+  const { page, frame } = host;
+  await page.clock.install();
+  const original = [nativeRow("a", "ready", "library", { date: deadline, time: "19:00" }), repeated];
+  await native(frame, original);
+  await seedData(frame, { ...goals, "result:h:flag": flag, "result:h:submit": { ...submission, due: secondDate } });
+  const bg = await host.openBackground();
+  await waitMarks(page, { [deadline]: "🎯🚩3" });
+  const tick = async expected => {
+    await page.clock.fastForward(61_000);
+    await waitMarks(page, expected);
+  };
+  await click(frame, "goal-h");
+  const edit = await open(host, "edit");
+  await edit.fill("#due", movedDate);
+  await saveForm(host, edit);
+  await tick({ [deadline]: "🎯🚩2", [movedDate]: "🎯" });
+  await click(frame, "manage-flag");
+  const change = await open(host, "edit-flag");
+  await change.fill("#due", secondDate);
+  await saveForm(host, change);
+  await tick({ [deadline]: "🎯", [movedDate]: "🎯", [secondDate]: "🚩" });
+  await act(frame, "toggle-flag");
+  await tick({ [deadline]: "🎯", [movedDate]: "🎯" });
+  await act(frame, "toggle-flag");
+  await tick({ [deadline]: "🎯", [movedDate]: "🎯", [secondDate]: "🚩" });
+  await act(frame, "archive");
+  await tick({ [deadline]: "🎯" });
+  await act(frame, "restore");
+  await tick({ [deadline]: "🎯", [movedDate]: "🎯", [secondDate]: "🚩" });
+  if (!await frame.locator("#deleteResult-flag").count()) await click(frame, "manage-flag");
+  await act(frame, "deleteResult-flag", true);
+  await tick({ [deadline]: "🎯", [movedDate]: "🎯" });
+  await act(frame, "remove", true);
+  await tick({ [deadline]: "🎯" });
+  await click(frame, "goal-g");
+  await act(frame, "remove", true);
+  await tick({});
+  const batches = await page.evaluate(() => mockHost.markBatches);
+  assert.deepEqual(batches.map(batch => Object.keys(batch).length), [1, 2, 2, 1, 1, 2, 2, 1, 1, 1]);
+  assert.deepEqual(batches.slice(-3), [{ [secondDate]: null }, { [movedDate]: null }, { [deadline]: null }]);
+  assert.deepEqual(await frame.evaluate(async () => [(await nt.data()).tasks, await mockNt.applied()]), [original, []]);
+  assert.deepEqual(await bg.evaluate(() => [mockNt.listeners.data, mockNt.unexpected]), [0, []]);
+  assert.deepEqual(await snapshot(frame), {});
+});
+
+test("S14 200 data events, visibility, narrowed permissions, restart and rate limit do not churn marks or filters", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install();
+  await native(frame, folderTasks);
+  await seedData(frame, folderData);
+  const panel = await host.openFolder("work");
+  await waitText(panel, ".folder-info", "50%");
+  let bg = await host.openBackground();
+  await waitBadge(host, "b", simple.name);
+  await waitMarks(page, { [deadline]: "🎯" });
+  await native(frame, [a]);
+  await collapsedFolder(panel);
+  await resumeBackground(bg);
+  await waitBadge(host, "b", null);
+  await native(frame, folderTasks);
+  await resumeBackground(bg);
+  await waitBadge(host, "b", simple.name);
+  await waitText(panel, ".folder-info", "50%");
+  await frame.evaluate(() => Promise.all(Array.from({ length: 200 }, () => mockNt.notify())));
+  await page.clock.fastForward(61_000);
+  await page.waitForFunction(() => mockHost.backgroundCalls.filter(x => x === "badges.list").length === 4);
+  bg = await host.openBackground();
+  await page.waitForFunction(() => mockHost.backgroundCalls.filter(x => x === "badges.list").length === 5);
+  assert.equal(await page.evaluate(() => mockHost.markBatches.length), 1);
+  await frame.evaluate(() => mockNt.failNext("marks.set", "too_fast"));
+  await frame.evaluate(goal => mockNt.seed({ "goal:g": goal }), { ...simple, due: movedDate });
+  await resumeBackground(bg);
+  await page.waitForFunction(() => mockHost.backgroundCalls.filter(x => x === "marks.set").length === 2);
+  await bg.evaluate(() => { for (let i = 0; i < 50; i++) window.dispatchEvent(new Event("online")); });
+  await page.clock.fastForward(50_000);
+  await waitMarks(page, { [deadline]: "🎯" });
+  assert.equal(await page.evaluate(() => mockHost.backgroundCalls.filter(x => x === "marks.set").length), 2);
+  await page.clock.fastForward(12_000);
+  await resumeBackground(bg);
+  await waitMarks(page, { [movedDate]: "🎯" });
+  assert.deepEqual(await page.evaluate(() => mockHost.markBatches.map(Object.keys)), [[deadline], [deadline, movedDate]]);
+  assert.deepEqual(await panel.evaluate(async () => [mockNt.writes, await mockNt.applied(), mockNt.unexpected]), [0, [], []]);
+  assert.deepEqual(await bg.evaluate(() => mockNt.unexpected), []);
+});
+
+test("S14 folder layouts: zero height, ordinary, incomplete, denied and 80 long goals", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await native(frame, folderTasks);
+  await seedData(frame, folderData);
+  const panel = await host.openFolder("empty");
+  const empty = (s, _, where) => assert.deepEqual([s.height, s.folderRows], [0, 0], where);
+  await matrix(host, panel, "unlinked folder", empty);
+  await switchFolder(panel, "library");
+  await waitText(panel, ".folder-info", "50%");
+  await matrix(host, panel, "linked folder", (s, lang, where) => {
+    assert.equal(s.folderRows, 1, where);
+    assert.ok(s.height <= s.viewport / 2, where);
+    assert.match(s.folderInfo, lang === "zh" ? /本文件夹关联 2 项\s*整体进度 50%/ : /2 linked in this folder\s*Overall progress 50%/, where);
+  });
+  await native(frame, [a]);
+  await waitText(panel, ".folder-info", "Incomplete data");
+  await matrix(host, panel, "partial scope", (s, lang, where) => {
+    assert.match(s.folderInfo, lang === "zh" ? /数据不完整/ : /Incomplete data/, where);
+    assert.doesNotMatch(s.folderInfo, /%/, where);
+  });
+  await native(frame, [], true);
+  await collapsedFolder(panel);
+  await matrix(host, panel, "folder denied", empty);
+  const records = {};
+  const tasks = Array.from({ length: 80 }, (_, i) => {
+    const id = `p${i}`;
+    records[`goal:${id}`] = { ...simple, id, status: "paused", name: `${i} ${longName}` };
+    records[`link:${id}`] = { ...rowLink(id), goalId: id };
+    return nativeRow(id, "ready");
+  });
+  await seedData(frame, records);
+  await native(frame, tasks);
+  await panel.waitForSelector("#folder-goal-p0");
+  await matrix(host, panel, "large folder", (s, _, where) => assert.deepEqual([s.folderRows, s.scrolled], [80, true], where));
+  await page.setViewportSize({ width: 320, height: 180 });
+  await panel.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await panel.focus("#folder-goal-p0");
+  await page.keyboard.press("Tab");
+  assert.equal(await focus(panel), "folder-goal-p1");
+  const last = panel.locator(".folder-row").last();
+  await last.focus();
+  await last.scrollIntoViewIfNeeded();
+  assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
+    document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1), true);
+  t.diagnostic("5 S14 folder scenes × 48 contexts and 320 × 180 at 24px");
 });
