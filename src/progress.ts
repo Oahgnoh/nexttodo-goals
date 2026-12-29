@@ -85,6 +85,17 @@ function decimal(value: number): bigint {
   return BigInt(integer + fraction) * 10n ** BigInt(places + Number(exponent) - fraction.length);
 }
 
+// A single exact pass over dated increments, without scoring every prefix.
+export function runningAmount(start: number) {
+  let amount = decimal(start);
+  return (increments: readonly number[]) => {
+    let added = 0n;
+    for (const value of increments) added += decimal(value);
+    amount += added;
+    return { value: Number(`${amount}e-${places}`), delta: Number(`${added}e-${places}`) };
+  };
+}
+
 // Subtract the measured values at the same decimal scale as the score. A gap
 // which overflows or disappears in the displayed reading isn't actionable.
 export function remainingAmount(score: Score) {

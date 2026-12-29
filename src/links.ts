@@ -2,7 +2,7 @@ import type { Data, Status } from "@nexttodo/plugin";
 import type { Goal } from "./goals.ts";
 import type { Input, Inputs, Result } from "./progress.ts";
 import { groupEntries, type Entry } from "./entries.ts";
-import type { Calendar } from "./periods.ts";
+import type { Calendar, Occurrence } from "./periods.ts";
 
 // Only Link is persisted. TaskView is a projection of the current authorized snapshot.
 export type Link = {
@@ -37,6 +37,7 @@ export type TaskView = {
   status: Status;
   doneAt?: number;
   completionDays?: string[];
+  occurrences?: Occurrence[];
   repeating: boolean;
   due: string | null;
   dueTime?: string;

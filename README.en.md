@@ -8,6 +8,14 @@ Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates 
 
 Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
 
+**Progress & history**
+
+Expand Progress & history in a goal’s details and choose a key result if needed. Select 7, 30 or 90 days including today, or All. Only recorded dates are plotted. Gaps are not zeroes. The daily timeline is the text equivalent of the chart. Select a date to inspect its sources. Both dates and individual records are paginated.
+
+- Running totals include the starting value and all earlier increments, even outside the selected range. Each day also shows its increase. For readings, the last effective reading for each saved day wins, with ties broken by entry ID. Backdating, correcting, undoing and restoring entries rebuilds the series; older revisions are not kept.
+- Frequency uses actual completion dates for currently counted links, including records before linking. Count each occurrence or one day across tasks. Expand a date to check the task, scheduled date and occurrence number. One-off tasks need a current counted link, done status and a known completion time. Milestones use the retained manual completion time. These timestamps use the current time zone. Manual entries and repeat completions keep their recorded dates.
+- Only verifiable records up to now are shown. Current targets, denominators and weights never determine past percentages. Relinking, unlinking and changes to access can change available history. Missing evidence means “No records available.” History remains separate from a frozen snapshot after completion or archiving. No daily snapshots are stored.
+
 **Focus card**
 
 Off by default. Open an active goal, choose Set focus card and confirm. Choosing another goal replaces the single card. Choose Remove focus card to turn it off. The goal name, progress and next task title sync with your account and can appear in widgets and plugins allowed to read cards. Enable it only if you want that information shown.

@@ -28,11 +28,13 @@ function key(date: Date) {
     String(date.getUTCDate()).padStart(2, "0")].join("-");
 }
 
-export function nextDay(today: string) {
+export function shiftDay(today: string, offset: number) {
   const date = new Date(today + "T00:00Z");
-  date.setUTCDate(date.getUTCDate() + 1);
+  date.setUTCDate(date.getUTCDate() + offset);
   return key(date);
 }
+
+export const nextDay = (today: string) => shiftDay(today, 1);
 
 export function periodRange(unit: Period["unit"], { today, weekStart }: Calendar) {
   if (unit === "day") return { from: today, to: today };
@@ -48,10 +50,12 @@ export function periodRange(unit: Period["unit"], { today, weekStart }: Calendar
   return { from, to: key(date) };
 }
 
+export type Occurrence = Pick<Data["completions"][number], "due" | "again" | "done">;
+
 // SDK 1.10 identifies a completion by (task_id, due, again), not by done.
 // A tombstone wins over stale copies. Conflicting live days cannot be guessed.
-export function completionDays(rows: Data["completions"], ids: Set<string>) {
-  const groups = new Map<string, Map<string, string | null>>();
+export function completionRecords(rows: Data["completions"], ids: Set<string>) {
+  const groups = new Map<string, Map<string, Occurrence | null>>();
   const invalid = new Set<string>();
   for (const id of ids) groups.set(id, new Map());
   for (const { task_id, due, again, done, deleted } of rows) {
@@ -65,13 +69,19 @@ export function completionDays(rows: Data["completions"], ids: Set<string>) {
     const key = `${due}:${again}`;
     const previous = group.get(key);
     if (deleted || previous === null) group.set(key, null);
-    else if (!done || !validDay(done) || (previous !== undefined && previous !== done)) group.set(key, "");
-    else group.set(key, done);
+    else if (!done || !validDay(done) || (previous !== undefined && previous.done !== done)) group.set(key, { due, again, done: "" });
+    else group.set(key, { due, again, done });
   }
-  const result = new Map<string, string[]>();
+  const result = new Map<string, Occurrence[]>();
   for (const [id, group] of groups) {
-    const days = [...group.values()].filter((day): day is string => day !== null);
-    if (!invalid.has(id) && !days.includes("")) result.set(id, days);
+    const live = [...group.values()].filter((row): row is Occurrence => row !== null);
+    if (!invalid.has(id) && live.every(row => row.done)) result.set(id, live);
   }
   return result;
+}
+
+export function completionDays(rows: Data["completions"], ids: Set<string>) {
+  const days = new Map<string, string[]>();
+  for (const [id, live] of completionRecords(rows, ids)) days.set(id, live.map(row => row.done));
+  return days;
 }

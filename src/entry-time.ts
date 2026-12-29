@@ -12,7 +12,7 @@ export function calendarZone(fixed?: string): string {
   return (fixed && availableZone(fixed)) || availableZone() || "UTC";
 }
 
-function clockIn(timeZone: string) {
+export function clockIn(timeZone: string) {
   const format = new Intl.DateTimeFormat("en", {
     timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit",

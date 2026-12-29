@@ -5,6 +5,7 @@ import { blocked, nextAction } from "./next";
 import { actionButton, reasonText } from "./next-view";
 import { healthOf, type Health } from "./health";
 import { healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
+import { historyCard, newHistory } from "./history-view";
 import { periodText, showPeriod } from "./period-view";
 import { contributionLabel, matchesWeights, share } from "./weights";
 import "./next.css";
@@ -25,6 +26,7 @@ let board: Board;
 let taskFilter: TaskFilter = "allTasks";
 const pageSize = 5;
 let entryLimit = pageSize;
+let historyState = newHistory();
 let managing: string | null = null;
 let filter: Filter = "active";
 let selected: string | null = null;
@@ -525,7 +527,7 @@ function details(goal: Goal) {
     try { await store.remove(goal, entries); }
     finally { await refresh(); }
   }), "danger");
-  const page = el("section", "detail", header, el("nt-card", "", body));
+  const page = el("section", "detail", header, el("nt-card", "", body), historyCard(goal, board, historyState, document.documentElement.lang));
   if (mode?.kind === "results") {
     const bar = el("div", "pair", el("h2", "", t.results, ` · ${items.length}`));
     if (!goal.summary && !board.incomplete.has(goal.id)) {
@@ -589,6 +591,7 @@ function openGoal(goal: Goal) {
   listOffset = window.scrollY;
   managing = null;
   entryLimit = pageSize;
+  historyState = newHistory();
   taskFilter = "allTasks";
   selected = goal.id;
   filter = category(goal);
@@ -638,7 +641,7 @@ function draw() {
   main.replaceChildren(body);
   if (focusId && focusId !== main.id) {
     const target = document.getElementById(focusId);
-    if (target?.tagName === "BUTTON") target.focus({ preventScroll: true });
+    if (target?.tagName === "BUTTON" || target?.tagName === "SELECT") target.focus({ preventScroll: true });
     else main.focus({ preventScroll: true }); // nt-button has a closed, non-delegating shadow root.
   }
 }

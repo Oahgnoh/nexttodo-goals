@@ -4,7 +4,7 @@ import { calendarZone } from "./entry-time";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 import { actionClock, annotateTasks, nextAction, type Action } from "./next";
-import { completionDays, type Calendar } from "./periods";
+import { completionRecords, type Calendar } from "./periods";
 import type { Mode, ResultMode } from "./progress";
 
 // Only the appearance fields supported by API 1.2.
@@ -69,10 +69,10 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
   let weekStart: Calendar["weekStart"] = "monday";
   const periods = !actionsOnly && !taskId && snapshot.goals.some(g => !g.summary &&
     (periodic(g.progress) || snapshot.results.get(g.id)?.some(r => periodic(r.progress))));
-  // Even a goal with no native tasks can have a deadline or dated progress.
-  const daily = periods || nt.context.place === "page" && snapshot.goals.some(g =>
-    g.status === "active" && !g.summary && g.progress && (g.start || g.due ||
-      snapshot.entries.has(g.id) || snapshot.results.has(g.id) || g.progress.kind === "tasks"));
+  // Paused and frozen goals also have a rolling history window, separate from their score.
+  const page = nt.context.place === "page";
+  const daily = periods || page && snapshot.goals.some(g => g.progress && (g.start || g.due ||
+    snapshot.entries.has(g.id) || snapshot.results.has(g.id) || g.progress.kind === "tasks"));
   if (watched.size || daily) {
     const started = ++sequence;
     try {
@@ -87,16 +87,20 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
         tasks.set(task.id, taskView(task));
       }
       for (const id of observedDeletes.keys()) deleted.add(id);
-      if (periods && tasks.size && Array.isArray(data.completions)) {
+      if ((periods || page) && tasks.size && Array.isArray(data.completions)) {
         const counted = new Set<string>();
         const owners = new Map(snapshot.goals.map(g => [g.id, g]));
         for (const link of snapshot.links.values()) {
           if (link.role !== "count" || !tasks.has(link.taskId)) continue;
           const owner = owners.get(link.goalId);
           const mode = link.resultId === null ? owner?.progress : snapshot.results.get(link.goalId)?.find(r => r.id === link.resultId)?.progress;
-          if (owner && !owner.summary && mode?.kind === "frequency") counted.add(link.taskId);
+          if (owner && (page || !owner.summary) && mode?.kind === "frequency") counted.add(link.taskId);
         }
-        if (counted.size) for (const [id, days] of completionDays(data.completions, counted)) tasks.get(id)!.completionDays = days;
+        if (counted.size) for (const [id, rows] of completionRecords(data.completions, counted)) {
+          const task = tasks.get(id)!;
+          task.completionDays = rows.map(row => row.done);
+          if (page) task.occurrences = rows;
+        }
       }
       if (!taskId && tasks.size) annotateTasks(data, tasks);
     } catch {
