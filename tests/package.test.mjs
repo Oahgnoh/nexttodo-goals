@@ -13,6 +13,8 @@ const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = strFromU8(files[manifest.dialogs[2].file]);
 const entryHtml = strFromU8(files[manifest.dialogs[3].file]);
 const panelHtml = strFromU8(files[manifest.panels[0].file]);
+const detailHtml = strFromU8(files[manifest.panels[1].file]);
+const backgroundHtml = strFromU8(files[manifest.background]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
@@ -30,34 +32,40 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
   return host;
 }
 
-test("ZIP has six self-contained pages; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "create-task.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json"]);
+test("ZIP has S08 detail/background pages; only the creation dialog can submit task.create", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
-  assert.equal(manifest.api, "1.2");
+  assert.equal(manifest.api, "1.6");
   assert.deepEqual(manifest.permissions, ["read", "write"]);
-  assert.equal(manifest.background, undefined);
+  assert.equal(manifest.background, "background.html");
+  assert.equal(manifest.badges, undefined); // No custom HTML, filtering or sorting.
   assert.equal(manifest.network, undefined);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
   assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" },
     { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
-  assert.deepEqual(manifest.panels, [{ id: "goal-next", at: "next", file: "next.html" }]);
+  assert.deepEqual(manifest.panels, [{ id: "goal-next", at: "next", file: "next.html" },
+    { id: "task-goal", at: "detail", file: "detail.html" }]);
   assert.doesNotMatch(panelHtml, /\bnt\.filter\b|\.filter\.set\(/);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml]) {
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml]) {
+    assert.doesNotMatch(page, /\.badges\b/);
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
     assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(|\btask\.(?:delete|update|drop)\b/i);
     if (page === createHtml) assert.equal(page.match(/\.apply\(\[\{op:[`"']task\.create/g)?.length, 1);
     else assert.doesNotMatch(page, /\.apply\(\[|\btask\.create\b/);
   }
+  assert.match(backgroundHtml, /<script type="module">/);
+  assert.match(backgroundHtml, /\.badges/);
+  assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create/);
   for (const bytes of Object.values(files)) {
     assert.doesNotMatch(strFromU8(bytes), /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
   }
@@ -431,7 +439,7 @@ async function matrix(host, frame, scene, check) {
             const columns = document.querySelector(".grid");
             const end = controls.filter(node => node.getClientRects().length).at(-1);
             scrollTo(0, root.scrollHeight);
-            const reachable = end ? end.getBoundingClientRect().bottom <= innerHeight + 1 : main.id === "goal-next";
+            const reachable = end ? end.getBoundingClientRect().bottom <= innerHeight + 1 : ["goal-next", "task-goal"].includes(main.id);
             const scrolled = scrollY > 0;
             scrollTo(0, 0);
             return {
@@ -447,7 +455,7 @@ async function matrix(host, frame, scene, check) {
               parts: main.querySelectorAll(".result").length,
               taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
               logging: main.id === "entry-form", entries: main.querySelectorAll(".entry").length,
-              panel: main.id === "goal-next", steps: main.querySelectorAll(".step").length,
+              panel: main.id === "goal-next", taskGoal: main.id === "task-goal", steps: main.querySelectorAll(".step").length,
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
             };
           }, { context, scene });
@@ -463,6 +471,7 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.transparent, true, where);
           assert.equal(state.subscriptions, state.draft === null && !state.logging ? 2 : 1, where);
           if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
+          else if (state.taskGoal) assert.equal(state.title, language === "zh" ? "事项目标" : "Task goal", where);
           else if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
           else if (state.logging) assert.equal(state.title, state.text, where);
           else if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
@@ -1567,4 +1576,238 @@ test("S07 visual matrix: empty, normal and long panel, goal cards, details and l
   await matrix(host, frame, "long prerequisite", (s, _, where) => assert.equal(s.hints, 1, where));
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
   t.diagnostic("6 additional S07 scenes × 48 contexts; also 320 × 180 at 24px");
+});
+
+const detailRecords = { ...metrics, "result:h:submit": submission,
+  "link:a": actionLink("a", "q"), "link:b": actionLink("b", "h", "weigh") };
+const waitBadge = (host, id, name) => host.page.waitForFunction(([key, expected]) =>
+  (mockHost.badges.get(key)?.text ?? null) === expected, [id, name]);
+const resumeBackground = frame => frame.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+test("S08 detail reuses both numeric modes, opens the exact goal, handles back, failed go and repeated item", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await native(frame, [a, b]);
+  await seedData(frame, detailRecords);
+  const detail = await host.openDetail("a");
+  await waitText(detail, ".detail-goal", reading.name);
+  assert.equal(await detail.textContent(".detail-value"), "0%");
+  await detail.press("#view-goal", "Tab");
+  assert.equal(await focus(detail), "detail-log-entry");
+  await detail.press("#detail-log-entry", "Enter");
+  const sum = await host.openEntry();
+  await waitText(sum, "#entry-destination", reading.name);
+  await fillEntry(sum, 60, "2026-12-21", "09:00");
+  await saveEntry(host, sum);
+  await waitText(detail, ".detail-basis", "60 / 300 页");
+  assert.equal(await detail.textContent(".detail-value"), "20%");
+  await detail.evaluate(() => mockNt.setContext({ task: "b" }));
+  await waitText(detail, ".detail-result", weigh.title);
+  await click(detail, "detail-log-entry");
+  const latest = await host.openEntry();
+  await waitText(latest, "#entry-destination", `${combo.name} · ${weigh.title}`);
+  await fillEntry(latest, 75, "2026-12-21", "09:30");
+  await saveEntry(host, latest);
+  await waitText(detail, ".detail-basis", "75 / 70 kg · 50%");
+  assert.equal(await detail.textContent(".detail-value"), "25%");
+  assert.deepEqual((await entryRows(frame)).map(e => [e.goalId, e.resultId, e.kind, e.value]),
+    [["q", null, "sum", 60], ["h", "weigh", "latest", 75]]);
+  assert.deepEqual(await frame.evaluate(async () => [(await nt.data()).tasks, await mockNt.applied(), mockNt.writes]), [[a, b], [], 2]);
+  await detail.evaluate(() => mockNt.failNext("go", "not_found"));
+  await click(detail, "view-goal");
+  await detail.waitForFunction(() => mockNt.toasts.length === 1);
+  assert.equal(await focus(detail), "view-goal");
+  await click(detail, "view-goal");
+  await waitScore(frame, "25%");
+  assert.equal(await frame.textContent("h1"), combo.name);
+  assert.deepEqual(await page.evaluate(() => mockHost.goes), [["page", { id: "goals", item: "h" }]]);
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  await frame.evaluate(() => mockNt.setContext({ theme: { base: "paper" }, language: "en" }));
+  await frame.waitForSelector("#goal-h");
+  await click(detail, "view-goal");
+  await waitScore(frame, "25%");
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
+  const reloaded = await host.reload();
+  await waitScore(reloaded, "25%");
+  await reloaded.evaluate(() => mockNt.setContext({ item: "nonexistent" }));
+  await reloaded.waitForSelector(".alert");
+  assert.equal(await reloaded.locator(".detail").count(), 0);
+});
+
+test("S08 stale clicks, in-form rebind and permission loss cannot redirect a value or expose a title", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await native(frame, [a, b]);
+  await seedData(frame, detailRecords);
+  const detail = await host.openDetail("a");
+  await detail.waitForSelector("#detail-log-entry");
+  await detail.evaluate(() => { window.stale = document.getElementById("view-goal"); });
+  await click(detail, "detail-log-entry");
+  const form = await host.openEntry();
+  await fillEntry(form, 30, "2026-12-21", "10:00");
+  await form.focus("#entry-value");
+  await native(frame, [b]);
+  await detail.waitForSelector("main:empty", { state: "attached" });
+  await click(form, "entry-save");
+  await waitText(form, "#entry-error", "读取范围");
+  await native(frame, [a, b]);
+  await seedData(frame, { ...detailRecords, "link:a": actionLink("a", "h", "weigh") });
+  await waitText(detail, ".detail-result", weigh.title);
+  await click(form, "entry-save");
+  await waitText(form, "#entry-error", "未覆盖");
+  assert.equal(await form.inputValue("#entry-value"), "30");
+  assert.equal(await focus(form), "entry-value");
+  const beforeClose = await detail.locator("#view-goal").elementHandle();
+  await host.closeEditor();
+  await detail.waitForFunction(button => !button.isConnected, beforeClose);
+  await beforeClose.dispose();
+  await detail.evaluate(() => window.stale.click());
+  await detail.waitForFunction(() => mockNt.toasts.length > 0);
+  assert.deepEqual(await host.page.evaluate(() => mockHost.goes), []);
+  await native(frame, [], true);
+  await detail.waitForSelector("main:empty", { state: "attached" });
+  assert.equal(await detail.textContent("main"), "");
+  await native(frame, [a, b]);
+  await waitText(detail, ".detail-goal", combo.name);
+  await detail.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  assert.equal(await detail.evaluate(() => mockNt.subscriptions), 0);
+  await seedData(frame, { ...detailRecords, "goal:q": transition(reading, "pause", 200) });
+  await detail.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await waitText(detail, ".detail-progress", "已暂停");
+  assert.equal(await detail.locator("#detail-log-entry").count(), 0);
+  await seedData(frame, { ...detailRecords, "goal:q": transition(reading, "archive", 300) });
+  await waitText(detail, ".detail-progress", "已归档");
+  assert.equal(await detail.locator("#detail-log-entry").count(), 0);
+  await seedData(frame, { ...detailRecords, "link:a": actionLink("a", "q", "missing") });
+  await waitText(detail, ".detail-result", "原结果不可用");
+  assert.equal(await detail.locator("#detail-log-entry").count(), 0);
+  await seedData(frame, { ...goals, "link:a": rowLink("a") });
+  await waitText(detail, ".detail-basis", "计入结果");
+  assert.equal(await detail.textContent(".detail-value"), "100%");
+  await native(frame, [{ ...a, status: "ready" }]);
+  await waitText(detail, ".detail-value", "0%");
+  await frame.evaluate(() => mockNt.deleted("a"));
+  await detail.waitForSelector("main:empty", { state: "attached" });
+  assert.deepEqual(await detail.evaluate(() => [mockNt.subscriptions, mockNt.writes, mockNt.unexpected]), [2, 0, []]);
+  assert.deepEqual(await entryRows(frame), []);
+});
+
+test("S08 only background writes: real rename, move, unlink, archive, restore and delete; data never drives a write", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install();
+  await native(frame, [a, b]);
+  await seedData(frame, { ...goals, "link:a": rowLink("a"), "link:b": rowLink("b") });
+  const bg = await host.openBackground();
+  await waitBadge(host, "a", simple.name);
+  assert.equal(await bg.evaluate(() => mockNt.listeners.data), 0);
+  await click(frame, "goal-g");
+  const edit = await open(host, "edit");
+  await edit.fill("#name", longName);
+  await click(edit, "save");
+  await idle(frame);
+  await waitText(frame, "h1", longName);
+  await frame.evaluate(() => Promise.all(Array.from({ length: 200 }, () => mockNt.notify())));
+  assert.equal(await page.evaluate(() => mockHost.badgeBatches.length), 1);
+  await page.clock.fastForward(60_000);
+  await waitBadge(host, "a", "读完三百页并在…");
+  const move = await host.openMenu("a");
+  await move.selectOption("#link-goal", "h");
+  await move.selectOption("#link-result", "submit");
+  await closeLink(host, move, "link-save", true);
+  await resumeBackground(bg);
+  await waitBadge(host, "a", combo.name);
+  const remove = await host.openMenu("a");
+  await waitText(remove, "#current-link", combo.name);
+  await closeLink(host, remove, "unlink", true);
+  await resumeBackground(bg);
+  await waitBadge(host, "a", null);
+  await act(frame, "archive");
+  await resumeBackground(bg);
+  await waitBadge(host, "b", null);
+  await act(frame, "restore");
+  await resumeBackground(bg);
+  await waitBadge(host, "b", "读完三百页并在…");
+  await act(frame, "remove", true);
+  await resumeBackground(bg);
+  await waitBadge(host, "b", null);
+  const batches = await page.evaluate(() => mockHost.badgeBatches);
+  assert.deepEqual(batches.map(Object.keys), [["a", "b"], ["a", "b"], ["a"], ["a"], ["b"], ["b"], ["b"]]);
+  assert.deepEqual(batches[3], { a: null });
+  assert.deepEqual(batches.at(-1), { b: null });
+  assert.deepEqual(await frame.evaluate(async () => [(await nt.data()).tasks, await mockNt.applied()]), [[a, b], []]);
+  assert.deepEqual(await snapshot(frame), { "goal:h": combo, "result:h:submit": submission });
+  assert.deepEqual(await page.evaluate(() => [...new Set(mockHost.backgroundCalls)].sort()), ["badges.list", "badges.set", "data", "get", "keys"]);
+});
+
+test("S08 scope recovery, suspended background and 1,201 changes converge without a data loop", async t => {
+  const host = await start(t);
+  const { page, frame } = host;
+  await page.clock.install();
+  const rows = Array.from({ length: 1201 }, (_, i) => nativeRow(`n${i}`, "ready"));
+  const records = { "goal:g": simple, ...Object.fromEntries(rows.map(({ id }) => [`link:${id}`, rowLink(id)])) };
+  await native(frame, rows);
+  await seedData(frame, records);
+  const bg = await host.openBackground();
+  await waitBadge(host, "n1200", simple.name);
+  await native(frame, rows.slice(0, -1));
+  await resumeBackground(bg);
+  await waitBadge(host, "n1200", null);
+  await native(frame, [], true);
+  await resumeBackground(bg);
+  await page.waitForFunction(() => mockHost.backgroundCalls.filter(x => x === "data").length === 3);
+  assert.equal(await page.evaluate(() => mockHost.badges.size), 1200);
+  await native(frame, rows);
+  await resumeBackground(bg);
+  await waitBadge(host, "n1200", simple.name);
+  await bg.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await frame.evaluate(goal => mockNt.seed({ "goal:g": goal }), { ...simple, name: "恢复后再核对" });
+  await page.clock.fastForward(60_000);
+  assert.equal(await page.evaluate(() => mockHost.badges.get("n0").text), simple.name);
+  await bg.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await waitBadge(host, "n1200", "恢复后再核对");
+  await page.clock.fastForward(60_000);
+  await page.waitForFunction(() => mockHost.backgroundCalls.filter(x => x === "badges.list").length === 6);
+  const restarted = await host.openBackground();
+  await page.waitForFunction(() => mockHost.backgroundCalls.filter(x => x === "data").length === 6);
+  assert.deepEqual(await page.evaluate(() => mockHost.badgeBatches.map(batch => Object.keys(batch).length)), [1000, 201, 1, 1, 1000, 201]);
+  assert.deepEqual(await restarted.evaluate(() => [mockNt.listeners, mockNt.unexpected]), [{ context: 1, data: 0, back: 0 }, []]);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  assert.deepEqual((await snapshot(frame))["link:n1200"], records["link:n1200"]);
+});
+
+test("S08 visual matrix: unlinked, ordinary, long result with 120 links, denied and restored", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await native(frame, [a, b]);
+  const detail = await host.openDetail("a");
+  const collapsed = (s, _, where) => assert.equal(s.height, 0, where);
+  await matrix(host, detail, "unlinked task", collapsed);
+  await seedData(frame, detailRecords);
+  await waitText(detail, ".detail-goal", reading.name);
+  await matrix(host, detail, "numeric task", (s, _, where) => {
+    assert.equal(s.text, reading.name, where);
+    assert.ok(s.height <= s.viewport / 2, where);
+  });
+  const rows = Array.from({ length: 119 }, (_, i) => nativeRow(`x${i}`, "ready"));
+  await native(frame, [a, ...rows]);
+  const title = "KeyResult".repeat(52);
+  await seedData(frame, { "goal:h": { ...combo, name: longName }, "result:h:weigh": { ...weigh, title },
+    ...Object.fromEntries([a, ...rows].map(({ id }) => [`link:${id}`, actionLink(id, "h", "weigh")])) });
+  await waitText(detail, ".detail-result", title);
+  await matrix(host, detail, "long task position", (s, _, where) => assert.equal(s.text, longName, where));
+  await native(frame, [], true);
+  await detail.waitForSelector("main:empty", { state: "attached" });
+  await matrix(host, detail, "denied task", collapsed);
+  await native(frame, [a, ...rows]);
+  await waitText(detail, ".detail-result", title);
+  await matrix(host, detail, "restored task", (s, _, where) => assert.equal(s.text, longName, where));
+  await page.setViewportSize({ width: 320, height: 180 });
+  await detail.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await detail.focus("#detail-log-entry");
+  await detail.locator("#detail-log-entry").scrollIntoViewIfNeeded();
+  assert.equal(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
+    document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1), true);
+  assert.match(await detail.innerText(".detail-basis"), /80 \/ 70 kg/);
+  t.diagnostic("5 S08 scenes × 48 contexts; also 320 × 180 at 24px");
 });

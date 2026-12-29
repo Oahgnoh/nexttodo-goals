@@ -24,6 +24,12 @@ NextTodo determines readiness. Overdue tasks come first, followed by tasks due l
 
 When nothing is ready, check the goal for prerequisites, a future start time, a value to log or completion to confirm. Only visible prerequisites are named. Completing or undoing a prerequisite updates suggestions as NextTodo changes task status.
 
+**Goal information on tasks**
+
+Open a linked task to see the full goal name, key result and progress. Choose View goal to go straight to that goal. For active numeric goals or results, Log value opens the same form as on the goal page. When access narrows, the panel hides goal information for inaccessible tasks and keeps their links.
+
+Task badges show up to 8 characters. After a rename, relink, unlink, archive or deletion, Goals updates only its own changed badges, never the original task or other plugins’ badges. The background checks about once a minute while NextTodo is open and on return to the app. Badges may lag behind; the panel and progress do not depend on them. This version requires NextTodo plugin API 1.6 or later in the 1.x series.
+
 **Log values**
 
 Choose Log value on a numeric goal or key result. Set the effective date and time and optionally add a short note. Log as often as needed, even without a goal deadline. Checking off a task never logs a number; logging never completes a task.

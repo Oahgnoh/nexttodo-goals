@@ -1,15 +1,20 @@
 import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, TaskId } from "@nexttodo/plugin";
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
-type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "user">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close">;
+type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "user" | "item">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
-type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" |
+type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" | "go" | "badges.set" |
   "linkWrite" | "pendingRemove" | "exitAfterApply" | "entryReply";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
+  // Edge may emit a real online event when a sandboxed dialog disappears,
+  // even in an offline context. Only simulated connectivity drives this host.
+  if (initial.place === "background") window.addEventListener("online", event => {
+    if (event.isTrusted) event.stopImmediatePropagation();
+  });
   let context = initial;
   const contexts = new Set<(value: FrameContext) => void>();
   const changes = new Set<() => void>();
@@ -35,6 +40,9 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     if (data.event === "data") {
       writes = data.writes;
       for (const listener of [...changes]) listener();
+    } else if (data.event === "context") {
+      context = data.value;
+      for (const listener of [...contexts]) listener(context);
     } else if (data.event === "task.deleted") {
       for (const listener of [...deletions]) listener(data.task);
     } else {
@@ -68,6 +76,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     pickTask: () => call<TaskId | null>("pickTask"),
     pickFolder: () => call<FolderId | null>("pickFolder"),
     open(id) { opened.push(id); return call("open", id); },
+    go(...to) { return call("go", ...to); },
     onBack(back) {
       backs.push(back);
       return () => { const at = backs.lastIndexOf(back); if (at >= 0) backs.splice(at, 1); };
@@ -90,7 +99,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
         deletions.add(listener);
         return () => deletions.delete(listener);
       }
-      if (event !== "data") return forbidden(`on:${event}`);
+      if (event !== "data") return forbidden(`on.${event}`);
       changes.add(listener);
       return () => changes.delete(listener);
     },
@@ -99,6 +108,10 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       const random = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, "0")).join("");
       return `${ms.slice(0, 8)}-${ms.slice(8)}-7${random.slice(0, 3)}-8${random.slice(3, 6)}-${random.slice(6)}`;
     },
+    badges: guarded({
+      list: () => call("badges.list"),
+      set: (value: Record<string, unknown>) => call("badges.set", value),
+    }, "badges."),
     storage: guarded(storage, "storage."), ui: guarded(ui, "ui."),
     format: guarded({
       async date(day: string) {
@@ -135,10 +148,10 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     notify: () => call("notify"),
     snapshot: () => call<Record<string, Json>>("snapshot"),
     failNext: (method: FailureSite, code: ErrorCode = "failed") => call("failNext", method, code),
-    setContext(next: Partial<Pick<Appearance, "language" | "layout">> & { theme?: Partial<Appearance["theme"]> }) {
+    setContext(next: Partial<Pick<FrameContext, "language" | "layout" | "task" | "item">> & { theme?: Partial<Appearance["theme"]> }) {
       context = { ...context, ...next, theme: { ...context.theme, ...next.theme } };
       applyTheme();
-      if (context.place === "page") parent.postMessage({ method: "context", args: [context] }, "*");
+      if (context.place === "page" || context.id === "task-goal") parent.postMessage({ method: "context", args: [context] }, "*");
       for (const listener of [...contexts]) listener(context);
     },
   };

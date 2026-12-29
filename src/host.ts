@@ -13,6 +13,11 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 // Only the creation dialog needs the native writer. Board recovery uses storage only.
 export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTime" | "pickTask" | "pickFolder" | "open"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
+export function showEntry(title: string, goalId: string, resultId: string | null, entryId?: string) {
+  const args: Record<string, string | null> = { goalId, resultId };
+  if (entryId) args.entryId = entryId;
+  return ui.dialog("entry", { title, args });
+}
 export const createDialog = () => taskCreation(nt, store);
 export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>
   resolveCreate(nt.storage, store, item, action);
@@ -49,7 +54,8 @@ const observedDeletes = new Map<string, number>();
 let sequence = 0;
 export type Board = Awaited<ReturnType<typeof loadBoard>>;
 export async function loadBoard(taskId?: string, actionsOnly = false) {
-  const snapshot = await store.list(actionsOnly);
+  const detailTask = nt.context.place === "panel" && nt.context.id === "task-goal" ? nt.context.task ?? "" : undefined;
+  const snapshot = await store.list(actionsOnly, detailTask);
   const tasks = new Map<string, TaskView>();
   const deleted = new Set<string>();
   watched = taskId ? new Set([taskId]) : new Set(snapshot.links.keys());

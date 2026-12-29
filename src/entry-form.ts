@@ -191,7 +191,8 @@ async function submit() {
         updatedAt: Math.max(now, previous?.updatedAt ?? 0),
       };
     }
-    await store.saveEntry(attempt, previous);
+    // A dialog opened by a task panel inherits the task in the host context.
+    await store.saveEntry(attempt, previous, nt.context.task);
     saved = true;
     await ui.close(true);
   } catch (e) {

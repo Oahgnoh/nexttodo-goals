@@ -116,7 +116,7 @@ function isGoal(value: unknown, id: string): value is Goal {
 }
 
 // Convert S02 only in memory. A successful explicit edit is the first v2 write.
-function decode(value: unknown, id: string): Goal | undefined {
+export function decodeGoal(value: unknown, id: string): Goal | undefined {
   if (isGoal(value, id)) return value;
   if (!value || typeof value !== "object" || !("version" in value) || value.version !== 1) return;
   const old = value as Omit<Goal, "version" | "summary"> & {
@@ -248,10 +248,15 @@ function deleting(value: unknown, id: string) {
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
-  async function list(actionsOnly = false) {
-    // The Next panel needs positions, not the numeric history or creation journals.
-    const keys = (await storage.keys()).filter(key => key.startsWith(prefix) || key.startsWith("result:") ||
-      key.startsWith(linkPrefix) || (!actionsOnly && (key.startsWith(createPrefix) || key.startsWith("entry:"))));
+  async function list(actionsOnly = false, detailTask?: string) {
+    // An unlinked detail costs one lookup. For a linked task we also need its
+    // siblings to score the goal, but never another goal's entries or journals.
+    const position = detailTask && await storage.get(linkPrefix + detailTask);
+    const only = detailTask && isLink(position, detailTask) ? position.goalId : undefined;
+    const keys = detailTask !== undefined && !only ? [] : (await storage.keys()).filter(key => only
+      ? key === prefix + only || key.startsWith(resultPrefix(only)) || key.startsWith(entryPrefix(only)) || key.startsWith(linkPrefix)
+      : key.startsWith(prefix) || key.startsWith("result:") || key.startsWith(linkPrefix) ||
+        (!actionsOnly && (key.startsWith(createPrefix) || key.startsWith("entry:"))));
     const records = await Promise.all(keys.map((key) => storage.get(key)));
     const goals: Goal[] = [];
     const results = new Map<string, Result[]>();
@@ -273,8 +278,9 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       }
       if (key.startsWith(linkPrefix)) {
         const id = key.slice(linkPrefix.length);
-        if (isLink(record, id)) links.set(id, record);
-        else {
+        if (isLink(record, id)) {
+          if (!only || only === record.goalId) links.set(id, record);
+        } else {
           invalidLinks.add(id);
           if (typeof record === "object" && "goalId" in record && validId(record.goalId)) incomplete.add(record.goalId);
           invalid++;
@@ -283,7 +289,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       }
       if (key.startsWith(prefix)) {
         const id = key.slice(prefix.length);
-        const goal = decode(record, id);
+        const goal = decodeGoal(record, id);
         if (goal) goals.push(goal);
         else if (deleting(record, id)) cleanup.push(id);
         else invalid++;
@@ -358,7 +364,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
   async function get(id: string): Promise<Goal | undefined> {
     const record = await storage.get(prefix + id);
     if (record === undefined) return undefined;
-    return decode(record, id) ?? fail("conflict");
+    return decodeGoal(record, id) ?? fail("conflict");
   }
 
   async function getResults(goalId: string) {
@@ -421,7 +427,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     return result;
   }
 
-  function saveEntry(next: Entry, previous?: Entry) {
+  function saveEntry(next: Entry, previous?: Entry, fromTask?: string) {
     return write(async () => {
       const key = entryKey(next);
       if (!isEntry(next, key) || (previous && !isEntry(previous, key))) fail("invalid");
@@ -438,6 +444,11 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (!same(current, previous) || mode.kind !== next.kind || (paused && !previous)) fail("conflict");
       // Validate the proposed aggregate with the same decimal calculation as the board.
       measure(mode, { entries: [...entries.filter(e => e.id !== next.id), next] });
+      if (fromTask !== undefined) {
+        if (!await readTask?.(fromTask)) fail("unavailable");
+        const link = await storage.get(linkPrefix + fromTask);
+        if (!isLink(link, fromTask) || link.goalId !== next.goalId || link.resultId !== next.resultId) fail("conflict");
+      }
       await storage.set(key, next);
     });
   }

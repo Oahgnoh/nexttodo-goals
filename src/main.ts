@@ -1,6 +1,6 @@
 import { completeGoal, progressOf, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
 import type { Mode, Result, ResultMode, Score } from "./progress";
-import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, store, ui, type Board } from "./host";
+import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showEntry, store, ui, type Board } from "./host";
 import { blocked, nextAction } from "./next";
 import { actionButton, reasonText } from "./next-view";
 import "./next.css";
@@ -28,6 +28,9 @@ let listOffset = 0;
 let busy = false;
 let issue: TextKey | null = null;
 let loadIssue: TextKey | null = null;
+let pendingItem: string | undefined;
+let lastItem: string | undefined;
+let appearance = "";
 
 function crest(goal: Goal) {
   const glyph = el("nt-glyph");
@@ -169,9 +172,7 @@ async function resultDialog(goalId: string, resultId?: string) {
 }
 
 async function entryDialog(goalId: string, resultId: string | null, entryId?: string) {
-  const args: Record<string, string | null> = { goalId, resultId };
-  if (entryId) args.entryId = entryId;
-  const saved = await ui.dialog("entry", { title: entryId ? t.editEntry : t.logEntry, args });
+  const saved = await showEntry(entryId ? t.editEntry : t.logEntry, goalId, resultId, entryId);
   await refresh();
   if (saved && !entryId) {
     const anchor = resultId ? document.getElementById(`result-${resultId}`) : main.querySelector(".score-panel");
@@ -508,6 +509,7 @@ function registerBack() {
 
 function openGoal(goal: Goal) {
   listOffset = window.scrollY;
+  managing = null;
   entryLimit = pageSize;
   taskFilter = "allTasks";
   selected = goal.id;
@@ -566,6 +568,13 @@ const refresh = boardReader((snapshot, error) => {
     snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     board = snapshot;
     loadIssue = null;
+    if (pendingItem) {
+      const goal = board.goals.find(g => g.id === pendingItem);
+      pendingItem = undefined;
+      if (goal) return openGoal(goal);
+      if (selected) back();
+      issue = "missing";
+    }
   } else loadIssue = errorKey(error);
   draw();
 });
@@ -596,12 +605,23 @@ async function run(task: () => Promise<void>) {
   }
 }
 
-connect(main, ({ language }) => {
+connect(main, ({ language, layout, theme }) => {
   const changed = t !== strings[language];
   t = strings[language];
   document.title = t.title;
   main.setAttribute("aria-label", t.title);
   if (changed) dates.clear();
+  // A repeated go to the same item is a new navigation, but changing theme
+  // with the old item still in context must not reopen a dismissed detail.
+  const { item } = nt.context;
+  const view = `${language}:${layout}:${theme.base}:${theme.dark}`;
+  if (item !== lastItem || appearance === view) {
+    pendingItem = item;
+    if (item && board) void refresh();
+    if (!item && lastItem && selected) back();
+  }
+  lastItem = item;
+  appearance = view;
   if (selected && (changed || !unregister)) registerBack();
   draw();
 }, refresh);

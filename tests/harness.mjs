@@ -3,26 +3,28 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
-  let writes = 0, main, editor, finishDialog;
+  let writes = 0, main, editor, detail, background, finishDialog;
   let tasks = [], dependencies = [], denied = false, pickedTask = null;
   let folders = [], shares = [], writable = true, pickedFolder = null;
   let prefs = {};
+  const badges = new Map(), badgeBatches = [], goes = [], backgroundCalls = [];
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
 
-  function mount(source, initial) {
+  function mount(source, initial, name = initial.id ?? "background") {
     const frame = document.createElement("iframe");
-    frame.name = initial.id;
+    frame.name = name;
     frame.sandbox.add("allow-scripts");
     frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+    if (initial.place === "background") frame.style.display = "none";
     const args = JSON.stringify(initial).replaceAll("<", "\\u003c");
     const bootstrap = `<script>(${inject})(${args},${writes})</script>`;
     frame.srcdoc = source.replace(/<head\b[^>]*>/i, head => head + bootstrap);
     const loaded = new Promise(resolve => frame.addEventListener("load", () => resolve(), { once: true }));
     document.body.append(frame);
-    return { frame, loaded };
+    return { frame, loaded, task: initial.task };
   }
   function closeEditor(result = null) {
     if (!editor) return;
@@ -32,7 +34,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     finishDialog = undefined;
   }
   function broadcast(message) {
-    for (const view of [main, editor]) view?.frame.contentWindow.postMessage(message, "*");
+    for (const view of [main, editor, detail]) view?.frame.contentWindow.postMessage(message, "*");
   }
   function notify() {
     broadcast({ event: "data", writes });
@@ -69,8 +71,12 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   }
   window.addEventListener("message", ({ source, data }) => {
     const fromMain = source === main.frame.contentWindow;
-    if (!fromMain && source !== editor?.frame.contentWindow) return;
+    const fromDialog = source === editor?.frame.contentWindow;
+    const fromDetail = source === detail?.frame.contentWindow;
+    const fromBackground = source === background?.frame.contentWindow;
+    if (!fromMain && !fromDialog && !fromDetail && !fromBackground) return;
     const { id, method, args: [first, second] } = data;
+    if (fromBackground) backgroundCalls.push(method);
     const reply = (value, error) => source.postMessage({ id, value, error }, "*");
     function failAt(site) {
       if (!failures.has(site)) return false;
@@ -83,27 +89,38 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     if (method === "set" && first.startsWith("link:") && failAt("linkWrite")) return;
     if (method === "remove" && first.startsWith("create:") && failAt("pendingRemove")) return;
     switch (method) {
-      case "context": if (fromMain) context = first; return;
+      case "context":
+        if (fromMain) context = first;
+        if (fromDetail) detail.task = first.task;
+        return;
       case "dialog": {
         const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml }[first];
-        if (!fromMain || !sourceHtml) return reply(undefined, "invalid");
+        if ((!fromMain && !fromDetail) || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
-        editor = mount(sourceHtml, { ...context, place: "dialog", id: first, args: second.args });
+        editor = mount(sourceHtml, { ...context, place: "dialog", id: first, args: second.args, task: fromDetail ? detail.task : undefined });
         editor.frame.title = second.title;
         return;
       }
-      case "close": if (!fromMain) closeEditor(first); return;
+      case "close": if (fromDialog) closeEditor(first); return;
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, prefs,
         dependencies, completions: [], shares, people: [], attachments: [] });
       case "apply": {
         const error = createTask(first);
         if (error) return reply(undefined, error);
-        if (!fromMain && editor.frame.name === "create-task" && failures.delete("exitAfterApply")) return closeEditor();
+        if (fromDialog && editor.frame.name === "create-task" && failures.delete("exitAfterApply")) return closeEditor();
         if (failAt("afterApply")) return;
         break;
       }
       case "open": return reply();
+      case "go": {
+        if (first === "page" && second?.id === "goals") {
+          context = { ...context, place: "page", id: "goals", item: second.item };
+          main.frame.contentWindow.postMessage({ event: "context", value: context }, "*");
+        }
+        goes.push([first, second]);
+        return reply();
+      }
       case "pickFolder": {
         const choice = pickedFolder;
         pickedFolder = null;
@@ -158,6 +175,18 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       case "snapshot": return reply(Object.fromEntries(store));
       case "failNext": failures.set(first, second); break;
       case "notify": notify(); break;
+      case "badges.list": return reply([...badges].map(([task, badge]) => ({ task, badge })));
+      case "badges.set": {
+        if (!fromBackground || !first || !Object.keys(first).length || Object.keys(first).length > 1000) {
+          throw new Error("Invalid badge writer or batch");
+        }
+        badgeBatches.push(first);
+        for (const [task, badge] of Object.entries(first)) {
+          if (badge === null) badges.delete(task); else badges.set(task, badge);
+        }
+        notify(); // Like the host: writing a badge also invalidates visible frames.
+        return reply();
+      }
       default: return reply(undefined, "forbidden");
     }
     reply();
@@ -165,10 +194,24 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   window.mockHost = {
     closeEditor,
     get editor() { return editor; },
+    get background() { return background; },
+    get detail() { return detail; },
     openPanel() {
       if (!panelHtml || editor) throw new Error("Panel unavailable");
       editor = mount(panelHtml, { ...context, place: "panel", id: "goal-next" });
       return editor.loaded;
+    },
+    openDetail(task) {
+      if (!detailHtml || editor) throw new Error("Detail unavailable");
+      detail?.frame.remove();
+      detail = mount(detailHtml, { ...context, place: "panel", id: "task-goal", task }, "task-goal");
+      return detail.loaded;
+    },
+    openBackground() {
+      if (!backgroundHtml) throw new Error("Background unavailable");
+      background?.frame.remove();
+      background = mount(backgroundHtml, { ...context, place: "background", id: undefined }, "background");
+      return background.loaded;
     },
     openMenu(task) {
       if (!linkHtml || editor) throw new Error("Cannot open task menu without link HTML or while another dialog is open");
@@ -182,10 +225,14 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       return main.loaded;
     },
   };
+  window.mockHost.badges = badges;
+  window.mockHost.badgeBatches = badgeBatches;
+  window.mockHost.goes = goes;
+  window.mockHost.backgroundCalls = backgroundCalls;
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -213,7 +260,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -225,6 +272,14 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     async openPanel() {
       await page.evaluate(() => window.mockHost.openPanel());
       return ready("goal-next");
+    },
+    async openDetail(taskId) {
+      await page.evaluate(id => window.mockHost.openDetail(id), taskId);
+      return ready("task-goal");
+    },
+    async openBackground() {
+      await page.evaluate(() => window.mockHost.openBackground());
+      return (await page.locator('iframe[name="background"]').elementHandle()).contentFrame();
     },
     async openMenu(taskId) {
       await page.evaluate(id => window.mockHost.openMenu(id), taskId);
