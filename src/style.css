@@ -81,6 +81,11 @@ dd { text-align: end; }
 .notes p { white-space: pre-wrap; margin-top: var(--half); line-height: 1.6; }
 .detail-body > p { margin-top: var(--gap); font-size: .9rem; }
 .structure-actions { border-top: 1px solid var(--nt-outline-variant); margin-top: var(--gap); padding-top: var(--half); }
+.focus-toggle, .focus-tag { color: var(--nt-primary); font-size: .87rem; font-weight: 600; }
+.focus-tag { display: inline-flex; align-items: center; gap: .3em; margin-bottom: .22em; }
+.focus-toggle { padding: .25rem .75rem; border-radius: var(--nt-radius-button, 20px); }
+.focus-toggle[aria-pressed="true"] { background: var(--nt-primary-container); color: var(--nt-on-primary-container); }
+.detail-body .focus-hint { margin-top: var(--half); }
 
 /* One visual language for the goal, its results and frozen snapshots. */
 .percentage, .basis, .snapshot { font-variant-numeric: tabular-nums; }

@@ -7,7 +7,7 @@ type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Reco
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
 type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" | "go" | "badges.set" |
   "linkWrite" | "pendingRemove" | "exitAfterApply" | "entryReply" | "copyChild" | "copyCommit" | "copyReply" | "templateReply" |
-  "marks.list" | "marks.set";
+  "marks.list" | "marks.set" | "cards.list" | "cards.set";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
@@ -20,6 +20,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   const contexts = new Set<(value: FrameContext) => void>();
   const changes = new Set<() => void>();
   const deletions = new Set<(task: Events["task.deleted"]) => void>();
+  const signals = new Map<string, Set<() => void>>();
+  let cardsEnabled = true;
   const backs: Array<() => void> = [];
   const unexpected: string[] = [], toasts: string[] = [], confirms: string[] = [], opened: string[] = [];
   let confirmed = false, date: string | null = null, time: string | null = null;
@@ -46,6 +48,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       for (const listener of [...contexts]) listener(context);
     } else if (data.event === "task.deleted") {
       for (const listener of [...deletions]) listener(data.task);
+    } else if (signals.has(data.event)) {
+      for (const listener of signals.get(data.event)!) listener();
     } else {
       pending.get(data.id)?.(data.value, data.error);
       pending.delete(data.id);
@@ -90,6 +94,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     data: () => call<Data>("data"),
     apply: (ops: PluginOp[]) => call("apply", ops),
     on(...args: ["context", (value: FrameContext) => void] | ["data", () => void] |
+      ["changed" | "task.updated" | "task.completed", () => void] |
       ["task.deleted", (task: Events["task.deleted"]) => void]) {
       const [event, listener] = args;
       if (event === "context") {
@@ -99,6 +104,12 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       if (event === "task.deleted") {
         deletions.add(listener);
         return () => deletions.delete(listener);
+      }
+      if (event === "changed" || event === "task.updated" || event === "task.completed") {
+        const set = signals.get(event) ?? new Set<() => void>();
+        set.add(listener);
+        signals.set(event, set);
+        return () => set.delete(listener);
       }
       if (event !== "data") return forbidden(`on.${event}`);
       changes.add(listener);
@@ -117,6 +128,12 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       list: (from: string, to: string) => call("marks.list", from, to),
       set: (value: Record<string, unknown>) => call("marks.set", value),
     }, "marks."),
+    get cards() {
+      return cardsEnabled ? guarded({
+        list: () => call("cards.list"),
+        set: (name: string, value: unknown) => call("cards.set", name, value),
+      }, "cards.") : undefined;
+    },
     storage: guarded(storage, "storage."), ui: guarded(ui, "ui."),
     format: guarded({
       async date(day: string) {
@@ -130,6 +147,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     get subscriptions() { return contexts.size + changes.size; },
     get listeners() { return { context: contexts.size, data: changes.size, back: backs.length }; },
     get deletionListeners() { return deletions.size; },
+    get nativeListeners() { return [...signals.values()].reduce((n, listeners) => n + listeners.size, deletions.size); },
+    cardsEnabled(enabled: boolean) { cardsEnabled = enabled; },
     confirm(answer: boolean) { confirmed = answer; },
     pickDate(answer: string | null) { date = answer; },
     pickTime(answer: string | null) { time = answer; },

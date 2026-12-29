@@ -34,6 +34,15 @@ export type Goal = GoalFields & {
   summary: Summary | null;
 };
 export type Transition = "pause" | "resume" | "archive" | "restore";
+// A single, opt-in choice, not a flag on every goal. The language travels
+// with the choice so devices in different locales don't fight over the card.
+export const focusKey = "focus:card";
+export type Focus = { version: 1; goalId: string; language: "zh" | "en" };
+export function isFocus(value: unknown): value is Focus {
+  const f = value as Focus;
+  return !!f && f.version === 1 && validId(f.goalId) && (f.language === "zh" || f.language === "en") && Object.keys(f).length === 3;
+}
+
 export type RosterEdit = { add: Result } | { remove: Result; entries: Entry[] };
 
 // nt.storage has no multi-key transaction. During a roster edit a single goal
@@ -269,17 +278,21 @@ function resolveAllocation(goal: StagedGoal, child: unknown): Goal | undefined {
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
-  async function list(actionsOnly = false, detailTask?: string) {
+  async function list(actionsOnly = false, detailTask?: string, includeFocus = false) {
     // An unlinked detail costs one lookup. For a linked task we also need its
     // siblings to score the goal, but never another goal's entries or journals.
     const position = detailTask && await storage.get(linkPrefix + detailTask);
     const only = detailTask && isLink(position, detailTask) ? position.goalId : undefined;
     const allKeys = detailTask !== undefined && !only ? [] : await storage.keys();
+    const choice = includeFocus && allKeys.includes(focusKey) ? await storage.get(focusKey) : undefined;
+    const focus = isFocus(choice) ? choice : undefined;
+    const focusedEntries = actionsOnly && focus && entryPrefix(focus.goalId);
     const hasTemplates = allKeys.some(key => key.startsWith("template:"));
     const copies = new Map<string, string>();
     const keys = allKeys.filter(key => only
       ? key === prefix + only || key.startsWith(resultPrefix(only)) || key.startsWith(entryPrefix(only)) || key.startsWith(linkPrefix)
       : key.startsWith(prefix) || key.startsWith("result:") || key.startsWith(linkPrefix) ||
+        (focusedEntries && key.startsWith(focusedEntries)) ||
         (!actionsOnly && (key.startsWith(createPrefix) || key.startsWith("entry:"))));
     const records = await Promise.all(keys.map((key) => storage.get(key)));
     const goals: Goal[] = [];
@@ -291,7 +304,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     const invalidLinks = new Set<string>();
     const incomplete = new Set<string>();
     const cleanup: string[] = [];
-    let invalid = 0;
+    let invalid = choice !== undefined && !focus ? 1 : 0;
     records.forEach((record, i) => {
       if (record === undefined) return; // Deleted between keys() and get().
       const key = keys[i];
@@ -394,7 +407,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         invalid++;
       }
     }
-    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks, creates, entries, resultCleanup, copies, hasTemplates };
+    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks, creates, entries, resultCleanup, copies, hasTemplates,
+      ...(includeFocus && { focus }) };
   }
 
   async function get(id: string): Promise<Goal | undefined> {
@@ -684,6 +698,23 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
+  function setFocus(goal: Goal, previous: Focus | undefined, language: Focus["language"] | null) {
+    return write(async () => {
+      const next: Focus | undefined = language ? { version: 1, goalId: goal.id, language } : undefined;
+      if (next && (!isFocus(next) || goal.summary || goal.status !== "active" || !same(await get(goal.id), goal))) fail("conflict");
+      if (!next && previous?.goalId !== goal.id) fail("conflict");
+      const actual = await storage.get(focusKey);
+      if (same(actual, next)) return;
+      if (!same(actual, previous)) fail("conflict");
+      try {
+        if (next) await storage.set(focusKey, next);
+        else await storage.remove(focusKey);
+      } catch (error) {
+        if (!same(await storage.get(focusKey), next)) throw error;
+      }
+    });
+  }
+
   // Keep the tombstone until all children have gone. Never write on a data event;
   // a user can explicitly continue even after leaving and reloading the page.
   async function finishRemoval(id: string) {
@@ -695,6 +726,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       await storage.remove(key);
     }
     for (const result of await getResults(id)) await storage.remove(resultPrefix(id) + result.id);
+    const focus = await storage.get(focusKey);
+    if (isFocus(focus) && focus.goalId === id) await storage.remove(focusKey);
     await storage.remove(prefix + id);
   }
 
@@ -706,13 +739,16 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       await checkNoCreate(previous.id);
       const [results, links, entries] = await Promise.all([getResults(previous.id), linksFor(previous.id), getEntries(previous.id)]);
       if (!same(entries, confirmed)) fail("conflict");
-      if (!results.length && !links.length && !entries.length) return storage.remove(prefix + previous.id);
+      const focus = await storage.get(focusKey);
+      if (!results.length && !links.length && !entries.length && !(isFocus(focus) && focus.goalId === previous.id)) {
+        return storage.remove(prefix + previous.id);
+      }
       await storage.set(prefix + previous.id, { version: 2, id: previous.id, deleting: true });
       await finishRemoval(previous.id);
     });
   }
 
-  return { list, get, save, remove, getResults, saveResult, removeResult, saveWeights, saveLink, unlink, linkTarget, checkNoCreate,
+  return { list, get, save, remove, setFocus, getResults, saveResult, removeResult, saveWeights, saveLink, unlink, linkTarget, checkNoCreate,
     getEntries, entryTarget, saveEntry,
     retryResultRemoval: (goalId: string, id: string) => write(() => finishResultRemoval(goalId, id)),
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };

@@ -18,6 +18,7 @@ const panelHtml = strFromU8(files[manifest.panels[0].file]);
 const detailHtml = strFromU8(files[manifest.panels[1].file]);
 const folderHtml = strFromU8(files[manifest.panels[2].file]);
 const backgroundHtml = strFromU8(files[manifest.background]);
+const cardCss = strFromU8(files[manifest.cards.css]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
@@ -43,7 +44,7 @@ async function start(t) {
 }
 
 test("ZIP has the folder panel and background marks; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "folder.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "template.html", "weights.html"]);
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "cards.css", "create-task.html", "detail.html", "editor.html", "entry.html", "folder.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "template.html", "weights.html"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.screens, ["phone", "computer"]);
@@ -56,6 +57,10 @@ test("ZIP has the folder panel and background marks; only the creation dialog ca
   assert.equal(manifest.api, "1.6");
   assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.equal(manifest.background, "background.html");
+  assert.deepEqual(manifest.cards, { css: "cards.css" });
+  assert.ok(Buffer.byteLength(cardCss) <= 8192);
+  assert.match(cardCss, /@container/);
+  assert.doesNotMatch(cardCss, /:host|@import|url\s*\(/i);
   assert.equal(manifest.badges, undefined); // No custom HTML, filtering or sorting.
   assert.equal(manifest.network, undefined);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
@@ -67,7 +72,7 @@ test("ZIP has the folder panel and background marks; only the creation dialog ca
     { id: "task-goal", at: "detail", file: "detail.html" }, { id: "folder-goals", at: "folder", file: "folder.html" }]);
   const views = [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml, templateHtml, folderHtml];
   for (const page of views) {
-    assert.doesNotMatch(page, /\.(badges|marks)\b/);
+    assert.doesNotMatch(page, /\.(badges|marks)\b|\.cards\.set\(/);
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
     assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(|\btask\.(?:delete|update|drop)\b/i);
@@ -77,6 +82,9 @@ test("ZIP has the folder panel and background marks; only the creation dialog ca
   assert.match(backgroundHtml, /<script type="module">/);
   assert.match(backgroundHtml, /\.badges/);
   assert.match(backgroundHtml, /\.marks/);
+  assert.match(backgroundHtml, /\.cards\.set\(/);
+  assert.equal(backgroundHtml.match(/setInterval\(/g)?.length, 1);
+  assert.doesNotMatch(backgroundHtml, /setTimeout\(|\.on\([`'"]data[`'"]/);
   assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create|\.apply\(\[/);
   for (const page of [...views, backgroundHtml]) {
     assert.doesNotMatch(page, /\bnt\.filter\b|\.filter\.set\(/);
@@ -1762,7 +1770,7 @@ test("S08 only background writes: real rename, move, unlink, archive, restore an
   assert.deepEqual(batches.at(-1), { b: null });
   assert.deepEqual(await frame.evaluate(async () => [(await nt.data()).tasks, await mockNt.applied()]), [[a, b], []]);
   assert.deepEqual(await snapshot(frame), { "goal:h": combo, "result:h:submit": submission });
-  assert.deepEqual(await page.evaluate(() => [...new Set(mockHost.backgroundCalls)].sort()), ["badges.list", "badges.set", "data", "get", "keys", "marks.list", "marks.set"]);
+  assert.deepEqual(await page.evaluate(() => [...new Set(mockHost.backgroundCalls)].sort()), ["badges.list", "badges.set", "cards.list", "data", "get", "keys", "marks.list", "marks.set"]);
 });
 
 test("S08 scope recovery, suspended background and 1,201 changes converge without a data loop", async t => {
@@ -3253,4 +3261,247 @@ test("S14 folder layouts: zero height, ordinary, incomplete, denied and 80 long 
   assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
     document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1), true);
   t.diagnostic("5 S14 folder scenes × 48 contexts and 320 × 180 at 24px");
+});
+
+const pin = { version: 1, goalId: "g", language: "zh" };
+const focusRecords = { "goal:g": { ...simple, due: null }, "link:a": rowLink("a"), "link:b": rowLink("b"), "focus:card": pin };
+const focusTasks = [a, { ...b, status: "ready" }];
+const published = page => page.evaluate(() => mockHost.cards.get("focus"));
+const cardWrites = page => page.evaluate(() => mockHost.cardWrites);
+const waitPass = (page, count) => page.waitForFunction(n => mockHost.backgroundCalls.filter(x => x === "badges.list").length >= n, count);
+async function minute(page) {
+  const count = await page.evaluate(() => mockHost.backgroundCalls.filter(x => x === "badges.list").length);
+  await page.clock.fastForward(61_000);
+  await waitPass(page, count + 1);
+  return published(page);
+}
+
+test("S15 off by default, cancel, save failure, keyboard selection, replacement, archive, restore, opt-out and deletion", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install();
+  await host.openBackground();
+  await waitPass(page, 1);
+  assert.deepEqual(await cardWrites(page), []);
+  await seed(frame, [normal, simple]);
+  await click(frame, "goal-g");
+  await act(frame, "focus-card");
+  assert.match(await frame.evaluate(() => mockNt.confirms.at(-1)), /事项标题.*同步/);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await frame.evaluate(() => mockNt.failNext("set"));
+  await act(frame, "focus-card", true);
+  assert.equal((await snapshot(frame))["focus:card"], undefined);
+  assert.equal(await minute(page), undefined);
+  await frame.evaluate(() => mockNt.confirm(true));
+  await frame.press("#focus-card", "Enter");
+  await frame.waitForSelector('#focus-card[aria-pressed="true"]');
+  assert.equal(await focus(frame), "focus-card");
+  assert.deepEqual((await snapshot(frame))["focus:card"], pin);
+  assert.deepEqual(await cardWrites(page), []); // user action writes only the selection
+  const unset = await minute(page);
+  assert.equal(unset.title, simple.name);
+  assert.equal(unset.text, "待设置 · 未关联行动");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "goal-g");
+  assert.equal(await frame.innerText("#goal-g .focus-tag"), "重点目标");
+  await click(frame, "goal-a");
+  await frame.evaluate(() => mockNt.setContext({ language: "en" }));
+  await act(frame, "focus-card", true);
+  await frame.evaluate(() => mockNt.setContext({ language: "zh" }));
+  const other = await minute(page);
+  assert.equal(other.text, "Progress not set · No actions linked");
+  assert.equal(await page.evaluate(() => mockHost.cards.size), 1);
+  await act(frame, "archive");
+  assert.equal(await minute(page), undefined);
+  assert.equal((await snapshot(frame))["focus:card"].goalId, "a");
+  await act(frame, "restore");
+  assert.deepEqual(await minute(page), other);
+  await act(frame, "focus-card");
+  assert.equal(await minute(page), undefined);
+  await act(frame, "focus-card", true);
+  const again = await minute(page);
+  await act(frame, "remove", true);
+  assert.equal(await minute(page), undefined);
+  assert.deepEqual(await snapshot(frame), { "goal:g": simple });
+  assert.deepEqual(await cardWrites(page), [unset, other, null, other, null, again, null]);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("S15 native bursts and undo use the last state, data is read-only, no changes on quiet minutes or restart", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install();
+  await native(frame, focusTasks);
+  await seedData(frame, focusRecords);
+  const bg = await host.openBackground();
+  await waitBadge(host, "a", simple.name);
+  const first = await published(page);
+  assert.deepEqual([first.text, first.value, first.progress], ["下一步 · 原生-b", "50%", .5]);
+  const reads = () => page.evaluate(() => mockHost.backgroundCalls.filter(x => x === "data").length);
+  assert.equal(await reads(), 1);
+  await frame.evaluate(() => Promise.all(Array.from({ length: 200 }, () => mockNt.notify())));
+  await minute(page);
+  assert.equal(await reads(), 1);
+  await native(frame, [a, { ...b, status: "done" }]);
+  await page.evaluate(() => { for (let i = 0; i < 200; i++) mockHost.signal(i % 2 ? "changed" : "task.completed"); });
+  await native(frame, [{ ...a, status: "ready" }, b]);
+  await page.evaluate(() => mockHost.signal("task.updated"));
+  assert.deepEqual(await cardWrites(page), [first]);
+  const second = await minute(page);
+  assert.deepEqual([second.value, second.text, await reads()], ["0%", "下一步 · 原生-a", 2]);
+  await native(frame, focusTasks);
+  await page.evaluate(() => mockHost.signal("changed"));
+  assert.deepEqual(await minute(page), first);
+  await bg.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  assert.equal(await bg.evaluate(() => mockNt.nativeListeners), 0);
+  await native(frame, [a]);
+  await page.clock.fastForward(61_000);
+  assert.deepEqual(await published(page), first);
+  await bg.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await waitBadge(host, "b", null);
+  assert.equal(await published(page), undefined);
+  await native(frame, focusTasks);
+  await resumeBackground(bg);
+  await waitBadge(host, "b", simple.name);
+  assert.deepEqual(await bg.evaluate(() => [mockNt.nativeListeners, mockNt.listeners.data, mockNt.unexpected]), [4, 0, []]);
+  await host.openBackground();
+  await waitPass(page, 7);
+  assert.deepEqual(await cardWrites(page), [first, second, first, null, first]);
+  assert.deepEqual(await snapshot(frame), focusRecords);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+});
+
+test("S15 rich tap hands the exact id to Goals; a text-only host opens the overview and a missing API hides opt-in", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install();
+  await native(frame, focusTasks);
+  await seedData(frame, { ...focusRecords, "goal:a": normal });
+  await host.openBackground();
+  await waitPass(page, 1);
+  const card = await published(page);
+  const target = await page.evaluate(html => {
+    const dom = new DOMParser().parseFromString(html, "text/html");
+    return { ...dom.querySelector(".step").closest("[data-open]").dataset };
+  }, card.html);
+  assert.deepEqual(target, { open: manifest.pages[0].id, item: simple.id });
+  await frame.evaluate(item => mockNt.setContext({ item }), target.item);
+  await waitScore(frame, "50%");
+  assert.equal(await frame.innerText("h1"), simple.name);
+  await frame.evaluate(() => mockNt.back());
+  await frame.waitForSelector(".focus-tag");
+  await page.evaluate(() => mockHost.cards.clear());
+  await frame.evaluate(() => mockNt.failNext("cards.set", "unsupported"));
+  const plain = await minute(page);
+  assert.deepEqual(plain, { title: simple.name, value: "50%", progress: .5, text: "下一步 · 原生-b" });
+  assert.deepEqual(await minute(page), plain);
+  assert.equal((await cardWrites(page)).length, 2);
+  // A legacy whole-card link has no item. The overview still identifies the chosen goal.
+  await frame.evaluate(() => mockNt.setContext({ item: undefined }));
+  const main = await host.reload();
+  await main.waitForSelector("#goal-g .focus-tag");
+  assert.equal(await main.locator(".detail").count(), 0);
+  await main.evaluate(() => mockNt.cardsEnabled(false));
+  await click(main, "goal-a");
+  assert.equal(await main.locator("#focus-card").count(), 0);
+  await click(main, "back");
+  await click(main, "goal-g");
+  await act(main, "focus-card"); // turning it off is always allowed
+  assert.equal(await minute(page), undefined);
+  await act(main, "remove", true);
+  await main.evaluate(item => mockNt.setContext({ item }), target.item);
+  await waitText(main, ".alert", "找不到这个目标");
+  assert.equal(await main.locator(".detail").count(), 0);
+});
+
+test("S15 selection UI: long focus, large overview, lost access and short keyboard viewport", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await seedData(frame, { ...Object.fromEntries(Array.from({ length: 119 }, (_, i) => [`goal:z${i}`, { ...normal, id: `z${i}` }])),
+    "goal:b": long, "focus:card": { ...pin, goalId: "b" } });
+  await frame.waitForSelector(".focus-tag");
+  await matrix(host, frame, "120 goals, one focus", (s, _, where) => assert.equal(s.rows, 120, where));
+  assert.equal(await frame.locator(".focus-tag").count(), 1);
+  await click(frame, "goal-b");
+  await matrix(host, frame, "long pinned detail", (s, _, where) => assert.equal(s.text, longName, where));
+  await page.setViewportSize({ width: 320, height: 180 });
+  await frame.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await frame.focus("#focus-card");
+  await frame.locator("#focus-card").scrollIntoViewIfNeeded();
+  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
+    document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1), true);
+  await page.keyboard.press("Tab");
+  assert.equal(await focus(frame), "copyGoal");
+  await frame.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await click(frame, "back");
+  await native(frame, [], true);
+  await seedData(frame, focusRecords);
+  await click(frame, "goal-g");
+  await frame.waitForSelector(".focus-hint");
+  await matrix(host, frame, "pinned and denied", (s, lang, where) => assert.equal(s.percentage, lang === "zh" ? "数据不完整" : "Incomplete data", where));
+  await act(frame, "focus-card");
+  assert.equal(await frame.locator("#focus-card").count(), 0);
+  t.diagnostic("3 S15 page scenes × 48 contexts and 320 × 180 at 24px");
+});
+
+test("S15 render published HTML with packaged CSS: compact, narrow, regular and wide cards, two languages and light/dark themes", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install();
+  await host.openBackground();
+  await waitPass(page, 1);
+  const injection = "<img src=x> & <b>文字</b>";
+  for (const language of ["zh", "en"]) for (const kind of ["normal", "long", "unset"]) {
+    const name = kind === "long" ? injection + longName : simple.name;
+    const title = kind === "long" ? injection + "ContinuousText".repeat(100) : "撰写书评";
+    await native(frame, [a, { ...focusTasks[1], title }]);
+    const records = kind === "unset" ? { "goal:g": { ...normal, id: "g" } } : { ...focusRecords, "goal:g": { ...simple, name } };
+    await seedData(frame, { ...records, "focus:card": { ...pin, language } });
+    const card = await minute(page);
+    assert.equal(card.value, kind === "unset" ? undefined : "50%");
+    assert.ok(card.text.includes(kind === "unset" ? (language === "zh" ? "未设置进度" : "Progress not set") :
+      kind === "long" ? injection : title));
+    for (const [width, height] of [[144, 84], [154, 156], [320, 144], [520, 230]]) {
+      await page.setViewportSize({ width, height });
+      await frame.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
+      const failures = await frame.evaluate(({ card, css, language, kind }) => {
+        // The simulated host, not the plugin, renders the synced payload in a shadow root.
+        const box = document.createElement("div");
+        box.style.cssText = "position:fixed;inset:12px;container-type:inline-size;background:var(--nt-group)";
+        if (innerWidth >= 500) box.style.bottom = "auto";
+        document.body.append(box);
+        const root = box.attachShadow({ mode: "open" });
+        root.innerHTML = `<style>${css}</style>${card.html}`;
+        const find = selector => root.querySelector(selector);
+        const problems = [];
+        for (const base of ["default", "plain", "paper", "glass"]) for (const dark of [false, true]) {
+          mockNt.setContext({ language, theme: { base, dark } });
+          const rect = box.getBoundingClientRect();
+          const expect = (condition, label) => { if (!condition) problems.push(`${base}/${dark}: ${label}`); };
+          expect(!find("img, script, a") && root.querySelectorAll("b").length === 1, "unsafe DOM");
+          expect(find(".eyebrow").textContent === (language === "zh" ? "重点目标" : "Focus goal"), "language");
+          expect(getComputedStyle(find("b")).color === (dark ? "rgb(171, 202, 255)" : "rgb(40, 91, 160)"), "theme");
+          expect(box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight + 1 && rect.height >= 44, "bounds");
+          for (const selector of ["strong", "b", ".step"]) {
+            const node = find(selector), r = node.getBoundingClientRect();
+            expect(r.height >= 14 && r.width > 20 && r.top >= rect.top - 1 && r.bottom <= rect.bottom + 1 &&
+              r.left >= rect.left - 1 && r.right <= rect.right + 1 && node.scrollHeight <= node.clientHeight + 1, selector);
+            if (node.scrollWidth > node.clientWidth) expect(getComputedStyle(node).textOverflow === "ellipsis", "ellipsis");
+          }
+          if (kind !== "unset") {
+            expect(find("b").scrollWidth <= find("b").clientWidth && find("b").textContent === "50%", "score");
+            expect(Math.abs(find(".rail div").getBoundingClientRect().width * 2 - rect.width) < 1, "bar");
+          } else expect(!find(".rail"), "false progress");
+          if (kind === "long") expect(find("strong").textContent.startsWith("<img src=x>") &&
+            find(".step").textContent.includes("<b>文字</b>"), "text");
+          const stacked = innerWidth < 200 && innerHeight > 110;
+          expect(getComputedStyle(find(".headline")).flexDirection === (stacked ? "column" : "row"), "layout");
+        }
+        box.remove();
+        return problems;
+      }, { card, css: cardCss, language, kind });
+      assert.deepEqual(failures, [], `${kind} ${language} ${width}×${height}`);
+    }
+  }
+  t.diagnostic("3 card contents × 4 widget sizes × 2 languages × 4 simulated themes × light/dark = 192");
 });

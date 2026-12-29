@@ -8,6 +8,14 @@ Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates 
 
 Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
 
+**Focus card**
+
+Off by default. Open an active goal, choose Set focus card and confirm. Choosing another goal replaces the single card. Choose Remove focus card to turn it off. The goal name, progress and next task title sync with your account and can appear in widgets and plugins allowed to read cards. Enable it only if you want that information shown.
+
+On supported NextTodo clients, choose Plugin cards in the menu bar panel or desktop widget, or select the card in a supported phone widget. It shows overall progress and the next ready task, or why there is none. Unset progress is not shown as zero. Newer clients can open the goal directly. Older clients may show a text summary or just open Goals; look for “Focus goal” in the overview. Widget availability depends on your client.
+
+The card uses the language in which you selected it. Updates are combined about once a minute while NextTodo is open and rechecked on return to the app. Limited access, offline changes or suspension can delay updates. Return to the app if native changes were not reported. The card hides while the goal is paused, completed, archived or missing linked data, and returns when eligible again. Deleting the goal removes the card without picking a substitute.
+
 **Folders and calendar**
 
 Select a goal above the folder list to open its details. The local count includes readable tasks directly in this folder, including action-only links, not subfolders. Overall progress is the same as in Goals. If two folders have one counted task each and one is done, both show one link and 50% overall. Missing access never turns a partial count into a live score. Archived goals and goals with no visible links here take no space.

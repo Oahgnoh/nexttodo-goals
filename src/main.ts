@@ -121,6 +121,7 @@ function tile(goal: Goal) {
   const meta = el("span", "meta", el("span", "date", icon("calendar"), day(goal.due, t.noDue)),
     el("span", score.percent === null ? "muted" : "percentage", score.period ? `${t.lifetime} ${progress}` : progress));
   const copy = el("span", "tile-copy", title, meta);
+  if (board.focus?.goalId === goal.id) copy.prepend(el("span", "focus-tag", icon("star"), t.focused));
   if (score.percent !== null) copy.append(track(score.percent));
   const period = periodText(t, goal.progress, score, !!goal.summary);
   if (period) copy.append(el("span", "period-tile", period));
@@ -480,9 +481,24 @@ function details(goal: Goal) {
   showStep(goal, evaluation, body);
   body.append(facts);
   if (goal.description) body.append(el("div", "notes", el("h2", "muted", t.description), el("p", "", goal.description)));
-  body.append(el("div", "actions structure-actions",
-    action("copyGoal", "copy", () => void run(() => templateDialog("copyGoal", goal.id))),
-    action("saveTemplate", "bookmark", () => void run(() => templateDialog("saveTemplate", goal.id)))));
+  const structure = el("div", "actions structure-actions");
+  const previous = board.focus, pinned = previous?.goalId === goal.id;
+  const eligible = !archived && goal.status === "active";
+  if (pinned || (eligible && score.state !== "incomplete" && typeof nt.cards?.set === "function" && typeof nt.cards.list === "function")) {
+    const toggle = el("button", "focus-toggle", icon("star"), pinned ? t.unpinFocus : t.pinFocus);
+    toggle.id = "focus-card";
+    toggle.setAttribute("aria-pressed", String(pinned));
+    toggle.onclick = () => void run(async () => {
+      if (!pinned && !await ui.confirm(t.focusPrompt(shortName(goal.name)))) return;
+      await store.setFocus(goal, previous, pinned ? null : nt.context.language);
+      await refresh();
+    });
+    structure.append(toggle);
+  }
+  structure.append(action("copyGoal", "copy", () => void run(() => templateDialog("copyGoal", goal.id))),
+    action("saveTemplate", "bookmark", () => void run(() => templateDialog("saveTemplate", goal.id))));
+  body.append(structure);
+  if (pinned) body.append(el("p", "basis focus-hint", eligible ? t.focusHint : t.focusIdle));
   const buttons = el("div", "actions");
   function change(key: Transition, symbol: string, variant: string) {
     return action(key, symbol, () => void run(async () => {

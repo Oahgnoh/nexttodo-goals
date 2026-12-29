@@ -12,6 +12,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   let prefs = {};
   const badges = new Map(), badgeBatches = [], goes = [], backgroundCalls = [];
   const marks = new Map(), markBatches = [];
+  const cards = new Map(), cardWrites = [];
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
 
   function mount(source, initial, name = initial.id ?? "background") {
@@ -183,6 +184,23 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       case "snapshot": return reply(Object.fromEntries(store));
       case "failNext": failures.set(first, second); break;
       case "notify": notify(); break;
+      case "cards.list": return reply([...cards].map(([name, card]) => ({ name, card })));
+      case "cards.set": {
+        if (!fromBackground || first !== "focus") throw new Error("Unexpected card writer or name");
+        if (second === null) cards.delete(first);
+        else {
+          const { title, text, value, progress, html } = second;
+          if (!title.trim() || [...title].length > 20 || /[\n\r]/.test(title) || !text.trim() || [...text].length > 200 ||
+              (value !== undefined && (!value.trim() || [...value].length > 12 || /[\r\n]/.test(value))) ||
+              (progress !== undefined && !(progress >= 0 && progress <= 1)) || new TextEncoder().encode(html).length > 16384) {
+            throw new Error("Invalid card");
+          }
+          cards.set(first, second);
+        }
+        cardWrites.push(second);
+        notify();
+        return reply();
+      }
       case "marks.list": return reply([...marks].filter(([day]) => day >= first && day <= second).map(([day, mark]) => ({ day, mark })));
       case "marks.set": {
         if (!fromBackground || !first || !Object.keys(first).length || Object.keys(first).length > 1000) {
@@ -265,6 +283,9 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   window.mockHost.badgeBatches = badgeBatches;
   window.mockHost.marks = marks;
   window.mockHost.markBatches = markBatches;
+  window.mockHost.cards = cards;
+  window.mockHost.cardWrites = cardWrites;
+  window.mockHost.signal = event => background.frame.contentWindow.postMessage({ event }, "*");
   window.mockHost.goes = goes;
   window.mockHost.backgroundCalls = backgroundCalls;
   return window.mockHost.reload();
