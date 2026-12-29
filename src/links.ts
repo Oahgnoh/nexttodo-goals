@@ -1,0 +1,85 @@
+import type { Data, Status } from "@nexttodo/plugin";
+import type { Goal } from "./goals.ts";
+import type { Input, Inputs, Result } from "./progress.ts";
+
+// Only Link is persisted. TaskView is a projection of the current authorized snapshot.
+export type Link = {
+  version: 1;
+  taskId: string;
+  goalId: string;
+  resultId: string | null;
+  role: "count" | "action";
+  linkedAt: number;
+};
+export type TaskView = {
+  id: string;
+  title: string;
+  status: Status;
+  repeating: boolean;
+  due: string | null;
+  start: string | null;
+};
+
+export function validId(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() && !value.includes(":");
+}
+
+export function isLink(value: unknown, id: string): value is Link {
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 6) return false;
+  const link = value as Link;
+  return link.version === 1 && validId(id) && link.taskId === id && validId(link.goalId) &&
+    (link.resultId === null || validId(link.resultId)) && (link.role === "count" || link.role === "action") &&
+    Number.isSafeInteger(link.linkedAt) && link.linkedAt >= 0;
+}
+
+export function samePosition(a: Link, b: Link) {
+  return a.taskId === b.taskId && a.goalId === b.goalId && a.resultId === b.resultId && a.role === b.role;
+}
+
+export function canCount(goal: Goal, result: Result | undefined, task: TaskView) {
+  if (task.repeating) return false;
+  if (!result) return goal.progress?.kind === "tasks";
+  return goal.progress?.kind === "results" && result.goalId === goal.id && result.progress.kind === "tasks";
+}
+
+export function taskView(task: Data["tasks"][number]): TaskView {
+  return { id: task.id, title: task.title, status: task.status, repeating: !!task.due?.repeat,
+    due: task.due?.date ?? null, start: task.start ?? null };
+}
+
+export type References = {
+  byGoal: Map<string, Link[]>;
+  tasks: Map<string, TaskView>;
+  deleted: Set<string>;
+  incomplete: Set<string>;
+};
+
+export function groupLinks(links: Iterable<Link>) {
+  const byGoal = new Map<string, Link[]>();
+  for (const link of links) {
+    const group = byGoal.get(link.goalId) ?? [];
+    group.push(link);
+    byGoal.set(link.goalId, group);
+  }
+  for (const group of byGoal.values()) group.sort((a, b) => a.linkedAt - b.linkedAt || a.taskId.localeCompare(b.taskId));
+  return byGoal;
+}
+
+// Never infer deletion from absence in a scoped snapshot. Do not use completion
+// counters or deltas: the host's current status is authoritative, even on undo.
+export function inputsFor(goalId: string, board: References): Inputs {
+  type Row = NonNullable<Input["tasks"]>[number];
+  const buckets = new Map<string | null, Row[]>();
+  let incomplete = board.incomplete.has(goalId);
+  for (const link of board.byGoal.get(goalId) ?? []) {
+    const task = board.tasks.get(link.taskId);
+    const status = task?.status ?? (board.deleted.has(link.taskId) ? "deleted" : "invisible");
+    if (status === "invisible") incomplete = true;
+    const rows = buckets.get(link.resultId) ?? [];
+    rows.push({ id: link.taskId, role: link.role, status, repeating: task?.repeating });
+    buckets.set(link.resultId, rows);
+  }
+  const byResult = new Map<string, Input>();
+  for (const [id, tasks] of buckets) if (id !== null) byResult.set(id, { tasks });
+  return { incomplete, root: { tasks: buckets.get(null) }, byResult };
+}

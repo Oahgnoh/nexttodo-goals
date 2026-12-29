@@ -3,9 +3,10 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, inject }) {
   const store = new Map();
   let writes = 0, failure, main, editor, finishDialog;
+  let tasks = [], denied = false, pickedTask = null;
   let context = { id: "goals", place: "page", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
 
   function mount(source, initial) {
@@ -24,11 +25,14 @@ function installHost({ html, editorHtml, inject }) {
     if (!editor) return;
     editor.frame.remove();
     editor = undefined;
-    finishDialog(result);
+    finishDialog?.(result); // A task menu was opened by the host, not by a dialog caller.
     finishDialog = undefined;
   }
+  function broadcast(message) {
+    for (const view of [main, editor]) view?.frame.contentWindow.postMessage(message, "*");
+  }
   function notify() {
-    for (const view of [main, editor]) view?.frame.contentWindow.postMessage({ event: "data", writes }, "*");
+    broadcast({ event: "data", writes });
   }
   window.addEventListener("message", ({ source, data }) => {
     const fromMain = source === main.frame.contentWindow;
@@ -43,14 +47,37 @@ function installHost({ html, editorHtml, inject }) {
     switch (method) {
       case "context": if (fromMain) context = first; return;
       case "dialog": {
-        if (!fromMain || first !== "editor" || !editorHtml) return reply(undefined, "invalid");
+        const sourceHtml = first === "editor" ? editorHtml : first === "link" ? linkHtml : null;
+        if (!fromMain || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
-        editor = mount(editorHtml, { ...context, place: "dialog", id: first, args: second.args });
+        editor = mount(sourceHtml, { ...context, place: "dialog", id: first, args: second.args });
         editor.frame.title = second.title;
         return;
       }
       case "close": if (!fromMain) closeEditor(first); return;
+      case "data": return denied ? reply(undefined, "forbidden") : reply({ tasks, folders: [], dependencies: [],
+        completions: [], shares: [], people: [], attachments: [] });
+      case "open": return reply();
+      case "pickTask": {
+        const choice = pickedTask;
+        pickedTask = null;
+        return reply(choice);
+      }
+      // Test controls only. Native changes never pass through the plugin write counter.
+      case "chooseTask": pickedTask = first; break;
+      case "native":
+        tasks = first;
+        denied = second;
+        notify();
+        break;
+      case "deleted": {
+        const task = tasks.find(t => t.id === first);
+        tasks = tasks.filter(t => t.id !== first);
+        broadcast({ event: "task.deleted", task: denied || !task ? { id: first } : task });
+        notify();
+        break;
+      }
       case "keys": return reply([...store.keys()]);
       case "get": return reply(store.get(first));
       case "set":
@@ -79,6 +106,11 @@ function installHost({ html, editorHtml, inject }) {
   window.mockHost = {
     closeEditor,
     get editor() { return editor; },
+    openMenu(task) {
+      if (!linkHtml || editor) throw new Error("Cannot open task menu without link HTML or while another dialog is open");
+      editor = mount(linkHtml, { ...context, place: "menu", id: "link-menu", task });
+      return editor.loaded;
+    },
     reload() {
       closeEditor();
       main?.frame.remove();
@@ -89,7 +121,7 @@ function installHost({ html, editorHtml, inject }) {
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml) {
+export async function launch(t, html, editorHtml, linkHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -103,24 +135,30 @@ export async function launch(t, html, editorHtml) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => errors.push(request.url()));
-  // Out-of-process srcdoc frames can finish loading before Playwright receives
-  // their navigation event. Never hand the caller an unnamed about:blank frame.
+  // Reopening a named dialog or reloading Goals can briefly leave two frames
+  // with the same name in Playwright. Resolve through the attached DOM instead.
   async function ready(name) {
-    const frame = page.frame({ name }) ?? await page.waitForEvent("framenavigated", {
-      predicate: frame => frame.name() === name, timeout: 5000,
-    });
+    const root = await page.frameLocator(`iframe[name="${name}"]`).locator("main").elementHandle({ timeout: 5000 });
+    const frame = await root.ownerFrame();
+    await root.dispose();
     await frame.waitForFunction(() => !!window.mockNt && document.readyState === "complete", null, { timeout: 5000 });
     return frame;
   }
-  await page.evaluate(installHost, { html, editorHtml, inject: installMockNt.toString() });
+  async function dialog(name) {
+    await page.waitForFunction(id => window.mockHost.editor?.frame.name === id, name, { timeout: 5000 });
+    await page.evaluate(() => window.mockHost.editor.loaded);
+    return ready(name);
+  }
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
     get frame() { return main; },
-    async openEditor() {
-      await page.waitForFunction(() => !!window.mockHost.editor, null, { timeout: 5000 });
-      await page.evaluate(() => window.mockHost.editor.loaded);
-      return ready("editor");
+    openEditor: () => dialog("editor"),
+    openLink: () => dialog("link"),
+    async openMenu(taskId) {
+      await page.evaluate(id => window.mockHost.openMenu(id), taskId);
+      return ready("link-menu");
     },
     closeEditor: () => page.evaluate(() => window.mockHost.closeEditor()),
     async reload() {

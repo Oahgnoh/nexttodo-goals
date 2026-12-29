@@ -1,6 +1,9 @@
-import { completeGoal, progressOf, reopenGoal, reposition, transition, type Goal, type Transition } from "./goals";
+import { completeGoal, progressOf, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
 import type { Mode, Result, ResultMode, Score } from "./progress";
-import { connect, errorKey, formatDate, store, ui } from "./host";
+import { connect, errorKey, formatDate, loadBoard, readTask, store, ui, type Board } from "./host";
+import { inputsFor } from "./links";
+import { taskList, type TaskFilter } from "./task-list";
+import { el, icon } from "./dom";
 import { strings, type TextKey } from "./strings";
 import "./style.css";
 
@@ -9,12 +12,9 @@ const main = document.querySelector("main")!;
 const landscape = document.querySelector<HTMLTemplateElement>("#landscape")!;
 const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
 let t = strings.zh;
-let records: Goal[] | undefined;
-let results = new Map<string, Result[]>();
-let incomplete = new Set<string>();
-let cleanup: string[] = [];
+let board: Board;
+let taskFilter: TaskFilter = "allTasks";
 let managing: string | null = null;
-let invalid = 0;
 let filter: Filter = "active";
 let selected: string | null = null;
 let unregister: (() => void) | undefined;
@@ -22,21 +22,6 @@ let listOffset = 0;
 let busy = false;
 let issue: TextKey | null = null;
 let loadIssue: TextKey | null = null;
-
-function el(tag: string, cls = "", ...children: (Node | string)[]) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  node.append(...children);
-  return node;
-}
-
-function icon(name: string) {
-  const node = el("nt-icon");
-  node.setAttribute("name", name);
-  node.setAttribute("size", "18");
-  node.setAttribute("aria-hidden", "true");
-  return node;
-}
 
 function crest(goal: Goal) {
   const glyph = el("nt-glyph");
@@ -68,8 +53,8 @@ function day(value: string | null, fallback = t.none) {
   return time;
 }
 
-function viewOf(goal: Goal) {
-  return progressOf(goal, results.get(goal.id) ?? [], { incomplete: incomplete.has(goal.id) });
+function viewOf(goal: Goal, source = board) {
+  return progressOf(goal, source.results.get(goal.id) ?? [], inputsFor(goal.id, source));
 }
 
 function scoreText(score: Score) {
@@ -101,7 +86,7 @@ function caption(mode: Mode | ResultMode, score: Score) {
 function tile(goal: Goal) {
   const { score } = viewOf(goal).evaluation;
   const title = el("span", "goal-name", goal.name);
-  const progress = goal.summary?.legacy?.result ?? (goal.progress ? scoreText(score) : t.unconfigured);
+  const progress = goal.summary?.legacy?.result ?? (goal.progress || score.state === "incomplete" ? scoreText(score) : t.unconfigured);
   const meta = el("span", "meta", el("span", "date", icon("calendar"), day(goal.due, t.noDue)),
     el("span", score.percent === null ? "muted" : "percentage", progress));
   const copy = el("span", "tile-copy", title, meta);
@@ -158,6 +143,29 @@ async function resultDialog(goalId: string, resultId?: string) {
   if (await ui.dialog("editor", { title, args })) await refresh();
 }
 
+async function linkDialog(goalId?: string, resultId: string | null = null, existing?: string) {
+  const taskId = existing ?? await ui.pickTask().catch(error => {
+    if (["missing", "forbidden"].includes(errorKey(error))) throw Object.assign(new Error(), { code: "unavailable" });
+    throw error;
+  });
+  if (!taskId) return;
+  const args: Record<string, string | null> = goalId ? { taskId, goalId, resultId } : { taskId };
+  if (await ui.dialog("link", { title: existing ? t.manageLink : t.linkHere, args })) taskFilter = "allTasks";
+  await refresh();
+}
+
+async function openTask(id: string) {
+  try {
+    // Scope or deletion may have changed since the last draw. Never navigate by an unchecked stored ID.
+    if (!await readTask(id)) throw Object.assign(new Error(), { code: "unavailable" });
+    await ui.open(id);
+  } catch (error) {
+    const key = errorKey(error);
+    if (key === "missing" || key === "forbidden") throw Object.assign(new Error(), { code: "unavailable" });
+    throw error;
+  }
+}
+
 function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
   const item = items[index];
   const { progress, id } = item;
@@ -186,6 +194,7 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
     document.getElementById(row.id)?.scrollIntoView({ block: "nearest" });
   }
   const actions = el("div", "result-actions");
+  if (progress.kind === "tasks") actions.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
   if (progress.kind === "milestone" && goal.status === "active") {
     const reached = progress.doneAt !== null;
     const toggle = control(reached ? "unmark" : "mark", () => void run(() => update({ ...item,
@@ -207,9 +216,16 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
   if (expanded) {
     const tools = el("div", "result-actions tools", control("edit", () => void run(() => resultDialog(goal.id, id))));
     tools.id = `tools-${id}`;
+    if (progress.kind !== "tasks") tools.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
     if (index > 0) tools.append(control("moveUp", () => void run(() => update(reposition(items, index, -1)))));
     if (index < items.length - 1) tools.append(control("moveDown", () => void run(() => update(reposition(items, index, 1)))));
     tools.append(control("deleteResult", () => void run(async () => {
+      if (board.byGoal.get(goal.id)?.some(link => link.resultId === id)) {
+        issue = "linked";
+        draw();
+        main.querySelector(".alert")?.scrollIntoView({ block: "nearest" });
+        return;
+      }
       if (!await ui.confirm(t.deletePrompt(shortName(item.title)))) return;
       await store.removeResult(item);
       managing = null;
@@ -222,7 +238,22 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
 
 function details(goal: Goal) {
   const archived = goal.archivedAt !== null;
-  const { results: items, evaluation: { score, parts }, legacy } = viewOf(goal);
+  const { results: items, evaluation, legacy } = viewOf(goal);
+  const { score, parts } = evaluation;
+  const links = board.byGoal.get(goal.id) ?? [];
+  // Re-read after the user confirms: another device may have undone completion,
+  // changed the links or narrowed access while the prompt was open.
+  async function freeze(action: "complete" | "archive") {
+    const fresh = await loadBoard();
+    if (!same(links, fresh.byGoal.get(goal.id) ?? []) || !same(evaluation, viewOf(goal, fresh).evaluation)) {
+      throw Object.assign(new Error(), { code: "conflict" });
+    }
+    const inputs = inputsFor(goal.id, fresh);
+    const next = action === "complete" ? completeGoal(goal, items, Date.now(), inputs) :
+      transition(goal, action, Date.now(), items, inputs);
+    await store.save(next, goal);
+    await refresh();
+  }
   const mode = goal.progress;
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const header = el("header", "", action("back", "chevron-left", back));
@@ -232,7 +263,8 @@ function details(goal: Goal) {
   for (const [label, value] of [[t.start, day(goal.start)], [t.due, day(goal.due, t.noDue)]] as const) {
     facts.append(el("div", "fact", el("dt", "muted", label), el("dd", "", value)));
   }
-  if (!mode) facts.append(el("div", "fact", el("dt", "muted", t.progress), el("dd", "", legacy?.result ?? t.unconfigured)));
+  if (!mode) facts.append(el("div", "fact", el("dt", "muted", t.progress),
+    el("dd", "", legacy?.result ?? (score.state === "incomplete" ? t.incomplete : t.unconfigured))));
   const body = el("div", "detail-body", heading);
   if (goal.summary) body.append(el("p", "snapshot", goal.status === "completed" ? t.completedOn : t.archivedOn,
     " · ", stamp(goal.summary.at)));
@@ -248,8 +280,7 @@ function details(goal: Goal) {
     if (score.achieved && goal.status === "active" && !archived) {
       panel.append(el("div", "finish", el("span", "met", t.ready), action("complete", "check", () => void run(async () => {
         if (!await ui.confirm(t.completePrompt)) return;
-        await store.save(completeGoal(goal, items, Date.now()), goal);
-        await refresh();
+        await freeze("complete");
       }), "")));
     }
     body.append(panel);
@@ -259,6 +290,7 @@ function details(goal: Goal) {
   const buttons = el("div", "actions");
   function change(key: Transition, symbol: string, variant: string) {
     return action(key, symbol, () => void run(async () => {
+      if (key === "archive" && !goal.summary) return freeze("archive");
       await store.save(transition(goal, key, Date.now(), items), goal);
       await refresh();
     }), variant);
@@ -274,7 +306,7 @@ function details(goal: Goal) {
       await store.save(reopenGoal(goal, Date.now()), goal);
       await refresh();
     }), "tonal"));
-    if (!incomplete.has(goal.id)) buttons.append(change("archive", "flag", "text"));
+    if (score.state !== "incomplete") buttons.append(change("archive", "flag", "text"));
   }
   const remove = action("remove", "trash-2", () => void run(async () => {
     if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
@@ -284,10 +316,23 @@ function details(goal: Goal) {
   const page = el("section", "detail", header, el("nt-card", "", body));
   if (mode?.kind === "results") {
     const bar = el("div", "pair", el("h2", "", t.results, ` · ${items.length}`));
-    if (!goal.summary && !incomplete.has(goal.id)) bar.append(action("addResult", "plus", () => void run(() => resultDialog(goal.id)), "tonal"));
+    if (!goal.summary && !board.incomplete.has(goal.id)) bar.append(action("addResult", "plus", () => void run(() => resultDialog(goal.id)), "tonal"));
     const section = el("section", "result-list", bar);
-    if (!items.length && !goal.summary && !incomplete.has(goal.id)) section.append(el("p", "basis", t.emptyResults));
+    if (!items.length && !goal.summary && !board.incomplete.has(goal.id)) section.append(el("p", "basis", t.emptyResults));
     items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index])));
+    page.append(el("nt-card", "", section));
+  }
+  if (!goal.summary || links.length) {
+    const bar = el("div", "pair", el("h2", "", t.taskList, ` · ${links.length}`));
+    if (!goal.summary) bar.append(action("linkTask", "plus", () => void run(() => linkDialog(goal.id)), "tonal"));
+    const section = el("section", "linked-tasks", bar);
+    if (goal.summary) section.append(el("p", "basis", t.liveLinks));
+    if (links.length) section.append(taskList(t, board, links, items, taskFilter, {
+      filter: key => { taskFilter = key; draw(); },
+      open: id => void run(() => openTask(id)),
+      manage: id => void run(() => linkDialog(undefined, null, id)),
+    }));
+    else section.append(el("p", "basis", t.emptyLinks));
     page.append(el("nt-card", "", section));
   }
   page.append(el("div", "toolbar", buttons, remove));
@@ -318,6 +363,7 @@ function registerBack() {
 
 function openGoal(goal: Goal) {
   listOffset = window.scrollY;
+  taskFilter = "allTasks";
   selected = goal.id;
   filter = category(goal);
   registerBack();
@@ -329,6 +375,7 @@ function openGoal(goal: Goal) {
 
 function draw() {
   const focusId = document.activeElement?.id;
+  const records = board?.goals;
   const active = records?.find((g) => g.id === selected);
   if (active && filter !== category(active)) {
     filter = category(active);
@@ -343,9 +390,10 @@ function draw() {
     body.append(alert);
   }
   if (!loadIssue) {
-    if (invalid) body.append(el("p", "alert", t.invalid(invalid)));
-    if (cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
-      await store.retryRemoval(cleanup[0]);
+    if (board?.invalid) body.append(el("p", "alert", t.invalid(board.invalid)));
+    if (board?.readError) body.append(el("div", "alert", t.readError, action("retry", "rotate-ccw", () => void refresh())));
+    if (board?.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
+      await store.retryRemoval(board.cleanup[0]);
       await refresh();
     }))));
     body.append(!records ? el("p", "muted", t.loading) : active ? details(active) : overview(records));
@@ -369,13 +417,10 @@ async function readChanges() {
   while (dirty) {
     dirty = false;
     try {
-      const snapshot = await store.list();
+      const snapshot = await loadBoard();
       if (dirty) continue;
-      records = snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
-      results = snapshot.results;
-      incomplete = snapshot.incomplete;
-      cleanup = snapshot.cleanup;
-      invalid = snapshot.invalid;
+      snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+      board = snapshot;
       loadIssue = null;
     } catch (e) {
       loadIssue = errorKey(e);
@@ -389,7 +434,7 @@ async function edit(goal?: Goal) {
   const id = await ui.dialog("editor", { title: goal ? t.editTitle : t.create, args: goal?.id ?? null });
   if (typeof id !== "string") return;
   await refresh();
-  const saved = records?.find((g) => g.id === id);
+  const saved = board?.goals.find((g) => g.id === id);
   if (saved && !goal && !loadIssue) openGoal(saved);
 }
 
@@ -402,7 +447,7 @@ async function run(task: () => Promise<void>) {
     await task();
   } catch (e) {
     issue = errorKey(e);
-    if (issue === "conflict" || issue === "missing") await refresh();
+    if (issue === "conflict" || issue === "missing" || issue === "unavailable" || issue === "linked") await refresh();
     else draw();
     main.querySelector(".alert")?.scrollIntoView({ block: "nearest" });
   } finally {
@@ -420,4 +465,11 @@ connect(main, ({ language }) => {
   if (selected && (changed || !unregister)) registerBack();
   draw();
 }, refresh);
-window.addEventListener("pagehide", () => { unregister?.(); unregister = undefined; });
+window.addEventListener("pagehide", () => {
+  unregister?.();
+  unregister = undefined;
+  // Never paint formerly authorized titles from the page cache on resume.
+  board?.tasks.clear();
+  board?.deleted.clear();
+  main.replaceChildren();
+});

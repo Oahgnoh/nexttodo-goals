@@ -9,6 +9,7 @@ const files = unzipSync(readFileSync("dist/plugin.zip"));
 const manifest = JSON.parse(strFromU8(files["plugin.json"]));
 const html = strFromU8(files[manifest.pages[0].file]);
 const editorHtml = strFromU8(files[manifest.dialogs[0].file]);
+const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
@@ -26,25 +27,28 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml);
+  const host = await launch(t, html, editorHtml, linkHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
   return host;
 }
 
-test("ZIP contains only manifest, icon, two self-contained pages and bilingual guides", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "editor.html", "icon.svg", "index.html", "plugin.json"]);
+test("ZIP contains only manifest, icon, three self-contained pages and bilingual guides", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "editor.html", "icon.svg", "index.html", "link.html", "plugin.json"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.equal(manifest.api, "1.2");
-  assert.deepEqual(manifest.permissions, []);
+  assert.deepEqual(manifest.permissions, ["read"]);
+  assert.equal(manifest.background, undefined);
+  assert.equal(manifest.network, undefined);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
-  assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }]);
-  for (const page of [html, editorHtml]) {
+  assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" }]);
+  assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
+  for (const page of [html, editorHtml, linkHtml]) {
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
-    assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:data|apply|ai|fetch)\b/i);
+    assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:apply|undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(/i);
   }
   for (const bytes of Object.values(files)) {
     assert.doesNotMatch(strFromU8(bytes), /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
@@ -412,7 +416,7 @@ async function matrix(host, frame, scene, check) {
             }).map(node => node.id);
             const text = main.querySelector(".empty-title, h1, label").textContent;
             const columns = document.querySelector(".grid");
-            const end = controls.at(-1);
+            const end = controls.filter(node => node.getClientRects().length).at(-1);
             scrollTo(0, root.scrollHeight);
             const reachable = end.getBoundingClientRect().bottom <= innerHeight + 1;
             const scrolled = scrollY > 0;
@@ -428,6 +432,7 @@ async function matrix(host, frame, scene, check) {
               draft: document.getElementById("name")?.value ?? null,
               percentage: document.querySelector(".percentage")?.textContent,
               parts: main.querySelectorAll(".result").length,
+              taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form",
             };
           }, { context, scene });
           assert.deepEqual(state.tooSmall, [], where);
@@ -440,7 +445,7 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
           assert.equal(state.subscriptions, state.draft === null ? 2 : 1, where);
-          if (state.draft === null) assert.equal(state.title, manifest.name[language], where);
+          if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
           if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
           check(state, language, where);
         }
@@ -561,4 +566,313 @@ test("S03 visual matrix: unset, mixed results, measurement, snapshots and goal t
   assert.equal(await frame.innerText(".score-panel .percentage"), "25%");
   assert.equal(await frame.evaluate(() => mockNt.writes), 2);
   t.diagnostic("5 additional S03 scenes × 48 contexts, 40 mixed key results");
+});
+
+const simple = createGoal("g", { ...normal, name: "阅读计划", progress: { kind: "tasks" } }, 100);
+const combo = createGoal("h", { ...normal, name: "出版计划", progress: { kind: "results" } }, 110);
+const submission = { version: 1, id: "submit", goalId: "h", title: "交书评", order: 0, due: null, progress: { kind: "tasks" } };
+const goals = { "goal:g": simple, "goal:h": combo, "result:h:submit": submission };
+const nativeRow = (id, status, folder_id = "library", due = null) => ({ id, status, folder_id, due,
+  title: `原生-${id}`, description: "不应复制的正文", tags: ["不应复制的标签"] });
+const a = nativeRow("a", "done"), b = nativeRow("b", "waiting", "work");
+const repeated = nativeRow("r", "ready", "health", { date: "2026-12-29", repeat: { every: 1, unit: "day" } });
+const rowLink = (taskId, role = "count") => ({ version: 1, taskId, goalId: "g", resultId: null, linkedAt: 120, role });
+const native = (frame, tasks, denied = false) => frame.evaluate(([rows, denied]) => mockNt.native(rows, denied), [tasks, denied]);
+const seedData = (frame, values) => frame.evaluate(values => mockNt.seed(values, true), values);
+const waitText = (frame, selector, text) => frame.waitForFunction(([selector, text]) =>
+  document.querySelector(selector)?.textContent.includes(text), [selector, text]);
+const waitScore = (frame, text) => waitText(frame, ".score-panel .percentage", text);
+async function pick(host, taskId, button = "linkTask") {
+  await host.frame.evaluate(id => mockNt.pickTask(id), taskId);
+  await click(host.frame, button);
+  const form = await host.openLink();
+  await form.waitForSelector("#current-link");
+  return form;
+}
+async function closeLink(host, form, button = "link-save", confirm = false) {
+  assert.deepEqual(await form.evaluate(() => mockNt.unexpected), []);
+  if (confirm) await form.evaluate(() => mockNt.confirm(true));
+  await click(form, button);
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
+}
+
+test("S04 link from either end, move between folders and goals, change role, retry, unlink and clean up", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const source = [a, b, repeated, nativeRow("unrelated", "done")];
+  await native(frame, source);
+  const empty = await host.openMenu("a");
+  await waitText(empty, "#link-notice", "没有可选目标");
+  await closeLink(host, empty, "link-cancel");
+  await seedData(frame, goals);
+  await click(frame, "goal-g");
+  await act(frame, "linkTask"); // cancelled native picker
+  assert.deepEqual(await snapshot(frame), goals);
+  const firstLink = await pick(host, "a");
+  assert.equal(await firstLink.inputValue("#link-goal"), "g");
+  assert.equal(await firstLink.inputValue("#link-role"), "count");
+  await closeLink(host, firstLink);
+  await waitScore(frame, "100%");
+  const once = await snapshot(frame);
+  assert.deepEqual(once["link:a"], { ...rowLink("a"), linkedAt: once["link:a"].linkedAt });
+  await closeLink(host, await pick(host, "a"));
+  assert.deepEqual(await snapshot(frame), once);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+  const menu = await host.openMenu("b");
+  await waitText(menu, "#current-link", "尚未关联");
+  await menu.selectOption("#link-goal", "g");
+  await menu.focus("#link-role");
+  await menu.evaluate(() => mockNt.failNext("set"));
+  await click(menu, "link-save");
+  await waitText(menu, "#link-error", "保留");
+  assert.equal(await focus(menu), "link-role");
+  assert.equal(await menu.inputValue("#link-goal"), "g");
+  await closeLink(host, menu);
+  await waitScore(frame, "50%");
+  await act(frame, "open-b");
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["b"]);
+  await frame.evaluate(() => mockNt.failNext("open", "not_found"));
+  await act(frame, "open-b");
+  assert.match(await frame.innerText(".alert"), /重新选择/);
+  const move = await host.openMenu("a");
+  await waitText(move, "#current-link", "阅读计划");
+  await move.selectOption("#link-goal", "h");
+  assert.equal(await move.inputValue("#link-role"), "action");
+  assert.equal(await move.isDisabled("#link-role"), true);
+  await move.selectOption("#link-result", "submit");
+  assert.equal(await move.inputValue("#link-role"), "count");
+  await click(move, "link-save"); // cancel move
+  assert.match(await move.evaluate(() => mockNt.confirms[0]), /阅读计划[\s\S]*出版计划.*交书评/);
+  assert.equal((await snapshot(frame))["link:a"].goalId, "g");
+  await closeLink(host, move, "link-save", true);
+  await waitScore(frame, "0%");
+  assert.equal(await frame.locator("#open-a").count(), 0);
+  await click(frame, "back");
+  assert.equal(await frame.innerText("#goal-h .percentage"), "100%");
+  await click(frame, "goal-h");
+  await waitText(frame, ".task-group h3", "交书评");
+  await click(frame, "manage-submit");
+  await act(frame, "deleteResult-submit");
+  assert.match(await frame.innerText(".alert"), /先.*改绑或解绑/);
+  const repeat = await pick(host, "r", "linkHere-submit");
+  assert.equal(await repeat.inputValue("#link-result"), "submit");
+  assert.equal(await repeat.isDisabled("#link-role"), true);
+  assert.equal(await repeat.inputValue("#link-role"), "action");
+  await closeLink(host, repeat);
+  await waitScore(frame, "100%");
+  await click(frame, "manage-link-a");
+  const change = await host.openLink();
+  await change.selectOption("#link-role", "action");
+  await closeLink(host, change, "link-save", true);
+  assert.equal(await frame.innerText("#result-submit .percentage"), "待设置");
+  await waitScore(frame, "0%");
+  const remove = await host.openMenu("a");
+  await waitText(remove, "#current-link", "仅行动");
+  await click(remove, "unlink");
+  assert.match(await remove.evaluate(() => mockNt.confirms[0]), /不会删除原生事项/);
+  assert.ok((await snapshot(frame))["link:a"]);
+  await closeLink(host, remove, "unlink", true);
+  await frame.waitForSelector("#manage-link-a", { state: "detached" });
+  await act(frame, "remove", true);
+  const remaining = await snapshot(frame);
+  assert.deepEqual(Object.keys(remaining).sort(), ["goal:g", "link:b"]);
+  assert.doesNotMatch(JSON.stringify(remaining), /原生-|不应复制|folder_id/);
+  assert.deepEqual(await frame.evaluate(async () => (await nt.data()).tasks), source);
+  assert.deepEqual(await frame.evaluate(() => mockNt.unexpected), []);
+});
+
+test("S04 data events derive task progress and group filters, including repeats and explicit deletion, without writes", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const rows = [a, b, nativeRow("c", "paused"), nativeRow("d", "dropped"), repeated];
+  const records = { ...goals, ...Object.fromEntries(rows.map(r => [`link:${r.id}`, rowLink(r.id, r.id === "r" ? "action" : "count")])) };
+  await native(frame, rows);
+  await seedData(frame, records);
+  await waitText(frame, "#goal-g .percentage", "33%");
+  await click(frame, "goal-g");
+  assert.match(await frame.innerText(".score-panel"), /1 \/ 3/);
+  for (const [filter, ids] of [["doable", ["r"]], ["waiting", ["b"]], ["unscheduled", ["b", "c"]],
+    ["paused", ["c"]], ["ended", ["a", "d"]], ["allTasks", ["a", "b", "c", "d", "r"]]]) {
+    await click(frame, `tasks-${filter}`);
+    assert.deepEqual(await frame.locator(".task-open").evaluateAll(nodes => nodes.map(n => n.id.slice(5))), ids);
+  }
+  rows[1] = { ...b, title: "重命名 <img src=x>", status: "done" };
+  await native(frame, rows);
+  await waitScore(frame, "67%");
+  assert.equal(await frame.innerText("#open-b .task-title"), rows[1].title);
+  assert.equal(await frame.locator("img").count(), 0);
+  rows[1].status = "ready";
+  await native(frame, rows);
+  await waitScore(frame, "33%");
+  rows[3].status = "ready";
+  await native(frame, rows);
+  await waitScore(frame, "25%");
+  for (const [day, count] of [["2026-12-30", 1], ["2026-12-31", 1], ["2027-01-01", 2]]) {
+    rows[4] = { ...repeated, due: { ...repeated.due, date: day }, completions: { count } };
+    await native(frame, rows);
+    await waitText(frame, "#open-r", day);
+    assert.equal(await frame.innerText(".percentage"), "25%");
+  }
+  rows[4] = { ...repeated, due: null, status: "done" };
+  await native(frame, rows);
+  await waitText(frame, "#open-r", "已完成");
+  assert.equal(await frame.innerText(".percentage"), "25%");
+  await frame.evaluate(() => mockNt.deleted("c"));
+  await waitScore(frame, "33%");
+  await waitText(frame, ".task-list", "事项已删除");
+  assert.equal(await frame.locator("#open-c").count(), 0);
+  await native(frame, rows);
+  await waitScore(frame, "25%");
+  await frame.evaluate(async () => { await Promise.all(Array.from({ length: 15 }, () => mockNt.notify())); });
+  await click(frame, "back");
+  await waitText(frame, "#goal-g .percentage", "25%");
+  assert.deepEqual(await snapshot(frame), records);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  assert.deepEqual(await frame.evaluate(() => {
+    const initial = mockNt.deletionListeners;
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    const hidden = mockNt.deletionListeners;
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    return [initial, hidden, mockNt.deletionListeners];
+  }), [1, 0, 1]);
+});
+
+test("S04 scope loss redacts all frames, blocks stale completion and recovers without unlinking", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const records = { ...goals, "link:a": rowLink("a"), "link:b": rowLink("b") };
+  await native(frame, [a, b]);
+  await seedData(frame, records);
+  await click(frame, "goal-g");
+  const form = await host.openMenu("b");
+  await waitText(form, "#link-task", b.title);
+  await native(frame, [a]);
+  await waitText(form, "#link-notice", "读取权限");
+  await waitScore(frame, "数据不完整");
+  for (const view of [frame, form]) assert.doesNotMatch(await view.content(), /原生-b/);
+  assert.equal(await form.isVisible("#link-save"), false);
+  assert.equal(await frame.locator("#open-b, #complete").count(), 0);
+  await native(frame, [a, b]);
+  await waitText(form, "#link-task", b.title);
+  await waitScore(frame, "50%");
+  await closeLink(host, form, "link-cancel");
+  await native(frame, [], true);
+  await waitScore(frame, "数据不完整");
+  await frame.waitForSelector("#retry");
+  assert.doesNotMatch(await frame.innerText("main"), /原生-a|原生-b/);
+  await click(frame, "back");
+  assert.match(await frame.innerText("#goal-g"), /数据不完整/);
+  assert.equal(await frame.innerText("#goal-h .percentage"), "0%");
+  await native(frame, [a, { ...b, status: "done" }]);
+  await waitText(frame, "#goal-g .percentage", "100%");
+  await click(frame, "goal-g");
+  await frame.evaluate(() => mockNt.failNext("data", "forbidden"));
+  await act(frame, "complete", true);
+  assert.equal(await frame.innerText(".status"), "进行中");
+  assert.deepEqual(await snapshot(frame), records);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await act(frame, "pause");
+  await native(frame, [a, b]);
+  await waitScore(frame, "50%");
+  assert.equal(await frame.innerText(".status"), "已暂停");
+  await act(frame, "archive");
+  await native(frame, [a, { ...b, status: "done" }]);
+  await waitText(frame, "#open-b", "已完成");
+  assert.equal(await frame.innerText(".percentage"), "50%");
+  await act(frame, "restore");
+  await act(frame, "resume");
+  await act(frame, "complete", true);
+  await native(frame, [a, b]);
+  await waitText(frame, "#open-b", "等待中");
+  assert.equal(await frame.innerText(".percentage"), "100%");
+  const frozen = (await snapshot(frame))["goal:g"].summary;
+  assert.equal(frozen.evaluation.score.total, 2);
+  assert.doesNotMatch(JSON.stringify(frozen), /原生-|不应复制|taskId/);
+  await act(frame, "reopen", true);
+  await waitScore(frame, "50%");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 6);
+});
+
+test("S04 write-time permission checks, concurrent menu changes and stale references require an explicit decision", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await native(frame, [a]);
+  await seedData(frame, goals);
+  const form = await host.openMenu("a");
+  await form.selectOption("#link-goal", "g");
+  await form.evaluate(() => mockNt.failNext("data", "forbidden"));
+  await click(form, "link-save");
+  await waitText(form, "#link-notice", "读取权限");
+  assert.equal(await form.textContent("#link-task"), "");
+  assert.deepEqual(await snapshot(frame), goals);
+  await click(form, "link-retry");
+  await waitText(form, "#link-task", a.title);
+  assert.equal(await form.inputValue("#link-goal"), "g");
+  const remote = { ...rowLink("a"), goalId: "h", resultId: "submit" };
+  await frame.evaluate(link => mockNt.seed({ "link:a": link }), remote);
+  await waitText(form, "#link-error", "重新读取");
+  assert.equal(await form.locator("#link-save").getAttribute("disabled"), "");
+  await click(form, "link-retry");
+  await waitText(form, "#current-link", "交书评");
+  await form.waitForFunction(() => document.querySelector("#link-result").value === "submit");
+  await closeLink(host, form, "link-cancel");
+  await click(frame, "goal-h");
+  await waitScore(frame, "100%");
+  await native(frame, []);
+  await waitScore(frame, "数据不完整");
+  assert.equal(await frame.innerText("#result-submit .percentage"), "数据不完整");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await click(frame, "manage-link-a");
+  const hidden = await host.openLink();
+  await waitText(hidden, "#link-notice", "读取权限");
+  await click(hidden, "unlink");
+  assert.deepEqual((await snapshot(frame))["link:a"], remote);
+  await closeLink(host, hidden, "unlink", true);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+  assert.deepEqual(await snapshot(frame), goals);
+  assert.equal(await frame.innerText("#result-submit .percentage"), "待设置");
+});
+
+test("S04 visual matrix: scoped menu, long link preview, many linked tasks and invisible references", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const many = Array.from({ length: 80 }, (_, i) => nativeRow(`t${i}`, i % 2 ? "done" : "ready"));
+  many[0].title = longName;
+  await native(frame, many);
+  const menu = await host.openMenu("t1");
+  await waitText(menu, "#link-notice", "没有可选目标");
+  await matrix(host, menu, "empty menu", (s, _, where) => assert.equal(s.text, many[1].title, where));
+  await closeLink(host, menu, "link-cancel");
+  const records = Object.fromEntries(many.map(r => [`link:${r.id}`, rowLink(r.id)]));
+  await seedData(frame, { ...goals, ...records, "goal:h": { ...combo, name: longName }, "result:h:submit": { ...submission, title: longName } });
+  await click(frame, "goal-g");
+  await matrix(host, frame, "many linked tasks", (s, _, where) => {
+    assert.equal(s.taskRows, 80, where);
+    assert.equal(s.percentage, "50%", where);
+    assert.equal(s.scrolled, true, where);
+  });
+  const form = await pick(host, "t0");
+  await form.selectOption("#link-goal", "h");
+  await form.selectOption("#link-result", "submit");
+  await matrix(host, form, "long link preview", (s, _, where) => {
+    assert.equal(s.text, longName, where);
+    assert.equal(s.scrolled, true, where);
+  });
+  await click(form, "link-save");
+  assert.ok(await form.evaluate(() => mockNt.confirms[0].length <= 500));
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  await form.focus("#link-goal");
+  await host.page.keyboard.press("Tab");
+  assert.equal(await focus(form), "link-result");
+  await form.evaluate(() => mockNt.back());
+  await idle(frame);
+  await native(frame, many.slice(1));
+  await waitScore(frame, "Incomplete data");
+  await matrix(host, frame, "scope", (s, lang, where) => {
+    assert.equal(s.taskRows, 80, where);
+    assert.equal(s.percentage, lang === "zh" ? "数据不完整" : "Incomplete data", where);
+  });
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  t.diagnostic("4 additional S04 scenes × 48 contexts, 80 linked tasks");
 });

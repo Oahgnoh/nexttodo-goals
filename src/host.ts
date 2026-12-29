@@ -1,17 +1,68 @@
 import type { Context, Nt } from "@nexttodo/plugin";
 import { goalStore } from "./goals";
+import { groupLinks, taskView, validId, type TaskView } from "./links";
 
-// Only the appearance fields supported by API 1.2. No account or task access.
+// Only the appearance fields supported by API 1.2.
 export type Appearance = Pick<Context, "language" | "layout"> & {
   theme: Pick<Context["theme"], "base" | "dark">;
 };
 
-// The only SDK boundary. Neither frame has a reason to read or modify tasks.
-export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate"> = nt.ui;
-export const store = goalStore(nt.storage);
+// Native tasks are read-only. Keep a view only for selected or linked tasks.
+export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "open"> = nt.ui;
+export const store = goalStore(nt.storage, readTask);
+export const { saveLink, unlink } = store;
 export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;
 export const formatDate = (value: string) => nt.format.date(value).catch(() => value);
+
+export function linkRequest(): { taskId: string; goalId?: string; resultId?: string | null } | undefined {
+  const { place, task, args } = nt.context;
+  if (place === "menu") return validId(task) ? { taskId: task } : undefined;
+  if (place !== "dialog" || !args || typeof args !== "object" || Array.isArray(args)) return;
+  const { taskId, goalId, resultId } = args;
+  if (!validId(taskId)) return;
+  if (goalId === undefined) return { taskId };
+  if (validId(goalId) && (resultId === null || validId(resultId))) return { taskId, goalId, resultId };
+}
+
+export async function readTask(id: string) {
+  const task = (await nt.data()).tasks.find(t => t.id === id);
+  return task && taskView(task);
+}
+
+// task.deleted is local and only available without a scope. It is positive evidence
+// in this frame, not a ledger. A visible task always wins (undo / restored access).
+let watched = new Set<string>();
+const observedDeletes = new Map<string, number>();
+let sequence = 0;
+export type Board = Awaited<ReturnType<typeof loadBoard>>;
+export async function loadBoard(taskId?: string) {
+  const snapshot = await store.list();
+  const tasks = new Map<string, TaskView>();
+  const deleted = new Set<string>();
+  watched = taskId ? new Set([taskId]) : new Set(snapshot.links.keys());
+  for (const id of observedDeletes.keys()) if (!watched.has(id)) observedDeletes.delete(id);
+  let readError = false;
+  if (watched.size) {
+    const started = ++sequence;
+    try {
+      const data = await nt.data();
+      for (const task of data.tasks) {
+        if (!watched.has(task.id)) continue;
+        // A read started before a deletion must not cancel that newer signal.
+        if ((observedDeletes.get(task.id) ?? 0) > started) continue;
+        observedDeletes.delete(task.id);
+        tasks.set(task.id, taskView(task));
+      }
+      for (const id of observedDeletes.keys()) deleted.add(id);
+    } catch {
+      tasks.clear();
+      observedDeletes.clear();
+      readError = true;
+    }
+  }
+  return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError };
+}
 
 export function connect(main: HTMLElement, render: (view: Appearance) => void, refresh?: () => void) {
   function update({ language, layout, theme }: Appearance) {
@@ -25,10 +76,21 @@ export function connect(main: HTMLElement, render: (view: Appearance) => void, r
     update(nt.context);
     const offContext = nt.on("context", update);
     const offData = refresh && nt.on("data", refresh);
+    const offDelete = refresh && nt.on("task.deleted", ({ id }) => {
+      if (!watched.has(id)) return;
+      observedDeletes.set(id, ++sequence);
+      refresh();
+    });
+    const resume = () => { if (!document.hidden) refresh?.(); };
+    if (refresh) document.addEventListener("visibilitychange", resume);
     refresh?.();
     window.addEventListener("pagehide", () => {
       offContext();
       offData?.();
+      offDelete?.();
+      watched.clear();
+      observedDeletes.clear();
+      document.removeEventListener("visibilitychange", resume);
     }, { once: true });
   }
   mount();
@@ -42,6 +104,8 @@ export function errorKey(error: unknown) {
   switch (code) {
     case "conflict": return "conflict";
     case "not_found": return "missing";
+    case "unavailable": return "unavailable";
+    case "linked": return "linked";
     case "forbidden": return "forbidden";
     case "too_fast": return "slowDown";
     case "unsupported": return "unsupported";

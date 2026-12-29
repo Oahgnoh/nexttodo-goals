@@ -1,6 +1,6 @@
 # Goals
 
-Break goals into key results and mark milestones as you reach them. Overview and details show the same progress. Confirm completion to keep a dated snapshot. The plugin doesn't read or change your NextTodo tasks.
+Link existing NextTodo tasks to goals or key results. Completing or reopening a task in NextTodo updates progress. You can also mark milestones and confirm completion to keep a dated snapshot.
 
 ## How to use
 
@@ -8,8 +8,18 @@ Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates 
 
 Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Each result counts equally: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
 
-Tasks, Accumulate and Latest value can also be configured on a goal or a result. Task linking and numeric logging aren't available yet. An empty task result shows “Setup needed” and contributes zero to the average. With no readings, the starting value is shown. Accumulate requires a higher target. Latest value also works for decreasing targets. You can change the target after reviewing the impact. For a different mode, start value or unit, create another goal or result.
+Choose Link existing task in goal details or Link to goal in a task’s More menu. Pick a destination and role, then save. Each task has one link. Selecting it again never counts it twice. Use Manage link to change or remove a link. Move or unlink tasks before deleting their result. Select a task title to open it in NextTodo. Linking across folders does not move or rename tasks or change dependencies.
+
+For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Repeating tasks, links directly under a composite goal and non-task measurements only support Action only. Pausing a goal does not stop its tasks from updating progress.
+
+Accumulate and Latest value show the starting value until numeric logging is available. Accumulate requires a higher target; Latest value also supports decreasing targets. Review the impact before changing a target. For a different mode, start value or unit, create another goal or result.
 
 Reaching 100% doesn't automatically finish a goal. Confirm completion to keep a snapshot. Reopening clears it and recalculates progress. Milestones can't be marked while paused. Archiving preserves progress and the previous status. Deleting a goal permanently removes its results too. If cleanup is interrupted, you can resume it later.
 
 NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep the editor open and retry. If the goal has changed elsewhere, copy your changes before reopening it to review the latest version. Avoid editing the same goal on multiple devices at once.
+
+## Permissions
+
+Read tasks, folders and sharing: verify the selection, display current task titles and status, and calculate progress. You can limit access to specific folders when approving the update. Links store only IDs, role and time, never task text. Goals does not modify tasks.
+
+If a task is missing without proof of deletion, its link is kept and the affected total is hidden. Restore folder access to recalculate, or unlink an obsolete reference manually.

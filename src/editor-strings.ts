@@ -6,7 +6,7 @@ const zh = {
   resultMissing: "找不到这个结果，请返回目标详情重新选择。",
   modeLabel: "进度方式", targetValue: "目标值", unitLabel: "单位",
   help: {
-    "": "", tasks: "按计分事项的完成比例计算。暂不支持关联事项。",
+    "": "", tasks: "按一次性计分事项的完成比例计算。重复事项仅作为行动。",
     sum: "从起点逐次累加，目标值必须高于起点。暂不支持添加记录。",
     latest: "以最新读数为准，目标值可以低于起点。暂不支持添加记录。",
     results: "保存后在目标详情中添加结果。每项结果占比相同。",
@@ -28,7 +28,7 @@ const en: typeof zh = {
   resultMissing: "Result not found. Go back to the goal and select another result.",
   modeLabel: "Tracking method", targetValue: "Target", unitLabel: "Unit",
   help: {
-    "": "", tasks: "Based on the share of counted tasks completed. Linking tasks isn't available yet.",
+    "": "", tasks: "Based on the share of scored one-off tasks completed. Repeating tasks are actions only.",
     sum: "Add amounts to the start value. The target must be higher. Logging isn't available yet.",
     latest: "Use the latest reading. The target can be lower. Logging isn't available yet.",
     results: "After saving, add results in goal details. Each counts equally.",

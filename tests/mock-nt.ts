@@ -1,16 +1,18 @@
-import type { Context, ErrorCode, Json, Nt } from "@nexttodo/plugin";
+import type { Context, Data, ErrorCode, Events, Json, Nt, TaskId } from "@nexttodo/plugin";
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
-type FrameContext = Appearance & Pick<Context, "place" | "id" | "args">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "toast" | "onBack" | "dialog" | "close">;
+type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "open" | "toast" | "onBack" | "dialog" | "close">;
+type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
   let context = initial;
   const contexts = new Set<(value: FrameContext) => void>();
   const changes = new Set<() => void>();
+  const deletions = new Set<(task: Events["task.deleted"]) => void>();
   const backs: Array<() => void> = [];
-  const unexpected: string[] = [], toasts: string[] = [], confirms: string[] = [];
+  const unexpected: string[] = [], toasts: string[] = [], confirms: string[] = [], opened: string[] = [];
   let confirmed = false, date: string | null = null;
   let look: Awaited<ReturnType<MockUi["pickLook"]>> = null;
 
@@ -30,6 +32,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     if (data.event === "data") {
       writes = data.writes;
       for (const listener of [...changes]) listener();
+    } else if (data.event === "task.deleted") {
+      for (const listener of [...deletions]) listener(data.task);
     } else {
       pending.get(data.id)?.(data.value, data.error);
       pending.delete(data.id);
@@ -40,6 +44,14 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     unexpected.push(name);
     throw Object.assign(new Error(`Unexpected API: ${name}`), { code: "forbidden" });
   }
+  function guarded<T extends object>(target: T, prefix = "") {
+    return new Proxy(target, {
+      get(object, key) {
+        if (!Object.hasOwn(object, key)) return forbidden(prefix + String(key));
+        return Reflect.get(object, key);
+      },
+    });
+  }
   const storage: Nt["storage"] = {
     keys: () => call("keys"), get: key => call("get", key),
     set: (key, value) => call("set", key, value), remove: key => call("remove", key),
@@ -49,6 +61,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     async confirm(text) { confirms.push(text); const answer = confirmed; confirmed = false; return answer; },
     async pickDate() { const answer = date; date = null; return answer; },
     async pickLook() { const answer = look; look = null; return answer; },
+    pickTask: () => call<TaskId | null>("pickTask"),
+    open(id) { opened.push(id); return call("open", id); },
     onBack(back) {
       backs.push(back);
       return () => { const at = backs.lastIndexOf(back); if (at >= 0) backs.splice(at, 1); };
@@ -58,46 +72,56 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   };
   const host = {
     get context() { return context; },
-    on(event: "context" | "data", listener: (value: FrameContext) => void) {
+    data: () => call<Data>("data"),
+    on(...args: ["context", (value: FrameContext) => void] | ["data", () => void] |
+      ["task.deleted", (task: Events["task.deleted"]) => void]) {
+      const [event, listener] = args;
       if (event === "context") {
         contexts.add(listener);
         return () => contexts.delete(listener);
       }
+      if (event === "task.deleted") {
+        deletions.add(listener);
+        return () => deletions.delete(listener);
+      }
       if (event !== "data") return forbidden(`on:${event}`);
-      const change = listener as () => void;
-      changes.add(change);
-      return () => changes.delete(change);
+      changes.add(listener);
+      return () => changes.delete(listener);
     },
     id() {
       const ms = Date.now().toString(16).padStart(12, "0");
       const random = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, "0")).join("");
       return `${ms.slice(0, 8)}-${ms.slice(8)}-7${random.slice(0, 3)}-8${random.slice(3, 6)}-${random.slice(6)}`;
     },
-    storage, ui,
-    format: {
+    storage: guarded(storage, "storage."), ui: guarded(ui, "ui."),
+    format: guarded({
       async date(day: string) {
         return new Intl.DateTimeFormat(context.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day));
       },
-    },
+    }, "format."),
   };
   const mockNt = {
-    unexpected, toasts, confirms,
+    unexpected, toasts, confirms, opened,
     get writes() { return writes; },
     get subscriptions() { return contexts.size + changes.size; },
     get listeners() { return { context: contexts.size, data: changes.size, back: backs.length }; },
+    get deletionListeners() { return deletions.size; },
     confirm(answer: boolean) { confirmed = answer; },
     pickDate(answer: string | null) { date = answer; },
     pickLook(answer: typeof look) { look = answer; },
+    pickTask: (id: TaskId | null) => call("chooseTask", id),
+    native: (tasks: FixtureTask[], denied = false) => call("native", tasks, denied),
+    deleted: (id: TaskId) => call("deleted", id),
     back() {
       const callback = backs.pop();
       if (callback) callback();
-      else if (context.place === "dialog") void ui.close();
+      else if (context.place === "dialog" || context.place === "menu") void ui.close();
       return !!callback;
     },
     seed: (values: Record<string, Json>, replace = false) => call("seed", values, replace),
     notify: () => call("notify"),
     snapshot: () => call<Record<string, Json>>("snapshot"),
-    failNext: (method: keyof Nt["storage"], code: ErrorCode = "failed") => call("failNext", method, code),
+    failNext: (method: keyof Nt["storage"] | "open" | "data" | "pickTask", code: ErrorCode = "failed") => call("failNext", method, code),
     setContext(next: Partial<Pick<Appearance, "language" | "layout">> & { theme?: Partial<Appearance["theme"]> }) {
       context = { ...context, ...next, theme: { ...context.theme, ...next.theme } };
       applyTheme();
@@ -105,15 +129,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       for (const listener of [...contexts]) listener(context);
     },
   };
-  Object.assign(window, {
-    nt: new Proxy(host, {
-      get(target, key) {
-        if (!Object.hasOwn(target, key)) return forbidden(String(key));
-        return Reflect.get(target, key);
-      },
-    }),
-    mockNt,
-  });
+  Object.assign(window, { nt: guarded(host), mockNt });
 
   // Fixture-only palette and component metrics. Leave the plugin's own layout untouched.
   function applyTheme() {

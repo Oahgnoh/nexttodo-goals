@@ -112,6 +112,20 @@ dd { text-align: end; }
 .row-action.deleteResult { color: var(--nt-error); margin-inline-start: auto; }
 .tools { border-top: 1px dashed var(--nt-outline-variant); padding-top: var(--half); }
 
+.linked-tasks { padding: var(--gap); }
+.task-list .tabs { margin-block: var(--half); }
+.task-list .tab { flex: 0 1 auto; padding-inline: .6em; }
+.task-group { margin-top: var(--gap); }
+.task-group h3 { margin: 0; font-size: .9rem; font-weight: 600; }
+.task-row { display: flex; align-items: center; gap: var(--half); padding-block: var(--half); }
+.task-row + .task-row { border-top: 1px solid var(--nt-outline-variant); }
+.task-open { display: flex; flex: 1; align-items: center; min-width: 0; text-align: start; }
+.task-open nt-icon { color: var(--nt-text-variant); }
+.task-copy { flex: 1; min-width: 0; }
+.task-title, .task-copy .basis { display: block; }
+.task-copy .basis { margin-top: .2em; }
+.task-row .row-action { max-width: 38%; }
+
 #editor { max-width: 34rem; padding: var(--gap); }
 #fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); }
 #fields label:not(:first-child) { margin-top: var(--half); }
