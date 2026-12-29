@@ -1,9 +1,12 @@
-import type { Context, Data, ErrorCode, Events, Json, Nt, TaskId } from "@nexttodo/plugin";
+import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, TaskId } from "@nexttodo/plugin";
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
-type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "open" | "toast" | "onBack" | "dialog" | "close">;
+type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "user">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close">;
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
+type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
+type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" |
+  "linkWrite" | "pendingRemove" | "exitAfterApply";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
@@ -62,6 +65,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     async pickDate() { const answer = date; date = null; return answer; },
     async pickLook() { const answer = look; look = null; return answer; },
     pickTask: () => call<TaskId | null>("pickTask"),
+    pickFolder: () => call<FolderId | null>("pickFolder"),
     open(id) { opened.push(id); return call("open", id); },
     onBack(back) {
       backs.push(back);
@@ -73,6 +77,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   const host = {
     get context() { return context; },
     data: () => call<Data>("data"),
+    apply: (ops: PluginOp[]) => call("apply", ops),
     on(...args: ["context", (value: FrameContext) => void] | ["data", () => void] |
       ["task.deleted", (task: Events["task.deleted"]) => void]) {
       const [event, listener] = args;
@@ -110,6 +115,10 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     pickDate(answer: string | null) { date = answer; },
     pickLook(answer: typeof look) { look = answer; },
     pickTask: (id: TaskId | null) => call("chooseTask", id),
+    pickFolder: (id: FolderId | null) => call("chooseFolder", id),
+    folders: (folders: FixtureFolder[], shares: Data["shares"] = []) => call("folders", folders, shares),
+    writable: (enabled: boolean) => call("writable", enabled),
+    applied: () => call<PluginOp[][]>("applied"),
     native: (tasks: FixtureTask[], denied = false) => call("native", tasks, denied),
     deleted: (id: TaskId) => call("deleted", id),
     back() {
@@ -121,7 +130,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     seed: (values: Record<string, Json>, replace = false) => call("seed", values, replace),
     notify: () => call("notify"),
     snapshot: () => call<Record<string, Json>>("snapshot"),
-    failNext: (method: keyof Nt["storage"] | "open" | "data" | "pickTask", code: ErrorCode = "failed") => call("failNext", method, code),
+    failNext: (method: FailureSite, code: ErrorCode = "failed") => call("failNext", method, code),
     setContext(next: Partial<Pick<Appearance, "language" | "layout">> & { theme?: Partial<Appearance["theme"]> }) {
       context = { ...context, ...next, theme: { ...context.theme, ...next.theme } };
       applyTheme();

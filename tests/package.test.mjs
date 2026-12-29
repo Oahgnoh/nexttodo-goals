@@ -10,6 +10,7 @@ const manifest = JSON.parse(strFromU8(files["plugin.json"]));
 const html = strFromU8(files[manifest.pages[0].file]);
 const editorHtml = strFromU8(files[manifest.dialogs[0].file]);
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
+const createHtml = strFromU8(files[manifest.dialogs[2].file]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
@@ -27,28 +28,31 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
   return host;
 }
 
-test("ZIP contains only manifest, icon, three self-contained pages and bilingual guides", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "editor.html", "icon.svg", "index.html", "link.html", "plugin.json"]);
+test("ZIP has four self-contained pages; only the creation dialog can submit task.create", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "create-task.html", "editor.html", "icon.svg", "index.html", "link.html", "plugin.json"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.equal(manifest.api, "1.2");
-  assert.deepEqual(manifest.permissions, ["read"]);
+  assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.equal(manifest.background, undefined);
   assert.equal(manifest.network, undefined);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
-  assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" }]);
+  assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" },
+    { id: "create-task", file: "create-task.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
-  for (const page of [html, editorHtml, linkHtml]) {
+  for (const page of [html, editorHtml, linkHtml, createHtml]) {
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
-    assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:apply|undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(/i);
+    assert.doesNotMatch(page, /\b(?:src|href)=|mockNt|\/src\/|\bnt\.(?:undo|ai|fetch|badges|marks|history)\b|\b(?:quickAdd|swipe)\(|\btask\.(?:delete|update|drop)\b/i);
+    if (page === createHtml) assert.equal(page.match(/\.apply\(\[\{op:[`"']task\.create/g)?.length, 1);
+    else assert.doesNotMatch(page, /\.apply\(\[|\btask\.create\b/);
   }
   for (const bytes of Object.values(files)) {
     assert.doesNotMatch(strFromU8(bytes), /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
@@ -432,7 +436,7 @@ async function matrix(host, frame, scene, check) {
               draft: document.getElementById("name")?.value ?? null,
               percentage: document.querySelector(".percentage")?.textContent,
               parts: main.querySelectorAll(".result").length,
-              taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form",
+               taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
             };
           }, { context, scene });
           assert.deepEqual(state.tooSmall, [], where);
@@ -445,7 +449,8 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
           assert.equal(state.subscriptions, state.draft === null ? 2 : 1, where);
-          if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
+          if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
+          else if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
           if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
           check(state, language, where);
         }
@@ -875,4 +880,261 @@ test("S04 visual matrix: scoped menu, long link preview, many linked tasks and i
   });
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
   t.diagnostic("4 additional S04 scenes × 48 contexts, 80 linked tasks");
+});
+
+const library = { id: "library", name: "阅读资料", parent_id: null };
+const shelf = { id: "shelf", name: "书评", parent_id: "library" };
+const folders = (frame, rows = [library, shelf], shares = []) =>
+  frame.evaluate(([rows, shares]) => mockNt.folders(rows, shares), [rows, shares]);
+async function prepareCreate(t, goal = "g", seed = goals) {
+  const host = await start(t);
+  await seedData(host.frame, seed);
+  await folders(host.frame);
+  await click(host.frame, `goal-${goal}`);
+  return host;
+}
+async function openCreate(host, button = "createTask") {
+  await click(host.frame, button);
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  return form;
+}
+async function choose(form, folder = shelf) {
+  await form.evaluate(id => mockNt.pickFolder(id), folder?.id ?? null);
+  await click(form, "pick-folder");
+}
+async function fillTask(form, title = "  提交读书报告  ") {
+  await form.fill("#task-title", title);
+  await choose(form);
+  await waitText(form, "#task-folder", shelf.name);
+}
+const stateOf = frame => frame.evaluate(async () => {
+  const rows = Object.entries(await mockNt.snapshot());
+  const group = prefix => rows.filter(([key]) => key.startsWith(prefix)).map(([, value]) => value);
+  return { tasks: (await nt.data()).tasks, attempts: await mockNt.applied(), creates: group("create:"), links: group("link:") };
+});
+async function doubleSubmit(form) {
+  await form.evaluate(() => {
+    const button = document.getElementById("create-submit");
+    button.click(); button.click();
+  });
+}
+async function assertOne(frame, resultId = null) {
+  const { tasks, attempts, creates, links } = await stateOf(frame);
+  assert.deepEqual([tasks.length, attempts.length, creates.length, links.length], [1, 1, 0, 1]);
+  const [task] = tasks;
+  assert.equal(task.folder_id, shelf.id);
+  assert.match(task.id, /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-8[\da-f]{3}-[\da-f]{12}$/);
+  assert.equal(links[0].taskId, task.id);
+  assert.equal(links[0].goalId, resultId ? "h" : "g");
+  assert.equal(links[0].resultId, resultId);
+  assert.equal(links[0].role, "count");
+  assert.deepEqual(attempts, [[{ op: "task.create", id: task.id, folder_id: shelf.id, title: "提交读书报告",
+    ...(task.due ? { due: task.due } : {}) }]]);
+  return task;
+}
+
+test("S05 create under a result once, open NextTodo, undo completion and undo creation without recreating", async t => {
+  const host = await prepareCreate(t, "h");
+  const { frame } = host;
+  const form = await openCreate(host, "createTask-submit");
+  assert.match(await form.textContent("#create-destination"), /出版计划 · 交书评/);
+  await fillTask(form);
+  await form.fill("#task-due", "2026-02-29");
+  await click(form, "create-submit");
+  assert.equal(await focus(form), "task-due");
+  assert.match(await form.innerText("#create-error"), /YYYY-MM-DD/);
+  await form.evaluate(() => mockNt.pickDate("2028-02-29"));
+  await click(form, "pick-due");
+  await click(form, "pick-due");
+  assert.equal(await form.inputValue("#task-due"), "2028-02-29");
+  await doubleSubmit(form);
+  await idle(frame);
+  await waitText(frame, ".task-row", "提交读书报告");
+  const task = await assertOne(frame, "submit");
+  assert.deepEqual(task.due, { date: "2028-02-29" });
+  await waitScore(frame, "0%");
+  await click(frame, `open-${task.id}`);
+  await idle(frame);
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), [task.id]);
+  const writes = await frame.evaluate(() => mockNt.writes);
+  await native(frame, [{ ...task, status: "done" }]);
+  await waitScore(frame, "100%");
+  await native(frame, [task]);
+  await waitScore(frame, "0%");
+  await frame.evaluate(id => mockNt.deleted(id), task.id);
+  await waitText(frame, ".task-title", "已删除");
+  assert.equal((await stateOf(frame)).tasks.length, 0);
+  await native(frame, [task]);
+  await waitText(frame, ".task-title", task.title);
+  assert.equal(await frame.evaluate(() => mockNt.writes), writes);
+  await assertOne(frame, "submit");
+  await act(frame, "archive");
+  assert.equal(await frame.locator("#createTask, #createTask-submit").count(), 0);
+  assert.deepEqual((await stateOf(frame)).tasks, [task]);
+});
+
+test("S05 cancellation, keyboard, folder redaction, scope, archive, write refusal and retry", async t => {
+  const host = await prepareCreate(t);
+  const { frame } = host;
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  let form = await openCreate(host);
+  await form.fill("#task-title", "  ");
+  await click(form, "create-submit");
+  assert.equal(await focus(form), "task-title");
+  await form.fill("#task-title", "草稿");
+  await form.dispatchEvent("#task-title", "keydown", { key: "Enter", isComposing: true });
+  assert.equal(await form.isHidden("#create-error"), true);
+  await form.press("#task-title", "Tab");
+  assert.equal(await focus(form), "pick-folder");
+  await choose(form, null);
+  await click(form, "create-submit");
+  assert.equal(await focus(form), "pick-folder");
+  await fillTask(form);
+  await click(form, "create-cancel");
+  await idle(frame);
+  form = await openCreate(host);
+  await form.evaluate(() => mockNt.back());
+  await idle(frame);
+  form = await openCreate(host);
+  await fillTask(form);
+  await folders(frame, []);
+  await waitText(form, "#create-error", "不可见");
+  assert.doesNotMatch(await form.innerText("#task-folder"), /书评/);
+  await folders(frame, [{ ...library, archived_at: 1 }, shelf]);
+  await choose(form);
+  await waitText(form, "#create-error", "归档");
+  await folders(frame, [library, shelf], [{ folder_id: library.id, owner: "other", members: ["me"], viewers: ["me"] }]);
+  await choose(form);
+  await waitText(form, "#create-error", "不可写");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+  await folders(frame);
+  await frame.evaluate(() => mockNt.writable(false));
+  await fillTask(form);
+  await click(form, "create-submit");
+  await waitText(form, "#create-error", "权限");
+  const denied = await stateOf(frame);
+  assert.deepEqual([denied.tasks, denied.links, denied.creates], [[], [], []]);
+  assert.equal(denied.attempts.length, 1);
+  assert.equal(await form.inputValue("#task-title"), "  提交读书报告  ");
+  await frame.evaluate(() => mockNt.writable(true));
+  await choose(form);
+  await waitText(form, "#task-folder", shelf.name);
+  await form.selectOption("#task-role", "action");
+  await form.press("#task-title", "Enter");
+  await idle(frame);
+  await waitText(frame, ".task-row", "仅行动");
+  const after = await stateOf(frame);
+  assert.deepEqual([after.tasks.length, after.links.length, after.creates.length], [1, 1, 0]);
+  assert.notEqual(after.tasks[0].id, denied.attempts[0][0].id);
+  assert.equal(after.links[0].role, "action");
+});
+
+for (const fault of ["linkWrite", "exitAfterApply", "pendingRemove", "afterApply"]) {
+  test(`S05 ${fault}: double submit, reload and recover to one native task and one link`, async t => {
+    const host = await prepareCreate(t);
+    const form = await openCreate(host);
+    await fillTask(form);
+    await form.evaluate(fault => mockNt.failNext(fault), fault);
+    await doubleSubmit(form);
+    if (fault === "linkWrite" || fault === "pendingRemove") {
+      await waitText(form, "#create-error", fault === "linkWrite" ? "补关联" : "清理");
+      assert.equal(await form.isHidden("#create-submit"), true);
+      await click(form, "create-cancel");
+    }
+    await idle(host.frame);
+    const before = await stateOf(host.frame);
+    assert.equal(before.tasks.length, 1);
+    assert.equal(before.attempts.length, 1);
+    assert.equal(before.links.length, ["pendingRemove", "afterApply"].includes(fault) ? 1 : 0);
+    assert.doesNotMatch(JSON.stringify(await snapshot(host.frame)), /提交读书报告/);
+    const writes = await host.frame.evaluate(() => mockNt.writes);
+    const frame = await host.reload();
+    await click(frame, "goal-g");
+    if (fault !== "afterApply") {
+      const [item] = before.creates;
+      assert.equal(item.step, fault === "exitAfterApply" ? "verify" : "link");
+      assert.equal(item.link.taskId, before.tasks[0].id);
+      assert.equal(await frame.locator("#createTask").count(), 0);
+      await native(frame, [], true);
+      await waitText(frame, ".alert", "权限");
+      assert.doesNotMatch(await frame.innerText("main"), /提交读书报告/);
+      await native(frame, [{ ...before.tasks[0], title: "重命名后" }]);
+      await waitText(frame, ".recovery", "重命名后");
+      assert.equal(await frame.evaluate(() => mockNt.writes), writes);
+      const action = fault === "pendingRemove" ? "finishCreate" : "retryLink";
+      await frame.evaluate(id => { const button = document.getElementById(id); button.click(); button.click(); }, `${action}-${item.operationId}`);
+      await idle(frame);
+      await waitText(frame, ".task-title", "重命名后");
+      assert.equal(await frame.evaluate(() => mockNt.writes), writes + (fault === "pendingRemove" ? 1 : 2));
+    }
+    await frame.waitForSelector(".task-row");
+    await assertOne(frame);
+    assert.equal(await frame.locator(".recovery").count(), 0);
+    t.diagnostic(`${fault}: native=1, apply=1, link=1, pending=0`);
+  });
+}
+
+test("S05 unknown native result and host undo stay unresolved until an explicit check or dismissal", async t => {
+  const host = await prepareCreate(t);
+  const { frame } = host;
+  const form = await openCreate(host);
+  await fillTask(form);
+  await form.evaluate(() => mockNt.failNext("apply"));
+  await click(form, "create-submit");
+  await waitText(form, "#create-error", "无法确认");
+  await click(form, "create-cancel");
+  await idle(frame);
+  const { creates: [item], tasks } = await stateOf(frame);
+  assert.equal(tasks.length, 0);
+  const id = item.link.taskId;
+  await native(frame, [{ ...a, title: "提交读书报告" }]);
+  await act(frame, `checkAgain-${item.operationId}`);
+  await waitText(frame, ".alert", "不可用");
+  assert.equal((await stateOf(frame)).links.length, 0);
+  await native(frame, [a, nativeRow(id, "ready")]);
+  await frame.waitForSelector(`#retryLink-${item.operationId}`);
+  await frame.evaluate(id => mockNt.deleted(id), id);
+  await waitText(frame, ".recovery", "撤销");
+  await act(frame, `dismissCreate-${item.operationId}`);
+  assert.deepEqual((await stateOf(frame)).creates, [item]);
+  await act(frame, `dismissCreate-${item.operationId}`, true);
+  const after = await stateOf(frame);
+  assert.deepEqual([after.tasks, after.links, after.creates, after.attempts.length], [[a], [], [], 1]);
+  await frame.waitForSelector("#createTask");
+});
+
+test("S05 visual matrix: blank form, long destination, scope error and recovery in 48 contexts", async t => {
+  const host = await prepareCreate(t, "h", { ...goals, "goal:h": { ...combo, name: longName } });
+  const { frame } = host;
+  const form = await openCreate(host);
+  assert.equal(await form.isDisabled("#task-role"), true);
+  assert.equal(await form.inputValue("#task-role"), "action");
+  const check = (s, lang, where) => assert.equal(s.text, lang === "zh" ? "新建事项" : "New task", where);
+  await matrix(host, form, "empty creation form", check);
+  const longFolder = { ...shelf, name: longName };
+  await folders(frame, [library, longFolder]);
+  await form.fill("#task-title", longName);
+  await choose(form, longFolder);
+  await waitText(form, "#task-folder", longName);
+  await matrix(host, form, "long creation form", (s, lang, where) => {
+    check(s, lang, where);
+    assert.equal(s.scrolled, true, where);
+  });
+  await folders(frame, []);
+  await form.waitForSelector("#create-error");
+  await matrix(host, form, "folder access lost", check);
+  assert.equal(await form.inputValue("#task-title"), longName);
+  await folders(frame);
+  await choose(form);
+  await waitText(form, "#task-folder", shelf.name);
+  await form.evaluate(() => mockNt.failNext("linkWrite"));
+  await click(form, "create-submit");
+  await waitText(form, "#create-error", "linking is incomplete");
+  await click(form, "create-cancel");
+  await idle(frame);
+  await frame.waitForSelector(".recovery");
+  await matrix(host, frame, "long pending recovery", (s, _, where) => assert.equal(s.taskRows, 0, where));
+  t.diagnostic("4 additional S05 scenes × 48 contexts");
 });

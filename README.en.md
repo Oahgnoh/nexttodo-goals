@@ -1,6 +1,6 @@
 # Goals
 
-Link existing NextTodo tasks to goals or key results. Completing or reopening a task in NextTodo updates progress. You can also mark milestones and confirm completion to keep a dated snapshot.
+Create or link NextTodo tasks from goals or key results. Completing or reopening a task in NextTodo updates progress. You can also mark milestones and confirm completion to keep a dated snapshot.
 
 ## How to use
 
@@ -8,7 +8,11 @@ Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates 
 
 Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Each result counts equally: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
 
-Choose Link existing task in goal details or Link to goal in a task’s More menu. Pick a destination and role, then save. Each task has one link. Selecting it again never counts it twice. Use Manage link to change or remove a link. Move or unlink tasks before deleting their result. Select a task title to open it in NextTodo. Linking across folders does not move or rename tasks or change dependencies.
+Choose New task under a goal or key result. Enter a title and select a writable, unarchived folder. The due date is optional. Create task adds one task in that folder and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
+
+If interrupted, return to Goals or goal details and choose Finish linking or Finish cleanup instead of creating another task. Recovery checks the original ID, never the title, and never creates or deletes a task. If missing, check sync and folder access. If you undid creation or no longer want the link, Dismiss recovery removes only the recovery record.
+
+Choose Link existing task in goal details or Link to goal in a task’s More menu. Pick a destination and role, then save. Each task has one link. Selecting it again never counts it twice. Use Manage link to change or remove a link. Move or unlink tasks before deleting their result. Linking across folders does not move or rename tasks or change dependencies.
 
 For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Repeating tasks, links directly under a composite goal and non-task measurements only support Action only. Pausing a goal does not stop its tasks from updating progress.
 
@@ -20,6 +24,8 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 ## Permissions
 
-Read tasks, folders and sharing: verify the selection, display current task titles and status, and calculate progress. You can limit access to specific folders when approving the update. Links store only IDs, role and time, never task text. Goals does not modify tasks.
+Read tasks, folders and sharing: verify selections and folder access, display current task titles and status, and calculate progress. Links and temporary recovery records store identifiers, role, time and step, never task text.
+
+Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. Approve the new permission when updating; you can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
 
 If a task is missing without proof of deletion, its link is kept and the affected total is hidden. Restore folder access to recalculate, or unlink an obsolete reference manually.

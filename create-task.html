@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>New task</title>
+  </head>
+  <body>
+    <main id="create-task">
+      <h1 id="create-title" data-text="title"></h1>
+      <p id="create-destination" class="muted" role="status" hidden></p>
+      <div id="create-fields">
+        <label for="task-title" data-text="taskTitle"></label>
+        <input id="task-title" type="text" autocomplete="off" required />
+
+        <label for="pick-folder" data-text="folder"></label>
+        <div class="create-line">
+          <button id="pick-folder" type="button" class="create-pick" aria-describedby="task-folder">
+            <span id="task-folder" class="muted" data-text="chooseFolder"></span>
+            <nt-icon name="folder-open" aria-hidden="true"></nt-icon>
+          </button>
+        </div>
+
+        <label for="task-role" data-text="role"></label>
+        <select id="task-role" aria-describedby="role-help">
+          <option value="count" data-text="count"></option>
+          <option value="action" data-text="action"></option>
+        </select>
+        <p id="role-help" class="muted" data-text="roleHelp"></p>
+
+        <label for="task-due" data-text="due"></label>
+        <div class="create-line">
+          <input id="task-due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
+          <button id="pick-due" type="button" aria-label="Choose due date"><nt-icon name="calendar" aria-hidden="true"></nt-icon></button>
+          <button id="clear-due" type="button" aria-label="Clear due date"><nt-icon name="x" aria-hidden="true"></nt-icon></button>
+        </div>
+      </div>
+      <p id="create-help" class="muted" data-text="nativeHelp"></p>
+      <p id="create-error" role="alert" hidden></p>
+      <footer class="actions">
+        <nt-button variant="text" id="create-cancel" data-text="cancel"></nt-button>
+        <nt-button id="create-submit" data-text="create"></nt-button>
+      </footer>
+    </main>
+    <script type="module" src="./src/create-form.ts"></script>
+  </body>
+</html>

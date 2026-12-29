@@ -113,6 +113,11 @@ dd { text-align: end; }
 .tools { border-top: 1px dashed var(--nt-outline-variant); padding-top: var(--half); }
 
 .linked-tasks { padding: var(--gap); }
+.recovery {
+  max-width: 42rem; margin: 0 auto var(--gap); padding: var(--gap);
+  background: var(--nt-group); border-radius: var(--nt-radius); border-inline-start: 3px solid var(--nt-primary);
+}
+.recovery .actions { margin-top: var(--half); }
 .task-list .tabs { margin-block: var(--half); }
 .task-list .tab { flex: 0 1 auto; padding-inline: .6em; }
 .task-group { margin-top: var(--gap); }

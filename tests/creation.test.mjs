@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createGoal, goalStore, transition } from "../src/goals.ts";
+import { resolveCreate, taskCreation, writableFolder } from "../src/creation.ts";
+import { taskView } from "../src/links.ts";
+
+const now = 1_795_000_000_000;
+const goal = createGoal("g", { name: "阅读", icon: null, color: null, description: "", start: null, due: null,
+  progress: { kind: "results" } }, now);
+const result = { version: 1, id: "r", goalId: "g", title: "交稿", order: 0, due: null, progress: { kind: "tasks" } };
+const root = { id: "root", parent_id: null, name: "parent" };
+const folder = { id: "chosen", parent_id: root.id, name: "private folder" };
+const draft = { goalId: "g", resultId: "r", role: "count", folderId: folder.id, title: " private title ", due: "2028-02-29" };
+const error = code => Object.assign(new Error(code), { code });
+
+function fixture() {
+  const records = new Map([["goal:g", goal], ["result:g:r", result]]);
+  const events = [], attempts = [];
+  let sequence = 0;
+  const storage = {
+    async keys() { return [...records.keys()]; },
+    async get(key) { return structuredClone(records.get(key)); },
+    async set(key, value) { events.push([key, value.step]); records.set(key, structuredClone(value)); },
+    async remove(key) { events.push([key, "remove"]); records.delete(key); },
+  };
+  const data = { tasks: [], folders: [root, folder], shares: [] };
+  const host = {
+    context: { user: "me" }, storage, id: () => `id${++sequence}`, data: async () => data,
+    async apply(ops) {
+      attempts.push(ops);
+      const [op] = ops;
+      events.push([op.op, op.id]);
+      data.tasks.push({ ...op, status: "ready" });
+    },
+  };
+  const reload = () => {
+    const store = goalStore(storage, async id => {
+      const row = (await host.data()).tasks.find(task => task.id === id);
+      return row && taskView(row);
+    });
+    const resolve = (item, action = "link") => resolveCreate(storage, store, item, action);
+    return { store, creation: taskCreation(host, store), resolve };
+  };
+  return { storage, data, records, events, attempts, host, reload, ...reload() };
+}
+
+test("S05 journal precedes one native batch, then the existing link and cleanup, even on double submit", async () => {
+  const { creation, attempts, data, events, records } = fixture();
+  const first = creation.submit(draft);
+  await assert.rejects(creation.submit(draft), { code: "too_fast" });
+  await first;
+  assert.deepEqual(attempts, [[{ op: "task.create", id: "id2", title: "private title", folder_id: "chosen", due: { date: draft.due } }]]);
+  assert.deepEqual(events, [["create:id1", "verify"], ["task.create", "id2"], ["create:id1", "link"],
+    ["link:id2", undefined], ["create:id1", "remove"]]);
+  assert.equal(data.tasks.length, 1);
+  assert.equal(records.get("link:id2").resultId, "r");
+  assert.doesNotMatch(JSON.stringify([...records]), /private|chosen/);
+});
+
+test("S05 folder checks include scope, loops, archived ancestors, plugin access and shared viewers", () => {
+  const share = { folder_id: root.id, owner: "other", members: ["me"], viewers: [] };
+  const check = (parent, shares = [share], child = folder) => writableFolder({ folders: [parent, child], shares }, "me", folder.id);
+  assert.equal(check(root), folder.name);
+  assert.equal(check(root, [{ ...share, owner: "me", members: [] }]), folder.name);
+  for (const patch of [{ viewers: ["me"] }, { members: [] }]) {
+    assert.throws(() => check(root, [{ ...share, ...patch }]), { code: "folder_readonly" });
+  }
+  assert.throws(() => check({ ...root, plugin: { access: "view" } }), { code: "folder_readonly" });
+  assert.throws(() => check({ ...root, archived_at: 0 }), { code: "folder_archived" });
+  assert.throws(() => check(root, [], { ...folder, archived_at: now }), { code: "folder_archived" });
+  assert.throws(() => check({ ...root, id: "invisible" }), { code: "folder_missing" });
+  assert.throws(() => check({ ...root, parent_id: folder.id }), { code: "folder_missing" });
+});
+
+test("S05 reject invalid destinations, changed access and a failed or unacknowledged journal before apply", async () => {
+  for (const patch of [{ title: " " }, { due: "2026-02-29" }, { resultId: "other" }, { resultId: null }, { role: "bogus" }]) {
+    const { creation, events } = fixture();
+    await assert.rejects(creation.submit({ ...draft, ...patch }));
+    assert.deepEqual(events, []);
+  }
+  for (const problem of ["archive", "removed", "denied", "quota", "lost"]) {
+    const { storage, creation, records, attempts, data } = fixture();
+    const { set } = storage;
+    storage.set = async (key, value) => {
+      if (problem === "quota") throw error("invalid");
+      await set(key, value);
+      if (problem === "lost") throw error("failed");
+      if (problem === "denied") data.folders = [];
+      if (problem === "archive") records.set("goal:g", transition(goal, "archive", now + 1, [result]));
+      if (problem === "removed") records.delete("result:g:r");
+    };
+    await assert.rejects(creation.submit(draft));
+    assert.deepEqual(attempts, []);
+    assert.equal(records.has("create:id1"), false);
+  }
+});
+
+test("S05 native refusal frees a draft; an unknown outcome never matches by title or reuses an ID", async () => {
+  const { host, creation, records, data, reload } = fixture();
+  const apply = host.apply;
+  const ids = [];
+  for (const code of ["forbidden", "invalid", "not_found", "conflict", "failed"]) {
+    host.apply = async ([op]) => { ids.push(op.id); throw error(code); };
+    data.tasks = [{ ...draft, id: "same-title", title: draft.title.trim(), status: "ready" }];
+    await assert.rejects(creation.submit(draft), { code: code === "failed" ? "pending" : code === "invalid" ? "rejected" : code });
+    assert.equal(records.size, code === "failed" ? 3 : 2);
+  }
+  const { store, resolve, creation: reopened } = reload();
+  const [item] = (await store.list()).creates;
+  await assert.rejects(reopened.submit(draft), { code: "unfinished" });
+  await assert.rejects(resolve(item), { code: "unavailable" });
+  assert.equal(records.has("link:same-title"), false);
+  await resolve(item, "dismiss");
+  host.apply = apply;
+  await reopened.submit(draft);
+  assert.equal(new Set([...ids, data.tasks[1].id]).size, 6);
+});
+
+test("S05 link or checkpoint failure survives restart; lost replies and cleanup are idempotent", async () => {
+  for (const fault of ["applyReply", "checkpoint", "link", "linkReply", "cleanup"]) {
+    const { host, creation, storage, reload, data, records, attempts, events } = fixture();
+    const { apply } = host, { set, remove } = storage;
+    host.apply = async ops => { await apply(ops); if (fault === "applyReply") throw error("failed"); };
+    storage.set = async (key, value) => {
+      if (fault === "checkpoint" && value.step === "link" || fault === "link" && key.startsWith("link:")) throw error("failed");
+      await set(key, value);
+      if (fault === "linkReply" && key.startsWith("link:")) throw error("failed");
+    };
+    storage.remove = async key => { if (fault === "cleanup") throw error("failed"); await remove(key); };
+    if (fault === "applyReply") await creation.submit(draft);
+    else {
+      await assert.rejects(creation.submit(draft), { code: fault === "cleanup" ? "cleanup" : "binding" });
+      const { store, resolve } = reload();
+      const [item] = (await store.list()).creates;
+      assert.doesNotMatch(JSON.stringify(item), /private|2028-02-29/);
+      await assert.rejects(store.remove(goal), { code: "unfinished" });
+      await assert.rejects(store.removeResult(result), { code: "unfinished" });
+      storage.set = set;
+      storage.remove = remove;
+      data.tasks[0].title = "renamed after commit";
+      await resolve(item, records.has("link:id2") ? "cleanup" : "link");
+      await assert.rejects(resolve(item), { code: "conflict" });
+    }
+    assert.equal(attempts.length, 1, fault);
+    assert.equal(data.tasks.length, 1, fault);
+    assert.equal(events.filter(([key]) => key.startsWith("link:")).length, 1, fault);
+    assert.deepEqual([...records.keys()], ["goal:g", "result:g:r", "link:id2"], fault);
+  }
+});
+
+test("S05 stale recovery never overwrites a moved link, a newer journal or an unknown version", async () => {
+  const { creation, storage, records, store, resolve, attempts } = fixture();
+  storage.remove = async () => { throw error("failed"); };
+  await assert.rejects(creation.submit(draft), { code: "cleanup" });
+  const [item] = (await store.list()).creates;
+  records.delete("link:id2");
+  await assert.rejects(resolve(item, "cleanup"), { code: "conflict" });
+  assert.equal(records.has("link:id2"), false);
+  const other = { ...item.link, role: "action", resultId: null };
+  records.set("link:id2", other);
+  await assert.rejects(resolve(item), { code: "conflict" });
+  records.set("create:id1", { ...item, version: 9 });
+  await assert.rejects(resolve(item, "dismiss"), { code: "conflict" });
+  const view = await store.list();
+  assert.equal(view.invalid, 1);
+  assert.deepEqual(view.creates, []);
+  assert.deepEqual(view.links.get("id2"), other);
+  assert.equal(attempts.length, 1);
+});

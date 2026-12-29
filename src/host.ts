@@ -1,15 +1,19 @@
 import type { Context, Nt } from "@nexttodo/plugin";
 import { goalStore } from "./goals";
-import { groupLinks, taskView, validId, type TaskView } from "./links";
+import { resolveCreate, taskCreation } from "./creation";
+import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 
 // Only the appearance fields supported by API 1.2.
 export type Appearance = Pick<Context, "language" | "layout"> & {
   theme: Pick<Context["theme"], "base" | "dark">;
 };
 
-// Native tasks are read-only. Keep a view only for selected or linked tasks.
-export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "open"> = nt.ui;
+// Only the creation dialog needs the native writer. Board recovery uses storage only.
+export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "open"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
+export const createDialog = () => taskCreation(nt, store);
+export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>
+  resolveCreate(nt.storage, store, item, action);
 export const { saveLink, unlink } = store;
 export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;
@@ -41,6 +45,7 @@ export async function loadBoard(taskId?: string) {
   const tasks = new Map<string, TaskView>();
   const deleted = new Set<string>();
   watched = taskId ? new Set([taskId]) : new Set(snapshot.links.keys());
+  if (!taskId) for (const item of snapshot.creates) watched.add(item.link.taskId);
   for (const id of observedDeletes.keys()) if (!watched.has(id)) observedDeletes.delete(id);
   let readError = false;
   if (watched.size) {
@@ -106,6 +111,7 @@ export function errorKey(error: unknown) {
     case "not_found": return "missing";
     case "unavailable": return "unavailable";
     case "linked": return "linked";
+    case "unfinished": return "unfinished";
     case "forbidden": return "forbidden";
     case "too_fast": return "slowDown";
     case "unsupported": return "unsupported";

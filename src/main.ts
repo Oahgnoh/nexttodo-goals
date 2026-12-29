@@ -1,7 +1,7 @@
 import { completeGoal, progressOf, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
 import type { Mode, Result, ResultMode, Score } from "./progress";
-import { connect, errorKey, formatDate, loadBoard, readTask, store, ui, type Board } from "./host";
-import { inputsFor } from "./links";
+import { connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
+import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, icon } from "./dom";
 import { strings, type TextKey } from "./strings";
@@ -154,6 +154,53 @@ async function linkDialog(goalId?: string, resultId: string | null = null, exist
   await refresh();
 }
 
+function canCreate(goal: Goal) {
+  return !goal.summary && !board.incomplete.has(goal.id) && !board.creates.some(p => p.link.goalId === goal.id);
+}
+
+async function newTask(goalId: string, resultId: string | null = null) {
+  const saved = await ui.dialog("create-task", { title: t.createTask, args: { goalId, resultId } });
+  if (saved) taskFilter = "allTasks";
+  // A host back/exit returns null even when the native batch already committed.
+  await refresh();
+  main.querySelector(saved ? ".linked-tasks" : ".recovery")?.scrollIntoView({ block: "nearest" });
+}
+
+function recovery(item: PendingCreate) {
+  const { taskId, goalId, resultId } = item.link;
+  const owner = board.goals.find(g => g.id === goalId);
+  const child = board.results.get(goalId)?.find(r => r.id === resultId);
+  const task = board.tasks.get(taskId);
+  const current = board.links.get(taskId);
+  const linked = current && samePosition(current, item.link);
+  const conflict = !linked && (current || board.invalidLinks.has(taskId) || !owner || owner.summary ||
+    (resultId !== null && !child));
+  const label = [owner?.name, child?.title, task?.title].filter(Boolean).map(name => shortName(name!)).join(" › ");
+  const hint = linked ? t.needsCleanup : conflict ? t.createConflict : task ? t.needsLink :
+    board.deleted.has(taskId) ? t.createUndone : t.checkCreation;
+  const buttons = el("div", "actions");
+  function control(key: TextKey, action: "dismiss" | "link" | "cleanup") {
+    const button = el("button", "row-action", t[key]);
+    button.id = `${key}-${item.operationId}`;
+    button.onclick = () => void run(async () => {
+      if (action === "dismiss" && !await ui.confirm(t.dismissPrompt)) return;
+      try {
+        await recoverCreate(item, action);
+        if (action !== "dismiss") taskFilter = "allTasks";
+      } finally { await refresh(); }
+    });
+    return button;
+  }
+  if (linked) buttons.append(control("finishCreate", "cleanup"));
+  else {
+    if (!conflict) buttons.append(control(task ? "retryLink" : "checkAgain", "link"));
+    buttons.append(control("dismissCreate", "dismiss"));
+  }
+  const notice = el("section", "recovery", el("strong", "", label || t.createTask), el("p", "basis", hint), buttons);
+  notice.setAttribute("role", "status");
+  return notice;
+}
+
 async function openTask(id: string) {
   try {
     // Scope or deletion may have changed since the last draw. Never navigate by an unchecked stored ID.
@@ -194,6 +241,7 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
     document.getElementById(row.id)?.scrollIntoView({ block: "nearest" });
   }
   const actions = el("div", "result-actions");
+  if (canCreate(goal)) actions.append(control("createTask", () => void run(() => newTask(goal.id, id))));
   if (progress.kind === "tasks") actions.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
   if (progress.kind === "milestone" && goal.status === "active") {
     const reached = progress.doneAt !== null;
@@ -324,7 +372,12 @@ function details(goal: Goal) {
   }
   if (!goal.summary || links.length) {
     const bar = el("div", "pair", el("h2", "", t.taskList, ` · ${links.length}`));
-    if (!goal.summary) bar.append(action("linkTask", "plus", () => void run(() => linkDialog(goal.id)), "tonal"));
+    if (!goal.summary) {
+      const choices = el("div", "actions");
+      if (canCreate(goal)) choices.append(action("createTask", "plus", () => void run(() => newTask(goal.id)), "tonal"));
+      choices.append(action("linkTask", "link", () => void run(() => linkDialog(goal.id))));
+      bar.append(choices);
+    }
     const section = el("section", "linked-tasks", bar);
     if (goal.summary) section.append(el("p", "basis", t.liveLinks));
     if (links.length) section.append(taskList(t, board, links, items, taskFilter, {
@@ -396,6 +449,9 @@ function draw() {
       await store.retryRemoval(board.cleanup[0]);
       await refresh();
     }))));
+    for (const item of board?.creates ?? []) {
+      if (!active || active.id === item.link.goalId) body.append(recovery(item));
+    }
     body.append(!records ? el("p", "muted", t.loading) : active ? details(active) : overview(records));
   }
   main.replaceChildren(body);

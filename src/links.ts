@@ -11,6 +11,23 @@ export type Link = {
   role: "count" | "action";
   linkedAt: number;
 };
+// This is a journal, not a task draft. Even an interrupted operation contains no task text.
+export type PendingCreate = {
+  version: 1;
+  operationId: string;
+  folderId: string;
+  step: "verify" | "link";
+  link: Link;
+};
+export const createPrefix = "create:";
+
+export function isPending(value: unknown, operationId: string): value is PendingCreate {
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 5) return false;
+  const item = value as PendingCreate;
+  return item.version === 1 && validId(operationId) && item.operationId === operationId && validId(item.folderId) &&
+    (item.step === "verify" || item.step === "link") && isLink(item.link, item.link?.taskId);
+}
+
 export type TaskView = {
   id: string;
   title: string;
@@ -36,7 +53,7 @@ export function samePosition(a: Link, b: Link) {
   return a.taskId === b.taskId && a.goalId === b.goalId && a.resultId === b.resultId && a.role === b.role;
 }
 
-export function canCount(goal: Goal, result: Result | undefined, task: TaskView) {
+export function canCount(goal: Goal, result: Result | undefined, task: Pick<TaskView, "repeating">) {
   if (task.repeating) return false;
   if (!result) return goal.progress?.kind === "tasks";
   return goal.progress?.kind === "results" && result.goalId === goal.id && result.progress.kind === "tasks";

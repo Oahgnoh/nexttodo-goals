@@ -1,5 +1,5 @@
 import type { FolderColor, FolderIcon, Nt } from "@nexttodo/plugin";
-import { canCount, isLink, samePosition, validId, type Link, type TaskView } from "./links.ts";
+import { canCount, createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate, type TaskView } from "./links.ts";
 import { evaluate, validMode, validResultMode, type Evaluation, type Inputs, type Mode, type Result, type ResultMode, type Score } from "./progress.ts";
 
 export type GoalFields = {
@@ -30,7 +30,7 @@ export type Goal = GoalFields & {
 };
 export type Transition = "pause" | "resume" | "archive" | "restore";
 
-function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "linked" | "unavailable"): never {
+function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "linked" | "unavailable" | "unfinished"): never {
   throw Object.assign(new Error(code), { code });
 }
 
@@ -230,11 +230,13 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
   const prefix = "goal:";
   const linkPrefix = "link:";
   async function list() {
-    const keys = (await storage.keys()).filter(key => key.startsWith(prefix) || key.startsWith("result:") || key.startsWith(linkPrefix));
+    const keys = (await storage.keys()).filter(key => key.startsWith(prefix) || key.startsWith("result:") ||
+      key.startsWith(linkPrefix) || key.startsWith(createPrefix));
     const records = await Promise.all(keys.map((key) => storage.get(key)));
     const goals: Goal[] = [];
     const results = new Map<string, Result[]>();
     const links = new Map<string, Link>();
+    const creates: PendingCreate[] = [];
     const invalidLinks = new Set<string>();
     const incomplete = new Set<string>();
     const cleanup: string[] = [];
@@ -242,6 +244,11 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     records.forEach((record, i) => {
       if (record === undefined) return; // Deleted between keys() and get().
       const key = keys[i];
+      if (key.startsWith(createPrefix)) {
+        if (isPending(record, key.slice(createPrefix.length))) creates.push(record);
+        else invalid++;
+        return;
+      }
       if (key.startsWith(linkPrefix)) {
         const id = key.slice(linkPrefix.length);
         if (isLink(record, id)) links.set(id, record);
@@ -289,7 +296,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         invalid++;
       }
     }
-    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks };
+    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks, creates };
   }
 
   async function get(id: string): Promise<Goal | undefined> {
@@ -308,6 +315,15 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       return row;
     }));
     return rows.sort(compareResults);
+  }
+
+  async function checkNoCreate(goalId: string, resultId?: string) {
+    const keys = (await storage.keys()).filter(key => key.startsWith(createPrefix));
+    for (const key of keys) {
+      const item = await storage.get(key);
+      if (isPending(item, key.slice(createPrefix.length)) && item.link.goalId === goalId &&
+          (resultId === undefined || item.link.resultId === resultId)) fail("unfinished");
+    }
   }
 
   // Serialize this page's writes. The SDK offers no cross-device compare-and-swap.
@@ -338,6 +354,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (!current && previous) fail("not_found");
       if (current && (!previous || !same(current, previous))) fail("conflict");
       if (current && !compatible(current.progress, next.progress)) fail("conflict");
+      if (next.summary && !current?.summary) await checkNoCreate(next.id);
       // A confirmation dialog may have stayed open while another frame edited a child.
       if (next.summary && !current?.summary && next.progress?.kind === "results" &&
           !same(next.summary.results, await getResults(next.id))) fail("conflict");
@@ -375,6 +392,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       const key = resultPrefix(previous.goalId) + previous.id;
       if (!same(await storage.get(key), previous)) fail("conflict");
       await resultParent(previous.goalId);
+      await checkNoCreate(previous.goalId, previous.id);
       if ((await linksFor(previous.goalId)).some(link => link.resultId === previous.id)) fail("linked");
       await storage.remove(key);
     });
@@ -392,14 +410,19 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     return links;
   }
 
+  async function linkTarget(goalId: string, resultId: string | null) {
+    const parent = await get(goalId);
+    if (!parent || parent.summary) fail("conflict");
+    const result = resultId === null ? undefined : (await getResults(goalId)).find(r => r.id === resultId);
+    if (resultId !== null && !result) fail("conflict");
+    return { parent, result };
+  }
+
   function saveLink(next: Link, previous?: Link) {
     return write(async () => {
       if (!isLink(next, next.taskId) || (previous && !isLink(previous, next.taskId))) fail("invalid");
       const { taskId, goalId, resultId } = next;
-      const parent = await get(goalId);
-      if (!parent || parent.summary) fail("conflict");
-      const result = resultId === null ? undefined : (await getResults(goalId)).find(r => r.id === resultId);
-      if (resultId !== null && !result) fail("conflict");
+      const { parent, result } = await linkTarget(goalId, resultId);
       const task = await readTask?.(taskId);
       if (!task || task.id !== taskId) fail("unavailable");
       if (next.role === "count" && !canCount(parent, result, task)) fail("conflict");
@@ -441,6 +464,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       const current = await get(previous.id);
       if (!current) fail("not_found");
       if (!same(current, previous)) fail("conflict");
+      await checkNoCreate(previous.id);
       const [results, links] = await Promise.all([getResults(previous.id), linksFor(previous.id)]);
       if (!results.length && !links.length) return storage.remove(prefix + previous.id);
       await storage.set(prefix + previous.id, { version: 2, id: previous.id, deleting: true });
@@ -448,6 +472,6 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  return { list, get, save, remove, getResults, saveResult, removeResult, saveLink, unlink,
+  return { list, get, save, remove, getResults, saveResult, removeResult, saveLink, unlink, linkTarget, checkNoCreate,
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };
 }
