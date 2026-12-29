@@ -1,0 +1,28 @@
+main {
+  display: grid;
+  place-items: center;
+  min-block-size: 100vh;
+  padding: var(--nt-space) var(--nt-space) 12vh;
+}
+
+main[data-layout="wide"] {
+  padding-inline: calc(2 * var(--nt-space));
+  padding-block-end: 18vh;
+}
+
+nt-empty {
+  min-inline-size: 0;
+  max-inline-size: 32em;
+  overflow-wrap: anywhere;
+}
+
+#message {
+  font-size: calc(var(--nt-font-size) * 1.125);
+  font-weight: var(--nt-title-weight);
+  color: var(--nt-text);
+}
+
+[slot="sub"] {
+  font-size: calc(var(--nt-font-size) * 0.9);
+  color: var(--nt-text-variant);
+}
