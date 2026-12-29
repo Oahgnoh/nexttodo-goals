@@ -3,6 +3,8 @@ import type { Mode, Result, ResultMode, Score } from "./progress";
 import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showEntry, store, ui, type Board } from "./host";
 import { blocked, nextAction } from "./next";
 import { actionButton, reasonText } from "./next-view";
+import { healthOf, type Health } from "./health";
+import { healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
 import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { isNumeric, type Entry } from "./entries";
@@ -16,6 +18,7 @@ const main = document.querySelector("main")!;
 const landscape = document.querySelector<HTMLTemplateElement>("#landscape")!;
 const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
 let t = strings.zh;
+let healthText = healthStrings.zh;
 let board: Board;
 let taskFilter: TaskFilter = "allTasks";
 const pageSize = 5;
@@ -71,10 +74,10 @@ function scoreText(score: Score) {
   return score.percent === null ? t.unset : `${score.percent}%`;
 }
 
-function track(score: Score) {
+function track(percent: number) {
   const rail = el("span", "track");
   const fill = el("span", "fill");
-  fill.style.width = `${score.percent ?? 0}%`;
+  fill.style.width = `${percent}%`;
   rail.append(fill);
   rail.setAttribute("aria-hidden", "true");
   return rail;
@@ -107,14 +110,18 @@ function showStep(goal: Goal, evaluation: ReturnType<typeof viewOf>["evaluation"
 }
 
 function tile(goal: Goal) {
-  const { evaluation } = viewOf(goal);
+  const view = viewOf(goal);
+  const { evaluation } = view;
   const { score } = evaluation;
   const title = el("span", "goal-name", goal.name);
   const progress = goal.summary?.legacy?.result ?? (goal.progress || score.state === "incomplete" ? scoreText(score) : t.unconfigured);
   const meta = el("span", "meta", el("span", "date", icon("calendar"), day(goal.due, t.noDue)),
     el("span", score.percent === null ? "muted" : "percentage", progress));
   const copy = el("span", "tile-copy", title, meta);
-  if (score.percent !== null) copy.append(track(score));
+  if (score.percent !== null) copy.append(track(score.percent));
+  const health = healthOf(goal, view, board);
+  const hint = health && healthSummary(healthText, health);
+  if (hint) copy.append(el("span", "health-summary", hint));
   if (score.achieved && goal.status === "active" && !goal.summary) copy.append(el("span", "met", t.ready));
   const button = el("button", "tile", crest(goal), copy, icon("chevron-right"));
   button.id = `goal-${goal.id}`;
@@ -298,7 +305,7 @@ async function openTask(id: string) {
   }
 }
 
-function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
+function resultRow(goal: Goal, items: Result[], index: number, score: Score, health?: Health) {
   const item = items[index];
   const { progress, id } = item;
   const row = el("article", "result");
@@ -309,9 +316,13 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
   const title = el("h3", "", item.title);
   const value = el("span", "percentage", scoreText(score));
   row.append(meta, el("div", "pair", title, value));
-  if (score.percent !== null && progress.kind !== "milestone") row.append(track(score));
+  if (score.percent !== null && progress.kind !== "milestone") row.append(track(score.percent));
   row.append(el("p", "basis", caption(progress, score)));
   if (goal.summary) return row;
+  if (health?.dueMilestones.has(id)) {
+    row.append(el("p", "health-flag", item.due === board.clock.day ? healthText.due : healthText.late));
+  }
+  if (health?.phase === "active") showAdvice(healthText, row, progress, score, board.clock.day, goal.due, item.due);
 
   function control(key: TextKey, onClick: () => void) {
     const button = el("button", `row-action ${key}`, t[key]);
@@ -375,7 +386,9 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score) {
 
 function details(goal: Goal) {
   const archived = goal.archivedAt !== null;
-  const { results: items, evaluation, legacy } = viewOf(goal);
+  const view = viewOf(goal);
+  const { results: items, evaluation, legacy } = view;
+  const health = healthOf(goal, view, board);
   const { score, parts } = evaluation;
   const links = board.byGoal.get(goal.id) ?? [];
   const entries = board.entries.get(goal.id) ?? [];
@@ -411,8 +424,12 @@ function details(goal: Goal) {
   if (mode) {
     const panel = el("section", "score-panel", el("div", "pair", el("h2", "", t[mode.kind]),
       el("strong", "percentage", scoreText(score))));
-    if (score.percent !== null) panel.append(track(score));
+    if (score.percent !== null) panel.append(track(score.percent));
     if (score.state !== "incomplete") panel.append(el("p", "basis", caption(mode, score)));
+    if (health) {
+      showHealth(healthText, panel, goal, health, track);
+      if (health.phase === "active") showAdvice(healthText, panel, mode, score, board.clock.day, goal.due);
+    }
     if (isNumeric(mode) && !goal.summary && goal.status === "active") {
       panel.append(action("logEntry", "plus", () => void run(() => entryDialog(goal.id, null)), "tonal"));
     }
@@ -459,7 +476,7 @@ function details(goal: Goal) {
     if (!goal.summary && !board.incomplete.has(goal.id)) bar.append(action("addResult", "plus", () => void run(() => resultDialog(goal.id)), "tonal"));
     const section = el("section", "result-list", bar);
     if (!items.length && !goal.summary && !board.incomplete.has(goal.id)) section.append(el("p", "basis", t.emptyResults));
-    items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index])));
+    items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index], health)));
     page.append(el("nt-card", "", section));
   }
   if (isNumeric(mode) || items.some(r => isNumeric(r.progress))) page.append(recentEntries(goal, items, entries));
@@ -608,6 +625,7 @@ async function run(task: () => Promise<void>) {
 connect(main, ({ language, layout, theme }) => {
   const changed = t !== strings[language];
   t = strings[language];
+  healthText = healthStrings[language];
   document.title = t.title;
   main.setAttribute("aria-label", t.title);
   if (changed) dates.clear();

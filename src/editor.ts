@@ -12,6 +12,8 @@ const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
 const start = document.querySelector<HTMLInputElement>("#start")!;
 const due = document.querySelector<HTMLInputElement>("#due")!;
+const pace = document.querySelector<HTMLSelectElement>("#pace")!;
+const whole = document.querySelector<HTMLInputElement>("#whole")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
 const mode = document.querySelector<HTMLSelectElement>("#mode")!;
 const help = document.getElementById("mode-help")!;
@@ -78,7 +80,7 @@ function readProgress(): { progress: Progress } | { problem: EditorKey; control:
   if (to === from) return { problem: "equalTarget", control: target };
   if (kind === "sum" && to < from) return { problem: "increasing", control: target };
   if (!scale) return { problem: "unitRequired", control: unit };
-  return { progress: { kind, start: from, target: to, unit: scale } };
+  return { progress: { kind, start: from, target: to, unit: scale, ...(whole.checked ? { wholeUnits: true } : {}) } };
 }
 
 function impact(next: Progress, compact = false) {
@@ -108,7 +110,9 @@ function labels() {
   description.placeholder = t.optional;
   for (const option of mode.options) option.text = option.value ? t[option.value as Mode["kind"] | ResultMode["kind"]] : t.unconfigured;
   mode.disabled = !!configured || pending || saved;
+  pace.disabled = whole.disabled = pending || saved;
   measurement.hidden = mode.value !== "sum" && mode.value !== "latest";
+  document.getElementById("whole-label")!.hidden = measurement.hidden;
   help.textContent = t.help[mode.value as keyof typeof t.help];
   help.hidden = !help.textContent;
   lock.hidden = !configured;
@@ -130,7 +134,7 @@ function labels() {
   cancel.textContent = saved ? t.close : t.cancel;
   for (const button of [save, cancel]) button.toggleAttribute("disabled", pending);
   for (const control of fields.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea")) {
-    control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit));
+    if (control !== whole) control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit));
   }
   for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved;
 }
@@ -182,6 +186,7 @@ async function load() {
         description.value = owner.description;
         start.value = owner.start ?? "";
         due.value = owner.due ?? "";
+        pace.value = owner.evenPace ? "even" : "deadlines";
         appearance = { icon: owner.icon, color: owner.color };
         configured = owner.progress;
       }
@@ -194,6 +199,7 @@ async function load() {
       baseline.value = String(configured.start);
       target.value = String(configured.target);
       unit.value = configured.unit;
+      whole.checked = !!configured.wholeUnits;
     }
     fields.hidden = false;
     name.focus();
@@ -242,7 +248,7 @@ async function submit() {
         previousResult, summary ? entries : undefined);
     } else {
       if (progress?.kind === "milestone") { issue = "conflict"; return; }
-      const values = { ...changes, progress };
+      const values = { ...changes, progress, evenPace: pace.value === "even" };
       // Retain the same ID and timestamp on an identical retry, even after a lost reply.
       const key = JSON.stringify(values);
       if (lastAttempt?.draft !== key) {
@@ -274,7 +280,7 @@ fields.addEventListener("focusin", ({ target }) => {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) lastInput = target;
 });
 fields.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement) {
+  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target !== whole) {
     event.preventDefault();
     void submit();
   }

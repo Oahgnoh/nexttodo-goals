@@ -63,12 +63,16 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
   for (const id of observedDeletes.keys()) if (!watched.has(id)) observedDeletes.delete(id);
   let readError = false;
   let fixed: string | undefined;
-  if (watched.size) {
+  // Even a goal with no native tasks can have a deadline or dated progress.
+  const daily = nt.context.place === "page" && snapshot.goals.some(g =>
+    g.status === "active" && !g.summary && g.progress && (g.start || g.due ||
+      snapshot.entries.has(g.id) || snapshot.results.has(g.id) || g.progress.kind === "tasks"));
+  if (watched.size || daily) {
     const started = ++sequence;
     try {
       const data = await nt.data();
       fixed = data.prefs?.fixed_time_zone;
-      for (const task of data.tasks) {
+      for (const task of watched.size ? data.tasks : []) {
         if (!watched.has(task.id)) continue;
         // A read started before a deletion must not cancel that newer signal.
         if ((observedDeletes.get(task.id) ?? 0) > started) continue;
@@ -76,15 +80,15 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
         tasks.set(task.id, taskView(task));
       }
       for (const id of observedDeletes.keys()) deleted.add(id);
-      if (!taskId) annotateTasks(data, tasks);
+      if (!taskId && tasks.size) annotateTasks(data, tasks);
     } catch {
       tasks.clear();
       observedDeletes.clear();
-      readError = true;
+      readError = watched.size > 0;
     }
   }
   return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError,
-    ...actionClock(tasks.values(), fixed) };
+    ...actionClock(tasks.values(), fixed, Date.now(), daily) };
 }
 
 // Coalesce data bursts for both surfaces. A late reply from a hidden frame

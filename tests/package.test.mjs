@@ -73,6 +73,9 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   assert.match(backgroundHtml, /<script type="module">/);
   assert.match(backgroundHtml, /\.badges/);
   assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create/);
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml]) {
+    assert.doesNotMatch(page, /\bnt\.(?:notify|ai)\b/);
+  }
   for (const bytes of Object.values(files)) {
     assert.doesNotMatch(strFromU8(bytes), /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
   }
@@ -1986,4 +1989,164 @@ test("S09 from empty: 300 pages and a review through Goals, Next, task details, 
   assert.deepEqual(original.dependencies, dependencies);
   assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
   t.diagnostic("A → B → A → B at 25%; 300 pages + B 100% → undo B 50% → confirmed 100%; 3 scenes × 48 contexts");
+});
+
+const paceDates = { start: "2027-01-26", due: "2027-02-04" };
+const paceTime = new Date("2027-02-01T02:00:00Z");
+async function paceHost(t, midnight = false) {
+  const host = await start(t);
+  if (midnight) await host.page.clock.install({ time: new Date("2027-01-31T15:59:00Z") });
+  else await host.page.clock.setFixedTime(paceTime);
+  await host.frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  return host;
+}
+
+test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reload and remote corrections", async t => {
+  const host = await paceHost(t);
+  let frame = host.frame;
+  const form = await open(host);
+  assert.equal(await form.inputValue("#pace"), "deadlines");
+  await form.fill("#name", "跑步");
+  await form.selectOption("#mode", "sum");
+  for (const [id, value] of Object.entries({ ...paceDates, baseline: "0", target: "100", unit: "公里" })) {
+    await form.fill(`#${id}`, value);
+  }
+  await saveForm(host, form);
+  const log = await logForm(host);
+  await fillEntry(log, 40, "2027-01-31", "08:00");
+  await saveEntry(host, log);
+  await waitScore(frame, "40%");
+  assert.equal(await frame.locator(".health").count(), 0);
+  const change = await open(host, "edit");
+  await change.focus("#pace");
+  await change.selectOption("#pace", "even");
+  await change.evaluate(() => mockNt.failNext("set"));
+  await click(change, "save");
+  await change.waitForSelector("#error");
+  assert.equal(await focus(change), "pace");
+  assert.equal(await change.inputValue("#pace"), "even");
+  await saveForm(host, change);
+  await waitText(frame, ".pace-status", "落后 20 个百分点");
+  assert.match(await frame.innerText(".health"), /已过 6 \/ 10 天[\s\S]*60%[\s\S]*不超过 10 个百分点/);
+  assert.deepEqual(await frame.locator(".score-panel .fill").evaluateAll(rows => rows.map(r => r.style.width)), ["40%", "60%"]);
+  const data = await snapshot(frame);
+  const key = Object.keys(data).find(k => k.startsWith("goal:"));
+  const entryKey = Object.keys(data).find(k => k.startsWith("entry:"));
+  const goal = data[key];
+  assert.equal(goal.evenPace, true);
+  assert.equal(goal.health, undefined);
+  frame = await host.reload();
+  await waitText(frame, ".health-summary", "落后 20 个百分点");
+  await click(frame, `goal-${goal.id}`);
+  const remote = { ...goal, due: "2027-02-09" };
+  await seedData(frame, { [key]: remote, [entryKey]: { ...data[entryKey], value: 64 } });
+  await waitScore(frame, "64%");
+  assert.match(await frame.innerText(".remaining"), /还剩 36 公里 · 含今天还剩 9 天[\s\S]*建议每天 4 公里/);
+  await act(frame, "pause");
+  assert.equal(await frame.locator(".health,.remaining").count(), 0);
+  await act(frame, "resume");
+  await waitText(frame, ".daily", "4 公里");
+  await act(frame, "archive");
+  assert.equal(await frame.locator(".health,.remaining").count(), 0);
+  await act(frame, "restore");
+  const edit = await open(host, "edit");
+  assert.equal(await edit.inputValue("#pace"), "even");
+  await edit.selectOption("#pace", "deadlines");
+  await click(edit, "clear-due");
+  await saveForm(host, edit);
+  await waitText(frame, ".facts", "无截止日期");
+  assert.equal(await frame.locator(".health,.daily").count(), 0);
+  assert.equal(await frame.innerText(".remaining"), "还剩 36 公里");
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("S10 deadline-only milestones, remaining per result, scoped task activity, wait, undo and recovery", async t => {
+  const host = await paceHost(t);
+  const { frame } = host;
+  const stage = (id, due) => ({ ...submission, id, title: id, due, progress: { kind: "milestone", doneAt: null } });
+  const done = { ...a, done_at: Date.parse("2027-01-24T15:59:00Z") };
+  const records = { "goal:h": { ...combo, start: "2027-01-10", due: "2027-02-03" }, "result:h:submit": submission,
+    "result:h:late": stage("late", "2027-01-31"), "result:h:now": stage("now", "2027-02-01"),
+    "result:h:future": stage("future", "2027-02-02"), "result:h:open": stage("open", null),
+    "link:a": { ...rowLink("a"), goalId: "h", resultId: "submit" },
+    "link:b": { ...rowLink("b"), goalId: "h", resultId: "submit" } };
+  await native(frame, [done, b]);
+  await seedData(frame, records);
+  await waitText(frame, ".health-summary", "2 个里程碑到期未达");
+  await click(frame, "goal-h");
+  assert.match(await frame.innerText(".health"), /临近截止 · 含今天还剩 3 天[\s\S]*停滞.*7 个完整自然日/);
+  assert.equal(await frame.locator(".result .health-flag").count(), 2);
+  assert.match(await frame.innerText("#result-late"), /已逾期/);
+  assert.match(await frame.innerText("#result-now"), /今日到期/);
+  assert.match(await frame.innerText("#result-submit .daily"), /1 项.*向上取整/);
+  assert.match(await frame.innerText(".step-hint"), /等待中/);
+  assert.equal(await frame.locator(".time-percent,.pace-status").count(), 0);
+  await native(frame, [b]);
+  await waitScore(frame, "数据不完整");
+  assert.equal(await frame.locator(".health,.remaining,.health-flag").count(), 0);
+  await native(frame, [done, b]);
+  await waitText(frame, ".health", "停滞");
+  await native(frame, [{ ...a, status: "waiting" }, b]);
+  await waitText(frame, "#result-submit .remaining", "还剩 2 项");
+  assert.doesNotMatch(await frame.innerText(".health"), /停滞/);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await act(frame, "toggle-late");
+  await waitText(frame, ".health", "1 个里程碑到期未达");
+  await act(frame, "toggle-late");
+  await waitText(frame, ".health", "2 个里程碑到期未达");
+  assert.deepEqual(await snapshot(frame), records);
+});
+
+test("S10 unlinked goal crosses local midnight, changes time zone and refreshes on resume", async t => {
+  const { page, frame } = await paceHost(t, true);
+  const goal = { ...reading, ...paceDates, evenPace: true };
+  await seedData(frame, { "goal:q": goal });
+  await click(frame, "goal-q");
+  await waitText(frame, ".time-percent", "50%");
+  await page.clock.fastForward(70_000);
+  await waitText(frame, ".time-percent", "60%");
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "America/Los_Angeles" }));
+  await waitText(frame, ".time-percent", "50%");
+  await page.clock.setSystemTime(new Date("2027-02-04T20:00:00Z"));
+  await resumeBackground(frame);
+  await waitText(frame, ".health-flag", "还剩 1 天");
+  await page.clock.fastForward(24 * 3_600_000);
+  await waitText(frame, ".pace-status", "已逾期");
+  assert.equal(await frame.innerText(".time-percent"), "100%");
+  assert.equal(await frame.locator(".daily").count(), 0);
+  assert.deepEqual(await snapshot(frame), { "goal:q": goal });
+});
+
+test("S10 visual matrix: dual progress, long quantities, pace controls, and 120 goal summaries", async t => {
+  const host = await paceHost(t);
+  const { frame } = host;
+  const goal = { ...reading, ...paceDates, evenPace: true };
+  const many = Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`goal:q${i}`, {
+    ...goal, id: `q${i}`, name: i % 2 ? longName : `计划 ${i}`, due: "2027-02-02",
+  }]));
+  await seedData(frame, many);
+  await frame.waitForSelector("#goal-q119");
+  await matrix(host, frame, "health summaries", (s, _, where) => assert.equal(s.rows, 120, where));
+  assert.equal(await frame.locator(".health-summary").count(), 120);
+  await seedData(frame, { "goal:q": goal });
+  await click(frame, "goal-q");
+  await matrix(host, frame, "pace detail", (s, _, where) => assert.equal(s.percentage, "0%", where));
+  assert.match(await frame.innerText(".health"), /Time elapsed[\s\S]*Behind 60 percentage points/);
+  const form = await open(host, "edit");
+  await form.focus("#whole");
+  await form.press("#whole", "Space");
+  assert.equal(await form.isChecked("#whole"), true);
+  await matrix(host, form, "pace editor", (s, _, where) => assert.equal(s.draft, goal.name, where));
+  await saveForm(host, form);
+  assert.equal((await snapshot(frame))["goal:q"].progress.wholeUnits, true);
+  await seedData(frame, { "goal:q": { ...goal, name: longName, progress: { ...pageMode, unit: "VeryLongUnit".repeat(40) } } });
+  await waitText(frame, ".daily", "VeryLongUnit");
+  await matrix(host, frame, "long quantity", (s, _, where) => assert.equal(s.scrolled, true, where));
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  assert.equal(await frame.evaluate(() => {
+    document.documentElement.style.fontSize = "24px";
+    return document.documentElement.scrollWidth <= innerWidth;
+  }), true);
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "goal-q");
 });

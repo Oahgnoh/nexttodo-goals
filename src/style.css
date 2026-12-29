@@ -107,6 +107,16 @@ dd { text-align: end; }
 .entry .actions { justify-content: flex-end; }
 .row-action.logEntry { background: var(--nt-primary-container); color: var(--nt-on-primary-container); }
 .score-panel strong { font-size: 1.35rem; }
+.health-summary, .health, .health-flag, .remaining {
+  display: block; margin-top: var(--half); line-height: 1.5; font-size: .9rem; font-variant-numeric: tabular-nums;
+}
+.health-summary, .health-flag { color: var(--nt-text); font-weight: 500; }
+.health-summary { font-size: .82rem; }
+.health .fill { background: var(--nt-text-variant); }
+.health .time-percent { font-size: 1rem; }
+.pace-status { margin-top: var(--half); font-weight: 600; }
+.remaining { padding: var(--half) var(--gap); background: var(--nt-surface-container); border-radius: var(--nt-radius-small); }
+.daily { display: block; font-weight: 600; color: var(--nt-primary); }
 .basis, .snapshot, .result-meta { font-size: .85rem; color: var(--nt-text-variant); line-height: 1.5; }
 .basis, .finish, .met { margin-top: var(--half); }
 .met { color: var(--nt-primary); display: block; font-size: .86rem; }

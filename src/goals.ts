@@ -10,6 +10,7 @@ export type GoalFields = {
   due: string | null;
   icon: FolderIcon | null;
   color: FolderColor | null;
+  evenPace?: boolean;
   progress?: Mode | null;
 };
 
@@ -108,6 +109,7 @@ function isGoal(value: unknown, id: string): value is Goal {
   const goal = value as Goal;
   const { version, description, color, icon, createdAt, updatedAt, archivedAt, status } = goal;
   if (version !== 2 || (goal.progress !== null && !validMode(goal.progress)) || !validId(id) || goal.id !== id || validate(goal)) return false;
+  if (goal.evenPace !== undefined && typeof goal.evenPace !== "boolean") return false;
   if (typeof description !== "string" || (icon !== null && !icons.has(icon))) return false;
   if (color !== null && !colors.has(color) && !(typeof color === "string" && /^#[a-f\d]{6}$/i.test(color))) return false;
   if (!timestamp(createdAt) || !timestamp(updatedAt) || updatedAt < createdAt) return false;
@@ -137,8 +139,8 @@ function checked(goal: Goal): Goal {
 }
 
 // A form may have been populated from a complete Goal. Never spread its lifecycle fields.
-function editable({ name, description, start, due, icon, color }: GoalFields): GoalFields {
-  return { name: name.trim(), description, start, due, icon, color };
+function editable({ name, description, start, due, icon, color, evenPace }: GoalFields): GoalFields {
+  return { name: name.trim(), description, start, due, icon, color, ...(evenPace === undefined ? {} : { evenPace }) };
 }
 
 export function createGoal(id: string, fields: GoalFields, now: number): Goal {

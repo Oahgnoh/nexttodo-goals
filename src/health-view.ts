@@ -1,0 +1,80 @@
+import { el } from "./dom";
+import type { Goal } from "./goals";
+import { advice, type Health } from "./health";
+import type { Mode, ResultMode, Score } from "./progress";
+
+const zh = {
+  time: (n: number, total: number) => `时间进度 · 已过 ${n} / ${total} 天`,
+  rule: "均匀推进：起止日都算在内，只计已过整天。结果与时间相差不超过 10 个百分点为正常。",
+  dates: "均匀推进需要开始和截止日期，暂不比较。", sameDay: "同日目标不比较进度。",
+  upcoming: "尚未开始", overdue: "已逾期", near: "临近截止", stalled: "停滞",
+  ahead: "领先", behind: "落后", onTrack: "正常", points: "个百分点",
+  milestones: (n: number) => `${n} 个里程碑到期未达`, due: "今日到期，尚未达成", late: "已逾期，尚未达成",
+  days: (n: number) => `含今天还剩 ${n} 天`,
+  idle: (date: string, n: number) => `最近进展 ${date}，已连续 ${n} 个完整自然日无进展。`,
+  tasks: (_n: number) => "项", remaining: "还剩", decrease: "还需减少", rounded: "向上取整",
+  daily: (v: string) => `若均分，建议每天 ${v}`,
+};
+const en: typeof zh = {
+  time: (n, total) => `Time elapsed · ${n} / ${total} days`,
+  rule: "Even pace counts full days elapsed, with both dates in the total. A gap of up to 10 percentage points either way is on track.",
+  dates: "Even pace needs both a start and a due date to compare progress.", sameDay: "No pace comparison for a single-day goal.",
+  upcoming: "Not started", overdue: "Overdue", near: "Due soon", stalled: "Stalled",
+  ahead: "Ahead", behind: "Behind", onTrack: "On track", points: "percentage points",
+  milestones: n => `${n} unmet milestone${n === 1 ? "" : "s"} due`, due: "Not reached · deadline is today", late: "Overdue, not reached",
+  days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
+  idle: (date, n) => `Last progress: ${date}. No progress for ${n} full calendar days.`,
+  tasks: n => n === 1 ? "task" : "tasks", remaining: "Remaining:", decrease: "Decrease needed:", rounded: "rounded up",
+  daily: v => `Even split: ${v} per day`,
+};
+export const healthStrings = { zh, en };
+type Labels = typeof zh;
+
+function verdict(t: Labels, health: Health) {
+  const { phase, comparison } = health;
+  if (phase !== "active") return t[phase];
+  if (!comparison) return;
+  const { status, points } = comparison;
+  const amount = Math.abs(points);
+  const rounded = Number(amount.toFixed(2));
+  // Don't render a just-outside gap as an apparently inclusive boundary.
+  const value = status !== "onTrack" && rounded === 10 ? ">10" : rounded;
+  if (status === "onTrack") return `${t.onTrack} (${rounded && points > 0 ? "+" : ""}${Number(points.toFixed(2))} ${t.points})`;
+  return `${t[status]} ${value} ${t.points}`;
+}
+
+export function healthSummary(t: Labels, health: Health) {
+  return [verdict(t, health), health.near && t.near, health.stalled && t.stalled,
+    health.dueMilestones.size ? t.milestones(health.dueMilestones.size) : null].filter(Boolean).join(" · ");
+}
+
+export function showHealth(t: Labels, panel: HTMLElement, goal: Goal, health: Health, track: (percent: number) => HTMLElement) {
+  const { time, comparison, near, stalled, dueMilestones } = health;
+  const section = el("div", "health");
+  if (time) {
+    section.append(el("div", "pair", el("span", "", t.time(time.elapsed, time.total)),
+      el("strong", "time-percent", `${time.percent}%`)), track(time.percent));
+  } else if (goal.evenPace) section.append(el("p", "basis", goal.start && goal.due ? t.sameDay : t.dates));
+  const status = verdict(t, health);
+  if (status) section.append(el("p", "pace-status", status));
+  if (comparison) section.append(el("p", "basis", t.rule));
+  if (near) section.append(el("p", "health-flag", `${t.near} · ${t.days(near)}`));
+  if (dueMilestones.size) section.append(el("p", "health-flag", t.milestones(dueMilestones.size)));
+  if (stalled) section.append(el("p", "health-flag", `${t.stalled} · ${t.idle(stalled.since, stalled.days)}`));
+  if (section.childElementCount) panel.append(section);
+}
+
+export function showAdvice(t: Labels, container: HTMLElement, mode: Mode | ResultMode, score: Score,
+    today: string, due: string | null, childDue?: string | null) {
+  const split = advice(mode, score, today, due, childDue);
+  if (!split) return;
+  const { amount, left, daily, whole, decrease } = split;
+  const quantity = (value: number) => `${value} ${"unit" in mode ? mode.unit : t.tasks(value)}`;
+  const line = el("p", "remaining", `${decrease ? t.decrease : t.remaining} ${quantity(amount)}`);
+  if (daily && left) {
+    const value = whole || Number.isInteger(daily) ? daily : Number(daily.toPrecision(4));
+    const rounded = whole && daily !== amount / left ? ` (${t.rounded})` : "";
+    line.append(` · ${t.days(left)}`, el("span", "daily", t.daily(`${value !== daily ? "≈" : ""}${quantity(value)}`) + rounded));
+  }
+  container.append(line);
+}

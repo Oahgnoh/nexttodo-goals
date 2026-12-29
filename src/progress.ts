@@ -1,4 +1,4 @@
-export type Numeric = { kind: "sum" | "latest"; start: number; target: number; unit: string };
+export type Numeric = { kind: "sum" | "latest"; start: number; target: number; unit: string; wholeUnits?: boolean };
 export type Simple = { kind: "tasks" } | Numeric;
 export type Mode = Simple | { kind: "results" };
 export type ResultMode = Simple | { kind: "milestone"; doneAt: number | null };
@@ -48,10 +48,10 @@ function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function simple({ kind, start, target, unit }: Record<string, unknown>): boolean {
+function simple({ kind, start, target, unit, wholeUnits }: Record<string, unknown>): boolean {
   if (kind === "tasks") return true;
   return typeof start === "number" && Number.isFinite(start) && typeof target === "number" &&
-    Number.isFinite(target) && text(unit) &&
+    Number.isFinite(target) && text(unit) && (wholeUnits === undefined || typeof wholeUnits === "boolean") &&
     ((kind === "sum" && target > start) || (kind === "latest" && target !== start));
 }
 
@@ -72,6 +72,15 @@ function decimal(value: number): bigint {
   const [mantissa, exponent = "0"] = String(value).split("e");
   const [integer, fraction = ""] = mantissa.split(".");
   return BigInt(integer + fraction) * 10n ** BigInt(places + Number(exponent) - fraction.length);
+}
+
+// Subtract the measured values at the same decimal scale as the score. A gap
+// which overflows or disappears in the displayed reading isn't actionable.
+export function remainingAmount(score: Score) {
+  if (score.achieved || score.total === null || score.current === null) return;
+  const gap = decimal(score.total) - decimal(score.current);
+  const amount = Math.abs(Number(`${gap}e-${places}`));
+  if (amount > 0 && Number.isFinite(amount)) return amount;
 }
 
 type Fraction = { numerator: bigint; denominator: bigint };

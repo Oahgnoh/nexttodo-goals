@@ -1,13 +1,23 @@
-#mode {
+#mode, #pace {
   width: 100%; min-width: 0; min-height: 46px; padding: .5em .8em;
   font: inherit; color: var(--nt-text); background-color: var(--nt-group);
   border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
 }
-#mode:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+#mode:focus-visible, #pace:focus-visible, #whole:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 #mode:disabled, #measurement input:read-only {
   opacity: 1; color: var(--nt-text-variant); background-color: var(--nt-surface-container);
 }
-#mode-help, #mode-lock, #preview { font-size: .87rem; line-height: 1.5; }
+#mode-help, #mode-lock, #pace-help, #preview { font-size: .87rem; line-height: 1.5; }
+#whole-label { display: flex; align-items: center; gap: var(--half); cursor: pointer; }
+#fields #whole {
+  flex: none; width: 44px; height: 44px; margin: 0; cursor: pointer; display: grid; place-content: center;
+  appearance: none; padding: 0; background: none; border: none; box-shadow: none;
+}
+#whole::before {
+  content: ""; width: 1.2rem; height: 1.2rem; line-height: 1.2rem; text-align: center;
+  border: 2px solid var(--nt-text-variant); border-radius: .25rem;
+}
+#whole:checked::before { content: "✓"; background: var(--nt-primary); border-color: var(--nt-primary); color: var(--nt-on-primary); }
 #measurement, #measurement > div {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); align-content: start;
 }

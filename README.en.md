@@ -16,6 +16,14 @@ Choose Link existing task in goal details or Link to goal in a task’s More men
 
 For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Repeating tasks, links directly under a composite goal and non-task measurements only support Action only. Pausing a goal does not stop its tasks from updating progress.
 
+**Progress and remaining work**
+
+New and existing goals default to Deadlines only. Unreached manual milestones are flagged when their own due dates arrive. To compare progress with time, choose Even pace when creating or editing a goal and set different start and due dates. The elapsed share is full calendar days divided by the total including both dates: 0% on the first day, 100% the day after the deadline. A difference of exactly 10 percentage points either way is on track. At 40% progress and 60% time elapsed, you are 20 percentage points behind.
+
+An unmet goal is due soon with 1–3 days left including today. A stall takes 7 full calendar days without progress, excluding today and the day of the last gain. Only valid increments, readings moving toward the target, scored task completions and reached milestones count, never renames. No reliable date means no stall warning. No pace verdict appears before the start, after the deadline, while paused, once the target is met or with incomplete data.
+
+Details show remaining amounts separately by task or unit. An optional even split includes today and uses the earlier of the result and goal deadlines. For example, 36 km over 9 days is 4 km per day. Task counts round up. Choose whole units for counts such as pages. This is not a prediction of which tasks will be available. No deadline means no daily split. Goals sends no system notifications.
+
 **Next steps**
 
 Each active goal shows one task you can do now, including action-only links. Select it on the goal card or in goal details to open the original task. The panel above Next shows one action per goal for up to three goals. It disappears when nothing is ready and never changes your filters.

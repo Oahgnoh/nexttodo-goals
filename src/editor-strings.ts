@@ -1,6 +1,9 @@
 import { strings } from "./strings";
 
 const zh = {
+  paceLabel: "推进节奏", deadlines: "只看期限", evenPace: "均匀推进",
+  paceHelp: "默认只看目标和里程碑的期限。选择均匀推进并设置不同的起止日，才会比较结果和时间进度。",
+  wholeUnits: "每日建议按整单位向上取整（如页、次）",
   resultName: "结果名称",
   resultPlaceholder: "例如：提交书评", resultRequired: "请输入结果名称。",
   resultMissing: "找不到这个结果，请返回目标详情重新选择。",
@@ -23,6 +26,9 @@ const zh = {
 };
 
 const en: typeof zh = {
+  paceLabel: "Pace", deadlines: "Deadlines only", evenPace: "Even pace",
+  paceHelp: "By default, only goal and milestone deadlines are checked. Choose Even pace and set different start and due dates to compare progress with time.",
+  wholeUnits: "Round daily suggestions up to whole units (e.g. pages)",
   resultName: "Result name",
   resultPlaceholder: "For example, submit a book review", resultRequired: "Enter a result name.",
   resultMissing: "Result not found. Go back to the goal and select another result.",

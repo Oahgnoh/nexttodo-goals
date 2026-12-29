@@ -115,12 +115,12 @@ export function blocked(goal: Goal, source: Source, evaluation: Evaluation) {
 
 // One wake-up at the next relevant wall-clock boundary, never a status guess
 // or a polling loop. Re-read nt.data() then, including on a return to foreground.
-export function actionClock(tasks: Iterable<TaskView>, fixed?: string, at = Date.now()) {
+export function actionClock(tasks: Iterable<TaskView>, fixed?: string, at = Date.now(), daily = false) {
   const zone = calendarZone(fixed);
   const clock = localMinute(at, zone);
   let wake: number | undefined;
   let change = "24:00";
-  let dated = false;
+  let dated = daily;
   for (const task of tasks) {
     if (task.restricted) continue;
     const start = task.status === "waiting";
@@ -137,5 +137,5 @@ export function actionClock(tasks: Iterable<TaskView>, fixed?: string, at = Date
     const target = effectiveTime(day, midnight ? "00:00" : change, zone);
     wake = target && target > at ? target : at + 3_600_000; // DST gap or overlap
   }
-  return { clock, wake };
+  return { clock, zone, at, wake };
 }

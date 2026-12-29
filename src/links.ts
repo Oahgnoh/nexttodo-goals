@@ -33,6 +33,7 @@ export type TaskView = {
   id: string;
   title: string;
   status: Status;
+  doneAt?: number;
   repeating: boolean;
   due: string | null;
   dueTime?: string;
@@ -66,6 +67,7 @@ export function canCount(goal: Goal, result: Result | undefined, task: Pick<Task
 
 export function taskView(task: Data["tasks"][number]): TaskView {
   return { id: task.id, title: task.title, status: task.status, repeating: !!task.due?.repeat,
+    ...(task.status === "done" && task.done_at != null ? { doneAt: task.done_at } : {}),
     due: task.due?.date ?? null, dueTime: task.due?.time, start: task.start ?? null, startTime: task.start_time };
 }
 

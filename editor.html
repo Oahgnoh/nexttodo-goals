@@ -31,6 +31,10 @@
             <input id="unit" type="text" autocomplete="off" required />
           </div>
         </div>
+        <label id="whole-label" hidden>
+          <input id="whole" type="checkbox" />
+          <span data-text="wholeUnits"></span>
+        </label>
         <p id="preview" role="status" hidden></p>
         <label for="description" data-text="description" data-goal-only></label>
         <textarea id="description" rows="3" data-goal-only></textarea>
@@ -46,6 +50,12 @@
           <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
           <button id="clear-due" type="button"><nt-icon name="x"></nt-icon></button>
         </div>
+        <label for="pace" data-text="paceLabel" data-goal-only></label>
+        <select id="pace" aria-describedby="pace-help" data-goal-only>
+          <option value="deadlines" data-text="deadlines"></option>
+          <option value="even" data-text="evenPace"></option>
+        </select>
+        <p id="pace-help" class="muted" data-text="paceHelp" data-goal-only></p>
       </div>
       <footer>
         <p id="error" role="alert" hidden></p>
