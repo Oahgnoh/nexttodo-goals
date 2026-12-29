@@ -70,8 +70,10 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
   const periods = !actionsOnly && !taskId && snapshot.goals.some(g => !g.summary &&
     (periodic(g.progress) || snapshot.results.get(g.id)?.some(r => periodic(r.progress))));
   // Paused and frozen goals also have a rolling history window, separate from their score.
-  const page = nt.context.place === "page";
-  const daily = periods || page && snapshot.goals.some(g => g.progress && (g.start || g.due ||
+  const review = nt.context.place === "dialog" && nt.context.id === "review";
+  const history = nt.context.place === "page" || review;
+  // Even an empty review needs the user's week start, time zone and next midnight.
+  const daily = periods || review || history && snapshot.goals.some(g => g.progress && (g.start || g.due ||
     snapshot.entries.has(g.id) || snapshot.results.has(g.id) || g.progress.kind === "tasks"));
   if (watched.size || daily) {
     const started = ++sequence;
@@ -87,26 +89,26 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
         tasks.set(task.id, taskView(task));
       }
       for (const id of observedDeletes.keys()) deleted.add(id);
-      if ((periods || page) && tasks.size && Array.isArray(data.completions)) {
+      if ((periods || history) && tasks.size && Array.isArray(data.completions)) {
         const counted = new Set<string>();
         const owners = new Map(snapshot.goals.map(g => [g.id, g]));
         for (const link of snapshot.links.values()) {
           if (link.role !== "count" || !tasks.has(link.taskId)) continue;
           const owner = owners.get(link.goalId);
           const mode = link.resultId === null ? owner?.progress : snapshot.results.get(link.goalId)?.find(r => r.id === link.resultId)?.progress;
-          if (owner && (page || !owner.summary) && mode?.kind === "frequency") counted.add(link.taskId);
+          if (owner && (history || !owner.summary) && mode?.kind === "frequency") counted.add(link.taskId);
         }
         if (counted.size) for (const [id, rows] of completionRecords(data.completions, counted)) {
           const task = tasks.get(id)!;
           task.completionDays = rows.map(row => row.done);
-          if (page) task.occurrences = rows;
+          if (history) task.occurrences = rows;
         }
       }
       if (!taskId && tasks.size) annotateTasks(data, tasks);
     } catch {
       tasks.clear();
       observedDeletes.clear();
-      readError = watched.size > 0;
+      readError = review || watched.size > 0;
     }
   }
   const timing = actionClock(tasks.values(), fixed, Date.now(), daily);

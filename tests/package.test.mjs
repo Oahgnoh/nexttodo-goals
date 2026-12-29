@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
-import { createGoal, transition } from "../src/goals.ts";
+import { completeGoal, createGoal, transition } from "../src/goals.ts";
 import { launch } from "./harness.mjs";
 
 const files = unzipSync(readFileSync("dist/plugin.zip"));
@@ -14,9 +14,11 @@ const createHtml = strFromU8(files[manifest.dialogs[2].file]);
 const entryHtml = strFromU8(files[manifest.dialogs[3].file]);
 const weightsHtml = strFromU8(files[manifest.dialogs[4].file]);
 const templateHtml = strFromU8(files[manifest.dialogs[5].file]);
+const reviewHtml = strFromU8(files[manifest.dialogs[6].file]);
 const panelHtml = strFromU8(files[manifest.panels[0].file]);
 const detailHtml = strFromU8(files[manifest.panels[1].file]);
 const folderHtml = strFromU8(files[manifest.panels[2].file]);
+const doneHtml = strFromU8(files[manifest.panels[3].file]);
 const backgroundHtml = strFromU8(files[manifest.background]);
 const cardCss = strFromU8(files[manifest.cards.css]);
 const normal = createGoal("a", { name: "读完一本书", description: "周末留一小时", start: null,
@@ -36,15 +38,15 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
   return host;
 }
 
-test("ZIP has the folder panel and background marks; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "cards.css", "create-task.html", "detail.html", "editor.html", "entry.html", "folder.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "template.html", "weights.html"]);
+test("ZIP has the Done panel and review dialog; only the review dialog can request a local save", () => {
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "cards.css", "create-task.html", "detail.html", "done.html", "editor.html", "entry.html", "folder.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "review.html", "template.html", "weights.html"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.screens, ["phone", "computer"]);
@@ -66,11 +68,12 @@ test("ZIP has the folder panel and background marks; only the creation dialog ca
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
   assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" },
     { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }, { id: "weights", file: "weights.html" },
-    { id: "template", file: "template.html" }]);
+    { id: "template", file: "template.html" }, { id: "review", file: "review.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
   assert.deepEqual(manifest.panels, [{ id: "goal-next", at: "next", file: "next.html" },
-    { id: "task-goal", at: "detail", file: "detail.html" }, { id: "folder-goals", at: "folder", file: "folder.html" }]);
-  const views = [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml, templateHtml, folderHtml];
+    { id: "task-goal", at: "detail", file: "detail.html" }, { id: "folder-goals", at: "folder", file: "folder.html" },
+    { id: "goal-review", at: "done", file: "done.html" }]);
+  const views = [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml];
   for (const page of views) {
     assert.doesNotMatch(page, /\.(badges|marks)\b|\.cards\.set\(/);
     assert.match(page, /<script type="module">/);
@@ -88,7 +91,9 @@ test("ZIP has the folder panel and background marks; only the creation dialog ca
   assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create|\.apply\(\[/);
   for (const page of [...views, backgroundHtml]) {
     assert.doesNotMatch(page, /\bnt\.filter\b|\.filter\.set\(/);
-    assert.doesNotMatch(page, /\bnt\.(?:notify|ai)\b/);
+    assert.doesNotMatch(page, /\bnt\.(?:notify|ai|backup|fetch)\b|\.files\.(?:attach|open|read)\b/);
+    if (page === reviewHtml) assert.match(page, /\.files\.save\(/);
+    else assert.doesNotMatch(page, /\.files\.save\(/);
     assert.doesNotMatch(page, /["'`]completion\.(?:update|delete|restore|undo)["'`]/);
   }
   for (const bytes of Object.values(files)) {
@@ -484,6 +489,7 @@ async function matrix(host, frame, scene, check) {
               copying: main.id === "template-form", previewRows: main.querySelectorAll(".preview-result").length,
               panel: main.id === "goal-next", taskGoal: main.id === "task-goal", steps: main.querySelectorAll(".step").length,
               folderPanel: main.id === "folder-goals", folderRows: main.querySelectorAll(".folder-row").length,
+              donePanel: main.id === "goal-review", reviewing: main.id === "review",
               folderInfo: main.querySelector(".folder-info")?.innerText,
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
             };
@@ -498,10 +504,11 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.theme, base, where);
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
-          assert.equal(state.subscriptions, state.draft === null && !state.logging && !state.copying ? 2 : 1, where);
+          assert.equal(state.subscriptions, state.draft === null && !state.logging && !state.copying && !state.donePanel ? 2 : 1, where);
           if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
           else if (state.taskGoal) assert.equal(state.title, language === "zh" ? "事项目标" : "Task goal", where);
           else if (state.folderPanel) assert.equal(state.title, language === "zh" ? "关联目标" : "Linked goals", where);
+          else if (state.donePanel || state.reviewing) assert.equal(state.title, language === "zh" ? "目标复盘" : "Goal review", where);
           else if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
           else if (state.weighting) assert.equal(state.title, language === "zh" ? "结果权重" : "Result weights", where);
           else if (state.copying) assert.match(state.title, language === "zh" ? /目标|模板|继续创建/ : /goal|template|Resume/, where);
@@ -3741,4 +3748,377 @@ test("S16 layout: empty, ordinary, long mixed results, many dates and denied dat
   await matrix(host, frame, "denied history", () => {});
   assert.equal(await frame.locator(".history-source, .history-day, .history-plot").count(), 0);
   t.diagnostic("5 S16 scenes × 48 contexts; 320 × 180 at 24px; Tab/Enter and scrolling");
+});
+
+const reviewWeek = { unit: "week", from: "2026-12-28", to: "2027-01-03" };
+const reviewKey = `review:week:${reviewWeek.from}`;
+const weeklyNote = { version: 1, note: '复盘：读完第一章，"继续"。\n<文字>', step: "下一步：写摘要" };
+function logRow(id, day, value, fields = {}) {
+  return { version: 1, id, goalId: "q", resultId: null, kind: "sum", value, day, time: "09:00",
+    at: Date.parse(`${day}T01:00Z`), createdAt: 120, updatedAt: 120, note: "不导出备注", revoked: false, ...fields };
+}
+function reviewData() {
+  const result = { goalId: "h", resultId: "weigh", kind: "latest" };
+  return { ...metrics, "entry:q:early": logRow("early", "2026-12-27", 200), "entry:q:x": logRow("x", "2026-12-31", 60),
+    "entry:q:y": logRow("y", "2027-01-02", 15), "entry:q:revoked": logRow("revoked", "2027-01-02", 123, { revoked: true }),
+    "entry:h:w": logRow("w", "2026-12-30", 78, result), "entry:h:z": logRow("z", "2027-01-02", 75, result),
+    "entry:h:a": logRow("a", "2027-01-02", 76, result) };
+}
+async function openReview(host, panel) {
+  await click(panel ?? await host.openDone(), "open-review");
+  const form = await host.openReview();
+  await waitText(form, "#review-range", reviewWeek.from);
+  return form;
+}
+async function checkPeriod(form, from, to) {
+  await waitText(form, "#review-range", from);
+  await waitText(form, "#review-range", to);
+}
+async function prepareReview(form, scope) {
+  await form.selectOption("#review-export-scope", scope);
+  await form.evaluate(() => mockNt.confirm(true));
+  await click(form, "review-export");
+  await form.waitForSelector("#review-download:enabled");
+}
+async function downloadReview(host, form) {
+  const n = await host.page.evaluate(() => mockHost.saves.length);
+  await click(form, "review-download");
+  await waitText(form, "#review-message", "已请求系统保存");
+  const files = await host.page.evaluate(async () => Promise.all(mockHost.saves.map(async ({ file, name }) =>
+    ({ name, type: file.type, text: await file.text() }))));
+  assert.equal(files.length, n + 1);
+  assert.match(files[n].name, /\.json$/);
+  assert.match(files[n].type, /^application\/json/);
+  const json = JSON.parse(files[n].text);
+  assert.equal(json.version, 1);
+  assert.equal(json.pluginVersion, manifest.version);
+  assert.ok(json.timeZone && json.basis && Array.isArray(json.missing));
+  // The SDK reports void even if the user dismisses the native save sheet.
+  assert.doesNotMatch(await form.innerText("#review-message"), /保存成功|已保存|已导出|导出成功/);
+  assert.deepEqual(await form.evaluate(() => [mockNt.toasts, mockNt.unexpected]), [[], []]);
+  return json;
+}
+
+test("S17 Done opens an empty review; calendar week crosses years, months and years navigate, empty export parses", async t => {
+  const host = await periodHost(t);
+  const form = await openReview(host);
+  await checkPeriod(form, reviewWeek.from, reviewWeek.to);
+  await waitText(form, "#review", "无可用记录");
+  assert.match(await form.innerText("#review-stats"), /有记录\s*0[\s\S]*确认达成\s*0[\s\S]*当前停滞\s*0/);
+  assert.equal(await form.inputValue("#review-export-scope"), "");
+  assert.equal(await form.isDisabled("#review-export"), true);
+  await click(form, "review-prev");
+  await checkPeriod(form, "2026-12-21", "2026-12-27");
+  await click(form, "review-next");
+  await checkPeriod(form, reviewWeek.from, reviewWeek.to);
+  await click(form, "review-prev");
+  await checkPeriod(form, "2026-12-21", "2026-12-27");
+  await click(form, "review-current");
+  await click(form, "review-month");
+  await checkPeriod(form, "2027-01-01", "2027-01-31");
+  await form.evaluate(() => mockNt.pickDate("2024-02-15"));
+  await click(form, "review-date");
+  await checkPeriod(form, "2024-02-01", "2024-02-29");
+  await click(form, "review-year");
+  await checkPeriod(form, "2024-01-01", "2024-12-31");
+  await click(form, "review-current");
+  await checkPeriod(form, "2027-01-01", "2027-12-31");
+  await click(form, "review-week");
+  await checkPeriod(form, reviewWeek.from, reviewWeek.to);
+  await prepareReview(form, "all");
+  const json = await downloadReview(host, form);
+  assert.deepEqual(json.goals, []);
+  assert.equal(json.timeZone, "Asia/Shanghai");
+  assert.deepEqual(json.period, reviewWeek);
+  assert.deepEqual(await snapshot(form), {});
+  await click(form, "review-close");
+  await host.page.waitForFunction(() => !mockHost.editor);
+});
+
+test("S17 period amounts follow the S16 timeline, not running totals; latest, corrections, revocation, completion and stall", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const data = reviewData();
+  const idle = createGoal("idle", { ...reading, name: "旧进度" }, 100);
+  const finished = completeGoal(createGoal("finished", { ...reading, name: "已交书稿" }, 100), [],
+    Date.parse("2026-12-31T16:01Z"), { root: { entries: [logRow("f", "2026-12-31", 300)] } });
+  await seedData(frame, { ...data, "goal:idle": idle, "entry:idle:last": logRow("last", "2026-12-25", 10, { goalId: "idle" }),
+    "goal:finished": transition(finished, "archive", Date.parse("2027-01-02T00:00Z")) });
+  await click(frame, "goal-q");
+  await click(frame, "history-toggle");
+  await click(frame, "history-range-7");
+  await historyValue(frame, "275 页");
+  assert.deepEqual(await historyDays(frame), ["2027-01-02", "2026-12-31"]);
+  const form = await openReview(host);
+  const assertSame = async expected => {
+    await waitText(form, "#review-goals", `+${expected} 页`);
+    const deltas = await frame.locator(".history-number .basis").allTextContents();
+    assert.equal(deltas.reduce((sum, text) => sum + Number(text.match(/\+(\d+)/)[1]), 0), expected);
+  };
+  await assertSame(75);
+  await waitText(form, "#review-goals", "75 kg");
+  const stats = await form.innerText("#review-stats");
+  assert.match(stats, /确认达成\s*1/);
+  assert.match(stats, /当前停滞\s*1/);
+  assert.doesNotMatch(await form.innerText("#review-goals"), /275 页|76 kg/);
+  const corrected = logRow("x", "2027-01-02", 10);
+  await frame.evaluate(row => mockNt.seed({ "entry:q:x": row }), corrected);
+  await historyValue(frame, "225 页");
+  await assertSame(25);
+  await frame.evaluate(row => mockNt.seed({ "entry:q:x": { ...row, revoked: true } }), corrected);
+  await historyValue(frame, "215 页");
+  await assertSame(15);
+  await click(form, "review-month");
+  await checkPeriod(form, "2027-01-01", "2027-01-31");
+  await waitText(form, "#review-goals", "+15 页");
+  await click(form, "review-prev");
+  await checkPeriod(form, "2026-12-01", "2026-12-31");
+  await waitText(form, "#review-goals", "+200 页");
+  assert.match(await form.innerText("#review-stats"), /确认达成\s*0/);
+  assert.equal(await form.evaluate(() => mockNt.writes), 0);
+});
+
+test("S17 notes and next steps survive failed save and reload; dirty back, switching, remote conflict and clear stay scoped", async t => {
+  const host = await periodHost(t);
+  const panel = await host.openDone();
+  let form = await openReview(host, panel);
+  await form.fill("#review-note", weeklyNote.note);
+  await form.fill("#review-step", weeklyNote.step);
+  await click(form, "review-month"); // default confirmation: cancel discarding
+  await checkPeriod(form, reviewWeek.from, reviewWeek.to);
+  assert.equal(await form.evaluate(() => mockNt.back()), true);
+  await form.waitForFunction(() => mockNt.confirms.length >= 2);
+  assert.equal(await form.inputValue("#review-step"), weeklyNote.step);
+  await form.evaluate(() => mockNt.failNext("set"));
+  await click(form, "review-save");
+  await form.waitForFunction(() => document.getElementById("review-message").textContent.trim() && !document.getElementById("review-save").disabled);
+  assert.deepEqual(await snapshot(form), {});
+  assert.equal(await form.inputValue("#review-note"), weeklyNote.note);
+  await click(form, "review-save");
+  await waitText(form, "#review-message", "复盘已保存");
+  assert.deepEqual(await snapshot(form), { [reviewKey]: weeklyNote });
+  await click(form, "review-close");
+  await host.page.waitForFunction(() => !mockHost.editor);
+  form = await openReview(host, panel);
+  await form.waitForFunction(text => document.querySelector("#review-note").value === text, weeklyNote.note);
+  await click(form, "review-month");
+  await checkPeriod(form, "2027-01-01", "2027-01-31");
+  assert.equal(await form.inputValue("#review-note"), "");
+  await click(form, "review-week");
+  await form.waitForFunction(text => document.querySelector("#review-step").value === text, weeklyNote.step);
+  await form.fill("#review-note", "本机未保存");
+  const remote = { ...weeklyNote, note: "其他设备修改" };
+  await host.frame.evaluate(data => mockNt.seed(data), { [reviewKey]: remote });
+  await waitText(form, "#review-message", "已更改");
+  assert.equal(await form.inputValue("#review-note"), "本机未保存");
+  assert.deepEqual(await snapshot(form), { [reviewKey]: remote });
+  await form.evaluate(() => mockNt.confirm(true));
+  await click(form, "review-reload");
+  await form.waitForFunction(text => document.querySelector("#review-note").value === text, remote.note);
+  await form.fill("#review-note", "");
+  await form.fill("#review-step", "");
+  await form.evaluate(() => mockNt.confirm(true));
+  await click(form, "review-save");
+  await form.waitForFunction(() => mockNt.writes === 2);
+  assert.deepEqual(await snapshot(form), {});
+  assert.deepEqual(await form.evaluate(() => mockNt.applied()), []);
+});
+
+const privateRepeat = { ...repeated, id: "private-repeat", title: "严禁导出原生标题" };
+async function reviewWithCompletions(host) {
+  const { frame } = host;
+  await native(frame, [privateRepeat, nativeRow("unlinked", "ready")]);
+  const first = completedOn("2026-12-31", 1, privateRepeat.id);
+  await completions(frame, [first, first, completedOn("2027-01-01", 2, privateRepeat.id),
+    completedOn("2027-01-01", 3, privateRepeat.id), { ...completedOn("2027-01-02", 4, privateRepeat.id), deleted: true },
+    completedOn("2026-12-27", 5, privateRepeat.id), completedOn("2027-01-03", 6, "unlinked")]);
+  const data = { ...reviewData(), [reviewKey]: weeklyNote, "review:month:2027-01-01": { ...weeklyNote, note: "另一个期间" },
+    "goal:g": { ...simple, name: "计次项目", progress: weekCount }, "link:private-repeat": rowLink(privateRepeat.id),
+    "goal:outside": { ...reading, id: "outside", name: "无本期记录的目标" },
+    "entry:outside:o": logRow("o", "2026-12-01", 10, { goalId: "outside" }) };
+  await seedData(frame, data);
+  const form = await openReview(host);
+  await waitText(form, "#review-goals", "3 次");
+  return { form, data };
+}
+
+test("S17 export round-trips only the selected goals and dates; no earlier totals, private IDs, source notes or unrelated content", async t => {
+  const host = await periodHost(t);
+  const { form, data } = await reviewWithCompletions(host);
+  await prepareReview(form, "all");
+  const all = await downloadReview(host, form);
+  assert.deepEqual(all.period, reviewWeek);
+  assert.deepEqual(all.review, { note: weeklyNote.note, step: weeklyNote.step });
+  assert.deepEqual(all.missing, []);
+  assert.deepEqual(all.goals.map(g => g.id).sort(), ["g", "h", "q"]);
+  const series = id => all.goals.find(g => g.id === id).series[0];
+  assert.deepEqual(series("q").days, [{ day: "2026-12-31", value: 60 }, { day: "2027-01-02", value: 15 }]);
+  assert.deepEqual(series("h").days, [{ day: "2026-12-30", value: 78 }, { day: "2027-01-02", value: 75 }]);
+  assert.deepEqual(series("g").days, [{ day: "2026-12-31", value: 1 }, { day: "2027-01-01", value: 2 }]);
+  assert.deepEqual(["q", "h", "g"].map(id => [series(id).kind, series(id).value]), [["sum", 75], ["latest", 75], ["frequency", 3]]);
+  assert.doesNotMatch(JSON.stringify(all), /2026-12-27|2026-12-06|不导出备注|不应复制|无本期记录的目标|另一个期间|private-repeat|严禁导出|unlinked|275|200|123/);
+  await prepareReview(form, "goal:q");
+  const scoped = await downloadReview(host, form);
+  assert.deepEqual(scoped.goals, all.goals.filter(g => g.id === "q"));
+  assert.equal(scoped.scope, "goal:q");
+  assert.equal(Object.hasOwn(scoped, "review"), false);
+  assert.doesNotMatch(JSON.stringify(scoped), /第一章|写摘要|出版计划|计次项目|体重|不导出备注/);
+  await click(form, "review-month");
+  await checkPeriod(form, "2027-01-01", "2027-01-31");
+  await prepareReview(form, "goal:q");
+  const month = await downloadReview(host, form);
+  assert.equal(month.period.unit, "month");
+  assert.deepEqual(month.goals[0].series[0].days, [{ day: "2027-01-02", value: 15 }]);
+  assert.equal(month.goals[0].series[0].value, 15);
+  assert.deepEqual(await snapshot(form), data);
+  assert.equal(await form.evaluate(() => mockNt.writes), 0);
+});
+
+test("S17 scoped access loss before and after preparation invalidates export; recovery, host undo and distinct days match history", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  const { form, data } = await reviewWithCompletions(host);
+  await form.selectOption("#review-export-scope", "goal:g");
+  await page.evaluate(() => mockHost.restrictSilently());
+  await form.evaluate(() => mockNt.confirm(true));
+  await click(form, "review-export");
+  await waitText(form, "#review-message", "数据或范围已变化");
+  assert.equal(await form.isVisible("#review-download"), false);
+  assert.equal(await form.locator('#review-export-scope option[value="goal:g"]').count(), 0);
+  await native(frame, [privateRepeat]);
+  await waitText(form, "#review-goals", "3 次");
+  await prepareReview(form, "all");
+  await native(frame, [], true);
+  await form.waitForFunction(() => !document.querySelector("#review-download:enabled:not([hidden])") && !document.querySelector("#review-goals").textContent.includes("3 次"));
+  assert.equal(await page.evaluate(() => mockHost.saves.length), 0);
+  await waitText(form, "#review-goals", "+75 页");
+  await prepareReview(form, "all");
+  const denied = await downloadReview(host, form);
+  assert.ok(denied.missing.includes("host_unavailable") && denied.missing.includes("incomplete_sources"));
+  assert.deepEqual(denied.goals.map(g => g.id).sort(), ["h", "q"]);
+  assert.doesNotMatch(JSON.stringify(denied), /private-repeat|严禁导出|计次项目/);
+  await native(frame, [privateRepeat]);
+  await waitText(form, "#review-goals", "3 次");
+  await completions(frame, [completedOn("2027-01-03", 2, privateRepeat.id), completedOn("2027-01-03", 3, privateRepeat.id)]);
+  await waitText(form, "#review-goals", "2 次");
+  await frame.evaluate(goal => mockNt.seed({ "goal:g": goal }), { ...data["goal:g"], progress: { ...weekCount, by: "days" } });
+  await waitText(form, "#review-goals", "1 天");
+  await prepareReview(form, "goal:g");
+  const days = await downloadReview(host, form);
+  assert.deepEqual(days.goals[0].series[0].days, [{ day: "2027-01-03", value: 1 }]);
+  await click(form, "review-close");
+  await page.waitForFunction(() => !mockHost.editor);
+  await host.closeDone();
+  await click(frame, "goal-g");
+  await click(frame, "history-toggle");
+  await click(frame, "history-range-7");
+  await historyValue(frame, "1 天");
+  assert.deepEqual(await historyDays(frame), ["2027-01-03"]);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+});
+
+test("S17 cancelled confirmation, stale scope, period or draft, rejected save and void response never report success", async t => {
+  const host = await periodHost(t);
+  await seedData(host.frame, reviewData());
+  const form = await openReview(host);
+  await form.selectOption("#review-export-scope", "all");
+  await click(form, "review-export");
+  await waitText(form, "#review-message", "已取消导出");
+  assert.equal(await form.isVisible("#review-download"), false);
+  await prepareReview(form, "all");
+  await form.selectOption("#review-export-scope", "goal:q");
+  assert.equal(await form.isVisible("#review-download"), false);
+  await prepareReview(form, "goal:q");
+  await click(form, "review-month");
+  await checkPeriod(form, "2027-01-01", "2027-01-31");
+  assert.equal(await form.isVisible("#review-download"), false);
+  await prepareReview(form, "all");
+  await form.fill("#review-note", "未保存草稿");
+  assert.equal(await form.isVisible("#review-download"), false);
+  await form.fill("#review-note", "");
+  await prepareReview(form, "all");
+  await form.evaluate(() => mockNt.failNext("files.save", "forbidden"));
+  await click(form, "review-download");
+  await waitText(form, "#review-message", "保存未确认");
+  assert.equal(await host.page.evaluate(() => mockHost.saves.length), 0);
+  await prepareReview(form, "all");
+  await downloadReview(host, form);
+  assert.deepEqual(await form.evaluate(() => mockNt.applied()), []);
+});
+
+test("S17 Sunday boundary retains the draft through read failure; moving to a new week never copies notes or stale downloads", async t => {
+  const host = await periodHost(t);
+  const { page, frame } = host;
+  await seedData(frame, reviewData());
+  const form = await openReview(host);
+  const reading = form.locator("#review-goals summary").filter({ hasText: "+75 页" });
+  await reading.press("Enter");
+  const points = form.locator("#review-goals details[open] li");
+  await points.first().waitFor();
+  assert.deepEqual(await points.allTextContents(), ["2026-12-31+60 页", "2027-01-02+15 页"]);
+  await prepareReview(form, "all");
+  await page.clock.setFixedTime(new Date("2027-01-03T05:31:01Z"));
+  await click(form, "review-download");
+  await waitText(form, "#review-message", "数据或范围已变化");
+  assert.equal(await page.evaluate(() => mockHost.saves.length), 0);
+  await form.fill("#review-step", "跨周草稿");
+  await form.evaluate(() => mockNt.failNext("keys"));
+  // A broad data notification would also wake the underlying Goals page and
+  // let it consume the host's one-shot failure instead of this dialog.
+  await form.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await waitText(form, "#review-warning", "操作失败");
+  await frame.evaluate(() => mockNt.prefs({ week_start: "sunday", fixed_time_zone: "Asia/Shanghai" }));
+  await checkPeriod(form, reviewWeek.from, reviewWeek.to);
+  assert.equal(await form.inputValue("#review-step"), "跨周草稿");
+  await click(form, "review-save");
+  await form.waitForFunction(() => mockNt.writes === 1);
+  await click(form, "review-current");
+  await checkPeriod(form, "2027-01-03", "2027-01-09");
+  assert.equal(await form.inputValue("#review-step"), "");
+  assert.equal((await snapshot(form))[reviewKey].step, "跨周草稿");
+  assert.equal((await snapshot(form))["review:week:2027-01-03"], undefined);
+  await prepareReview(form, "all");
+  const fresh = await downloadReview(host, form);
+  assert.equal(fresh.weekStart, "sunday");
+  assert.equal(fresh.review, undefined);
+  assert.deepEqual(fresh.goals, []);
+});
+
+test("S17 layouts: Done entry, empty review, normal results, long notes and many goals, restricted scope and keyboard", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  const panel = await host.openDone();
+  await panel.waitForSelector("#open-review");
+  await matrix(host, panel, "review entry on Done", () => {});
+  await panel.press("#open-review", "Enter");
+  const form = await host.openReview();
+  await checkPeriod(form, reviewWeek.from, reviewWeek.to);
+  await matrix(host, form, "empty review", () => {});
+  await seedData(frame, reviewData());
+  await waitText(form, "#review-goals", reading.name);
+  await matrix(host, form, "ordinary review", () => {});
+  const many = { [reviewKey]: { version: 1, note: "中abcdefghz".repeat(40), step: "a".repeat(200) } };
+  for (let i = 0; i < 90; i++) {
+    const id = `long${i}`;
+    many[`goal:${id}`] = { ...reading, id, name: `${longName}${i}`, progress: { ...pageMode, unit: "Kilometres".repeat(12) } };
+    many[`entry:${id}:x`] = logRow("x", "2027-01-02", 10, { goalId: id });
+  }
+  await seedData(frame, many);
+  await waitText(form, "#review-goals", longName);
+  await form.waitForFunction(() => document.querySelector("#review-note").value.length === 400);
+  await matrix(host, form, "long review and 90 goals", (s, _, where) => assert.equal(s.scrolled, true, where));
+  await page.setViewportSize({ width: 320, height: 180 });
+  await form.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await form.press("#review-note", "Tab");
+  assert.equal(await focus(form), "review-step");
+  await form.locator("#review-export-scope").scrollIntoViewIfNeeded();
+  assert.equal(await form.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
+    document.querySelector("#review-export-scope").getBoundingClientRect().bottom <= innerHeight + 1), true);
+  await form.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await native(frame, [], true);
+  await seedData(frame, { ...reviewData(), "goal:g": simple, "link:a": rowLink("a") });
+  await waitText(form, "#review-goals", reading.name);
+  await matrix(host, form, "restricted review", () => {});
+  assert.equal(await form.evaluate(() => mockNt.writes), 0);
+  t.diagnostic("5 S17 scenes × 48 contexts; Enter, Tab and scrolling at 320 × 180 / 24px");
 });

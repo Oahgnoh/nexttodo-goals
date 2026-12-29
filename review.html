@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>目标复盘</title>
+  </head>
+  <body>
+    <main id="review">
+      <header>
+        <h1 data-label="title"></h1>
+        <button id="review-current" data-label="current"></button>
+      </header>
+      <div class="units" role="group">
+        <button id="review-week" data-label="week"></button>
+        <button id="review-month" data-label="month"></button>
+        <button id="review-year" data-label="year"></button>
+      </div>
+      <nav>
+        <button id="review-prev"><nt-icon name="chevron-left" aria-hidden="true"></nt-icon></button>
+        <button id="review-date"><span id="review-range"></span></button>
+        <button id="review-next"><nt-icon name="chevron-right" aria-hidden="true"></nt-icon></button>
+      </nav>
+      <p id="review-calendar" class="subtle"></p>
+      <p id="review-warning" role="alert"></p>
+      <div id="review-stats" aria-live="polite"></div>
+      <div class="columns">
+        <section>
+          <h2 data-label="records"></h2>
+          <div id="review-goals"></div>
+          <button id="review-more" data-label="more" hidden></button>
+          <p id="review-basis" class="subtle"></p>
+        </section>
+        <div>
+          <section class="journal">
+            <h2 data-label="journal"></h2>
+            <label for="review-note" data-label="note"></label>
+            <textarea id="review-note" rows="3" disabled></textarea>
+            <label for="review-step" data-label="step"></label>
+            <textarea id="review-step" rows="2" disabled></textarea>
+            <div class="buttons">
+              <button id="review-reload" data-label="reload"></button>
+              <button id="review-save" data-label="save" class="primary" disabled></button>
+            </div>
+          </section>
+          <p id="review-message" role="status"></p>
+          <section class="export">
+            <h2 data-label="exportTitle"></h2>
+            <label for="review-export-scope" data-label="scope"></label>
+            <select id="review-export-scope" disabled></select>
+            <p class="subtle" data-label="privacy"></p>
+            <div class="buttons">
+              <button id="review-export" data-label="prepare" disabled></button>
+              <button id="review-download" class="primary" data-label="download" hidden></button>
+            </div>
+          </section>
+          <button id="review-close" data-label="close"></button>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/review-form.ts"></script>
+  </body>
+</html>

@@ -83,9 +83,12 @@ function stall(goal: Goal, results: Result[], source: Source) {
   if (last !== undefined && last > source.at) return;
   const dated = last === undefined ? undefined : localMinute(last, source.zone).day;
   const since = dated && (!lastDay || dated > lastDay) ? dated : lastDay;
-  if (!since) return;
-  // Exclude the day of the gain, today, and any days before the goal started.
-  const idle = goal.start && since < goal.start ? days(goal.start, source.clock.day) : days(since, source.clock.day) - 1;
+  if (since) return idleGap(since, goal.start, source.clock.day);
+}
+
+// Exclude the last observation, the open day and dates before the start.
+export function idleGap(since: string, start: string | null, openDay: string) {
+  const idle = start && since < start ? days(start, openDay) : days(since, openDay) - 1;
   if (idle >= 7) return { since, days: idle };
 }
 

@@ -8,6 +8,15 @@ Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates 
 
 Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
 
+**Weekly, monthly and yearly reviews**
+
+Open Goal review at the top of Done. Select a week, month or year. Use the arrows or choose a date to jump to another period. Weeks follow the host setting and times use its fixed time zone if available, falling back to Monday and the device zone. Dates are inclusive, up to now.
+
+- Expand a metric for its daily values. Additions exclude the starting value and earlier amounts. Readings use the final reading on the last recorded day. Counts, distinct days, one-off tasks and milestones use the same sources as the timeline. Each goal counts once even with multiple results. Only retained confirmations count as completed goals; archiving alone does not.
+- Current stalls follow goal health. An end gap in a past period means at least seven full days without a record since a known observation, not a historical health assessment. Edits, links and access changes affect the available evidence.
+- Save a reflection and next step for each period. Notes sync in plugin storage and never create tasks. Clear both fields and save to remove a note. If the first day of the week changes, saved weekly notes stay with their original date ranges.
+- Select all content for the period or a single goal, confirm the scope, then choose Save JSON file. Only goals with dated activity or confirmations are included, with daily values, versions, time zone, calculation rules and missing data flags. All includes the saved period notes; a single goal does not. No native task titles or IDs, entry notes, earlier totals or health inferences are exported. The plugin does not upload the file. This is not an account backup. Check the result on your device; cancelling need not return a different response.
+
 **Progress & history**
 
 Expand Progress & history in a goal’s details and choose a key result if needed. Select 7, 30 or 90 days including today, or All. Only recorded dates are plotted. Gaps are not zeroes. The daily timeline is the text equivalent of the chart. Select a date to inspect its sources. Both dates and individual records are paginated.

@@ -1,7 +1,7 @@
 import { el, icon } from "./dom";
 import type { Goal } from "./goals";
 import type { Board } from "./host";
-import { dailyHistory, historyWindow, plot, type DayPoint, type Evidence, type Series, type WindowSize } from "./history";
+import { dailyHistory, historyWindow, plot, seriesFor, type DayPoint, type Evidence, type Series, type WindowSize } from "./history";
 import "./history.css";
 
 const zh = {
@@ -150,8 +150,7 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     body.hidden = !state.open;
     body.replaceChildren();
     if (!state.open) return;
-    const series: Series[] = goal.progress?.kind === "results" ? (board.results.get(goal.id) ?? []).map(r =>
-      ({ id: r.id, title: r.title, mode: r.progress })) : goal.progress ? [{ id: null, title: goal.name, mode: goal.progress }] : [];
+    const series = seriesFor(goal, board.results.get(goal.id) ?? []);
     const selected = series.find(s => s.id === state.id) ?? series[0];
     if (goal.summary) body.append(el("p", "basis", t.frozen));
     if (!selected) { body.append(el("p", "history-empty", t.empty)); return; }

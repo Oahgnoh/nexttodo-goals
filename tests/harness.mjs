@@ -3,10 +3,10 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
-  let writes = 0, main, editor, detail, background, finishDialog;
+  let writes = 0, main, editor, detail, done, background, finishDialog;
   let tasks = [], dependencies = [], completions = [], denied = false, pickedTask = null;
   let folders = [], shares = [], writable = true, pickedFolder = null;
   let prefs = {};
@@ -36,7 +36,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     finishDialog = undefined;
   }
   function broadcast(message) {
-    for (const view of [main, editor, detail]) view?.frame.contentWindow.postMessage(message, "*");
+    for (const view of [main, editor, detail, done]) view?.frame.contentWindow.postMessage(message, "*");
   }
   function notify() {
     broadcast({ event: "data", writes });
@@ -75,8 +75,9 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     const fromMain = source === main.frame.contentWindow;
     const fromDialog = source === editor?.frame.contentWindow;
     const fromDetail = source === detail?.frame.contentWindow;
+    const fromDone = source === done?.frame.contentWindow;
     const fromBackground = source === background?.frame.contentWindow;
-    if (!fromMain && !fromDialog && !fromDetail && !fromBackground) return;
+    if (!fromMain && !fromDialog && !fromDetail && !fromDone && !fromBackground) return;
     const { id, method, args: [first, second] } = data;
     if (fromBackground) backgroundCalls.push(method);
     const reply = (value, error) => source.postMessage({ id, value, error }, "*");
@@ -100,8 +101,8 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         if (fromDetail) detail.task = first.task;
         return;
       case "dialog": {
-        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml, weights: weightsHtml, template: templateHtml }[first];
-        if ((!fromMain && !fromDetail) || !sourceHtml) return reply(undefined, "invalid");
+        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml, weights: weightsHtml, template: templateHtml, review: reviewHtml }[first];
+        if ((!fromMain && !fromDetail && !fromDone) || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
         editor = mount(sourceHtml, { ...context, place: "dialog", id: first, args: second.args, task: fromDetail ? detail.task : undefined });
@@ -109,6 +110,12 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         return;
       }
       case "close": if (fromDialog) closeEditor(first); return;
+      case "files.save":
+        if (!fromDialog || editor.frame.name !== "review" || !(first instanceof Blob)) return reply(undefined, "invalid");
+        // Saving and cancelling the native sheet both return void. Keep the
+        // request in memory for assertions, never write a file to disk.
+        window.mockHost.saves.push({ file: first, name: second });
+        return reply();
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, prefs,
         dependencies, completions, shares, people: [], attachments: [] });
       case "apply": {
@@ -237,7 +244,8 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     reply();
   });
   window.mockHost = {
-    closeEditor,
+    closeEditor, saves: [],
+    restrictSilently() { tasks = []; }, // A scope change before the next data notification.
     get editor() { return editor; },
     get background() { return background; },
     get detail() { return detail; },
@@ -250,6 +258,15 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       if (!folderHtml || editor) throw new Error("Folder panel unavailable");
       editor = mount(folderHtml, { ...context, place: "panel", id: "folder-goals", folder });
       return editor.loaded;
+    },
+    openDone() {
+      if (!doneHtml || editor || done) throw new Error("Done panel unavailable");
+      done = mount(doneHtml, { ...context, place: "panel", id: "goal-review" });
+      return done.loaded;
+    },
+    closeDone() {
+      done?.frame.remove();
+      done = undefined;
     },
     openDetail(task) {
       if (!detailHtml || editor) throw new Error("Detail unavailable");
@@ -291,7 +308,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -319,7 +336,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -330,6 +347,12 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     openEntry: () => dialog("entry"),
     openWeights: () => dialog("weights"),
     openTemplate: () => dialog("template"),
+    openReview: () => dialog("review"),
+    async openDone() {
+      await page.evaluate(() => window.mockHost.openDone());
+      return ready("goal-review");
+    },
+    closeDone: () => page.evaluate(() => window.mockHost.closeDone()),
     async openPanel() {
       await page.evaluate(() => window.mockHost.openPanel());
       return ready("goal-next");

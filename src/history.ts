@@ -3,7 +3,7 @@ import { clockIn } from "./entry-time.ts";
 import type { Goal } from "./goals.ts";
 import type { References } from "./links.ts";
 import { shiftDay, validDay, type Occurrence } from "./periods.ts";
-import { runningAmount, type ResultMode } from "./progress.ts";
+import { runningAmount, type Result, type ResultMode } from "./progress.ts";
 
 export type Series = { id: string | null; title: string; mode: ResultMode };
 export type Evidence = { kind: "entry"; entry: Entry } |
@@ -12,6 +12,11 @@ export type Evidence = { kind: "entry"; entry: Entry } |
 export type DayPoint = { day: string; value: number; delta?: number; sources: Evidence[] };
 export type WindowSize = 7 | 30 | 90 | "all";
 type Source = References & { zone: string; at: number; clock: { day: string } };
+
+export function seriesFor(goal: Goal, results: Result[]): Series[] {
+  if (goal.progress?.kind === "results") return results.map(r => ({ id: r.id, title: r.title, mode: r.progress }));
+  return goal.progress ? [{ id: null, title: goal.name, mode: goal.progress }] : [];
+}
 
 function compare(a: string, b: string) { return a === b ? 0 : a < b ? -1 : 1; }
 function order(a: Evidence, b: Evidence) {
