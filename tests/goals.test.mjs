@@ -14,7 +14,7 @@ const milestone = { version: 1, goalId: "g", id: "one", title: "通过验收", d
 const marked = { ...milestone, progress: { kind: "milestone", doneAt: 11 } };
 const metric = { ...milestone, id: "two", title: "阅读", order: 1, progress: { kind: "sum", start: 0, target: 300, unit: "页" } };
 const empty = { results: new Map(), incomplete: new Set(), cleanup: [], creates: [], links: new Map(), invalidLinks: new Set(),
-  entries: new Map(), resultCleanup: [] };
+  entries: new Map(), resultCleanup: [], copies: new Map(), hasTemplates: false };
 const conflict = { code: "conflict" };
 
 function memory(entries = []) {

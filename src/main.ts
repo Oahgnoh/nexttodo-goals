@@ -140,15 +140,18 @@ function tile(goal: Goal) {
 
 function overview(goals: Goal[]) {
   const create = action("create", "plus", () => void run(() => edit()), "");
+  const templates = action("templates", "files", () => void run(() => templateDialog("templates")));
   if (!goals.length) {
     const empty = el("nt-empty", "", el("span", "empty-title", t.empty));
     empty.setAttribute("role", "status");
     const hint = el("span", "hint", t.hint);
     hint.slot = "sub";
     empty.append(hint);
-    return el("section", "welcome", landscape.content.cloneNode(true), empty, create);
+    const welcome = el("section", "welcome", landscape.content.cloneNode(true), empty, create);
+    if (board.hasTemplates) welcome.append(templates);
+    return welcome;
   }
-  const section = el("section", "overview", el("header", "", el("h1", "", t.overview), create));
+  const section = el("section", "overview", el("header", "", el("h1", "", t.overview), el("div", "actions", create, templates)));
   const nav = el("nav", "tabs");
   const groups: Record<Filter, Goal[]> = { active: [], paused: [], completed: [], archived: [] };
   for (const goal of goals) groups[category(goal)].push(goal);
@@ -174,6 +177,14 @@ function overview(goals: Goal[]) {
 function shortName(name: string) {
   const chars = Array.from(name);
   return chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : name;
+}
+
+async function templateDialog(action: "copyGoal" | "saveTemplate" | "templates" | "resumeCopy", id: string | null = null) {
+  const result = await ui.dialog("template", { title: t[action], args: { action, id } });
+  await refresh();
+  if (typeof result !== "string" || loadIssue) return;
+  const goal = board.goals.find(g => g.id === result);
+  if (goal) openGoal(goal);
 }
 
 async function resultDialog(goalId: string, resultId?: string) {
@@ -469,6 +480,9 @@ function details(goal: Goal) {
   showStep(goal, evaluation, body);
   body.append(facts);
   if (goal.description) body.append(el("div", "notes", el("h2", "muted", t.description), el("p", "", goal.description)));
+  body.append(el("div", "actions structure-actions",
+    action("copyGoal", "copy", () => void run(() => templateDialog("copyGoal", goal.id))),
+    action("saveTemplate", "bookmark", () => void run(() => templateDialog("saveTemplate", goal.id)))));
   const buttons = el("div", "actions");
   function change(key: Transition, symbol: string, variant: string) {
     return action(key, symbol, () => void run(async () => {
@@ -588,6 +602,9 @@ function draw() {
   if (!loadIssue) {
     if (board?.invalid) body.append(el("p", "alert", t.invalid(board.invalid)));
     if (board?.readError) body.append(el("div", "alert", t.readError, action("retry", "rotate-ccw", () => void refresh())));
+    const copy = board?.copies.entries().next().value;
+    if (copy) body.append(el("div", "alert", `${t.pendingCopy} · ${shortName(copy[1])}`,
+      action("resumeCopy", "rotate-ccw", () => void run(() => templateDialog("resumeCopy", copy[0])))));
     if (board?.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
       await store.retryRemoval(board.cleanup[0]);
       await refresh();

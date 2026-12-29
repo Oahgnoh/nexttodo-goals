@@ -3,7 +3,7 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
@@ -87,6 +87,10 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     if (method === "apply") attempts.push(first);
     if (failAt(method)) return;
     if (method === "set" && first.startsWith("link:") && failAt("linkWrite")) return;
+    const copyWrite = method === "set" && fromDialog && editor.frame.name === "template";
+    if (copyWrite && first.startsWith("result:") && failAt("copyChild")) return;
+    const committing = copyWrite && first.startsWith("goal:") && second.version === 2;
+    if (committing && failAt("copyCommit")) return;
     if (method === "remove" && first.startsWith("create:") && failAt("pendingRemove")) return;
     switch (method) {
       case "context":
@@ -94,7 +98,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         if (fromDetail) detail.task = first.task;
         return;
       case "dialog": {
-        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml, weights: weightsHtml }[first];
+        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml, weights: weightsHtml, template: templateHtml }[first];
         if ((!fromMain && !fromDetail) || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
@@ -164,6 +168,8 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         writes++;
         notify();
         if (method === "set" && first.startsWith("entry:") && failAt("entryReply")) return;
+        if (committing && failAt("copyReply")) return;
+        if (copyWrite && first.startsWith("template:") && failAt("templateReply")) return;
         break;
       case "seed":
         if (second) store.clear();
@@ -237,7 +243,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -265,7 +271,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -275,6 +281,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     openCreate: () => dialog("create-task"),
     openEntry: () => dialog("entry"),
     openWeights: () => dialog("weights"),
+    openTemplate: () => dialog("template"),
     async openPanel() {
       await page.evaluate(() => window.mockHost.openPanel());
       return ready("goal-next");

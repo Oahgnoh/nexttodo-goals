@@ -80,6 +80,7 @@ header, .toolbar, .alert { justify-content: space-between; flex-wrap: wrap; }
 dd { text-align: end; }
 .notes p { white-space: pre-wrap; margin-top: var(--half); line-height: 1.6; }
 .detail-body > p { margin-top: var(--gap); font-size: .9rem; }
+.structure-actions { border-top: 1px solid var(--nt-outline-variant); margin-top: var(--gap); padding-top: var(--half); }
 
 /* One visual language for the goal, its results and frozen snapshots. */
 .percentage, .basis, .snapshot { font-variant-numeric: tabular-nums; }

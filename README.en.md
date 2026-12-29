@@ -8,6 +8,14 @@ Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates 
 
 Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
 
+**Copying goals and personal templates**
+
+In goal details, choose Copy goal or Save as template. Open My templates in the overview to preview a template, create a goal or delete the template. Templates survive deletion of the source goal. Deleting a template never changes existing copies.
+
+Rename the new goal if needed. Choose Shift dates together and select or type a date (YYYY-MM-DD). All deadlines move by the same number of calendar days as the start. Without a start, the reference is the goal deadline, then the earliest result deadline. Missing dates stay blank. You can also clear all dates. Review the preview and choose Create goal.
+
+Copies keep the name, description, appearance, tracking settings and result structure, including existing periods, pace and weights. Each new goal starts active with all milestones unreached. Tasks, links, progress entries, historical notes, reviews and snapshots are excluded. Canceling before creation writes nothing. If interrupted, retry in the same window or choose Resume creation in Goals instead of starting another copy. You can also discard the unfinished copy there.
+
 **Result weights**
 
 Open Result weights next to Key results to switch between Equal (default) and Custom percentages. Each weight must be positive with at most two decimal places, totaling exactly 100%. For results at 50%, 80% and 60%, weights of 40%, 20% and 40% contribute 20, 16 and 24 percentage points (pp), giving 60% overall. Unstarted results keep their share. Each contribution is capped at its weight. The total uses unrounded progress, not the rounded labels.

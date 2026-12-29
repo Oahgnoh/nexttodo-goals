@@ -13,6 +13,7 @@ const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = strFromU8(files[manifest.dialogs[2].file]);
 const entryHtml = strFromU8(files[manifest.dialogs[3].file]);
 const weightsHtml = strFromU8(files[manifest.dialogs[4].file]);
+const templateHtml = strFromU8(files[manifest.dialogs[5].file]);
 const panelHtml = strFromU8(files[manifest.panels[0].file]);
 const detailHtml = strFromU8(files[manifest.panels[1].file]);
 const backgroundHtml = strFromU8(files[manifest.background]);
@@ -33,7 +34,7 @@ async function open(host, id = "create") {
   return dialog;
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
@@ -41,7 +42,7 @@ async function start(t) {
 }
 
 test("ZIP has S08 detail/background pages; only the creation dialog can submit task.create", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "weights.html"]);
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "create-task.html", "detail.html", "editor.html", "entry.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "template.html", "weights.html"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.screens, ["phone", "computer"]);
@@ -58,12 +59,13 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   assert.equal(manifest.network, undefined);
   assert.deepEqual(manifest.pages, [{ id: "goals", title: manifest.name, icon: "icon.svg", file: "index.html" }]);
   assert.deepEqual(manifest.dialogs, [{ id: "editor", file: "editor.html" }, { id: "link", file: "link.html" },
-    { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }, { id: "weights", file: "weights.html" }]);
+    { id: "create-task", file: "create-task.html" }, { id: "entry", file: "entry.html" }, { id: "weights", file: "weights.html" },
+    { id: "template", file: "template.html" }]);
   assert.deepEqual(manifest.menus, [{ id: "link-menu", on: "task", title: { zh: "关联目标", en: "Link to goal" }, file: "link.html" }]);
   assert.deepEqual(manifest.panels, [{ id: "goal-next", at: "next", file: "next.html" },
     { id: "task-goal", at: "detail", file: "detail.html" }]);
   assert.doesNotMatch(panelHtml, /\bnt\.filter\b|\.filter\.set\(/);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml]) {
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, weightsHtml, templateHtml]) {
     assert.doesNotMatch(page, /\.badges\b/);
     assert.match(page, /<script type="module">/);
     assert.match(page, /<style>/);
@@ -74,7 +76,7 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   assert.match(backgroundHtml, /<script type="module">/);
   assert.match(backgroundHtml, /\.badges/);
   assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create/);
-  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml]) {
+  for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml]) {
     assert.doesNotMatch(page, /\bnt\.(?:notify|ai)\b/);
     assert.doesNotMatch(page, /["'`]completion\.(?:update|delete|restore|undo)["'`]/);
   }
@@ -468,6 +470,7 @@ async function matrix(host, frame, scene, check) {
               taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
               logging: main.id === "entry-form", entries: main.querySelectorAll(".entry").length,
               weighting: main.id === "weights-form", weights: main.querySelectorAll(".weight-row").length,
+              copying: main.id === "template-form", previewRows: main.querySelectorAll(".preview-result").length,
               panel: main.id === "goal-next", taskGoal: main.id === "task-goal", steps: main.querySelectorAll(".step").length,
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
             };
@@ -482,11 +485,12 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.theme, base, where);
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
-          assert.equal(state.subscriptions, state.draft === null && !state.logging ? 2 : 1, where);
+          assert.equal(state.subscriptions, state.draft === null && !state.logging && !state.copying ? 2 : 1, where);
           if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
           else if (state.taskGoal) assert.equal(state.title, language === "zh" ? "事项目标" : "Task goal", where);
           else if (state.creating) assert.equal(state.title, language === "zh" ? "新建事项" : "New task", where);
           else if (state.weighting) assert.equal(state.title, language === "zh" ? "结果权重" : "Result weights", where);
+          else if (state.copying) assert.match(state.title, language === "zh" ? /目标|模板|继续创建/ : /goal|template|Resume/, where);
           else if (state.logging) assert.equal(state.title, state.text, where);
           else if (state.draft === null) assert.equal(state.title, state.linking ? manifest.menus[0].title[language] : manifest.name[language], where);
           if (state.columns) assert.equal(state.columns, layout === "narrow" ? 1 : 2, where);
@@ -2782,4 +2786,238 @@ test("S12 visual matrix: empty, weighted, custom form, errors and long titles ac
   await large.evaluate(() => mockNt.back());
   await idle(frame);
   assert.deepEqual(await snapshot(frame), many);
+});
+
+function copyData() {
+  const data = weightData(assigned);
+  Object.assign(data["goal:h"], { start: "2024-02-28", due: "2024-03-04", evenPace: true, review: "不带入复盘" });
+  Object.assign(data["result:h:a"], { due: "2024-02-29", progress: { ...weekKm, wholeUnits: true } });
+  data["entry:h:a"].note = "不带入历史备注";
+  data["result:h:b"].progress = { kind: "tasks" };
+  data["result:h:c"].progress = { kind: "milestone", doneAt: 125 };
+  delete data["entry:h:b"];
+  delete data["entry:h:c"];
+  data["link:a"] = { ...rowLink("a"), goalId: "h", resultId: "b" };
+  return data;
+}
+
+async function templateWindow(host, action, ready = "#template-save") {
+  await click(host.frame, action);
+  const form = await host.openTemplate();
+  await form.waitForSelector(ready);
+  return form;
+}
+async function finishTemplate(host, form, button = "template-save") {
+  assert.deepEqual(await form.evaluate(() => mockNt.unexpected), []);
+  await click(form, button);
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
+}
+function copiesOf(db, prefix) {
+  return Object.entries(db).filter(([key]) => key.startsWith(prefix)).map(([, value]) => value);
+}
+
+test("S13 copy under narrowed scope, shift across year, cancel, keyboard, independent edit and delete", async t => {
+  const data = copyData();
+  const host = await weightedHost(t, data);
+  const { frame } = host;
+  await native(frame, [a]);
+  await waitScore(frame, "80%");
+  await native(frame, [], true);
+  await waitScore(frame, "数据不完整");
+  const first = await templateWindow(host, "copyGoal");
+  await first.fill("#copy-name", "只预览");
+  await first.selectOption("#copy-dates", "clear");
+  await finishTemplate(host, first, "template-cancel");
+  assert.deepEqual(await snapshot(frame), data);
+  const form = await templateWindow(host, "copyGoal");
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  await form.fill("#copy-name", "  ");
+  await click(form, "template-save");
+  assert.equal(await focus(form), "copy-name");
+  await form.fill("#copy-name", "  第二轮  ");
+  await form.dispatchEvent("#copy-name", "keydown", { key: "Enter", isComposing: true });
+  await form.fill("#copy-date", "2025-02-29");
+  await form.press("#copy-date", "Enter");
+  await waitText(form, "#template-error", "有效日期");
+  assert.equal(await focus(form), "copy-date");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await form.evaluate(() => mockNt.pickDate("2026-12-30"));
+  await click(form, "template-pick");
+  await waitText(form, "#copy-preview", "2024-03-04 → 2027-01-04");
+  assert.match(await form.innerText(".preview-result:first-of-type"), /2024-02-29 → 2026-12-31/);
+  assert.doesNotMatch(await form.innerText("main"), /原生-a|不带入|已达成/);
+  await finishTemplate(host, form);
+  await waitText(frame, "h1", "第二轮");
+  await waitScore(frame, "0%");
+  const db = await snapshot(frame);
+  const goal = copiesOf(db, "goal:").find(g => g.id !== "h");
+  const rows = copiesOf(db, `result:${goal.id}:`).sort((x, y) => x.order - y.order);
+  assert.equal(new Set([goal.id, ...rows.map(r => r.id), "h", "a", "b", "c"]).size, 8);
+  assert.deepEqual([goal.name, goal.start, goal.due, goal.status, goal.summary, goal.archivedAt, goal.evenPace],
+    ["第二轮", "2026-12-30", "2027-01-04", "active", null, null, true]);
+  assert.deepEqual(rows.map(r => goal.progress.weights[r.id]), [40, 20, 40]);
+  assert.deepEqual(rows.map(r => r.due), ["2026-12-31", null, null]);
+  assert.deepEqual(rows[0].progress, data["result:h:a"].progress);
+  assert.equal(rows[2].progress.doneAt, null);
+  assert.equal(Object.keys(db).length, Object.keys(data).length + 4);
+  assert.doesNotMatch(JSON.stringify([goal, ...rows]), /不带入|原生-a|taskId|linkedAt/);
+  const editor = await open(host, "edit");
+  await editor.fill("#name", "只改副本");
+  await saveForm(host, editor);
+  await act(frame, `toggle-${rows[2].id}`);
+  await waitScore(frame, "40%");
+  await act(frame, "remove", true);
+  assert.deepEqual(await snapshot(frame), data);
+  await native(frame, [a]);
+  await waitText(frame, "#goal-h .percentage", "80%");
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("S13 personal template survives deletion of the source, clears dates and can be removed independently", async t => {
+  const data = copyData();
+  const host = await weightedHost(t, data);
+  let { frame } = host;
+  await native(frame, [a]);
+  await waitScore(frame, "80%");
+  await act(frame, "archive");
+  const first = await templateWindow(host, "saveTemplate");
+  await first.evaluate(() => mockNt.back());
+  await idle(frame);
+  const original = await snapshot(frame);
+  assert.equal(copiesOf(original, "template:").length, 0);
+  const form = await templateWindow(host, "saveTemplate");
+  await form.fill("#copy-name", "个人读书模板");
+  await form.evaluate(() => mockNt.failNext("templateReply"));
+  await finishTemplate(host, form);
+  const after = await snapshot(frame);
+  const [tpl] = copiesOf(after, "template:");
+  assert.deepEqual(after, { ...original, [`template:${tpl.id}`]: tpl });
+  assert.doesNotMatch(JSON.stringify(tpl), /不带入|原生-a|taskId|linkedAt|archivedAt|summary|"doneAt":125/);
+  await act(frame, "remove", true);
+  frame = await host.reload();
+  await frame.waitForSelector(".welcome #templates");
+  const use = await templateWindow(host, "templates");
+  assert.equal(await use.inputValue("#copy-name"), "个人读书模板");
+  await use.fill("#copy-name", "新一轮");
+  await use.selectOption("#copy-dates", "clear");
+  assert.equal(await use.isVisible("#copy-date"), false);
+  assert.match(await use.innerText("#copy-preview"), /2024-02-29 → 未设置/);
+  await finishTemplate(host, use);
+  await waitScore(frame, "0%");
+  const final = await snapshot(frame);
+  const [goal] = copiesOf(final, "goal:");
+  const rows = copiesOf(final, "result:");
+  assert.equal(goal.name, "新一轮");
+  assert.equal(new Set([goal.id, tpl.id, ...tpl.results.map(r => r.id), ...rows.map(r => r.id)]).size, 8);
+  assert.deepEqual([goal.start, goal.due, ...rows.map(r => r.due)], Array(5).fill(null));
+  assert.deepEqual(final[`template:${tpl.id}`], tpl);
+  await act(frame, "back");
+  const removing = await templateWindow(host, "templates");
+  await click(removing, "template-delete");
+  await removing.waitForSelector("#template-delete:not([disabled])");
+  assert.deepEqual(await snapshot(frame), final);
+  await removing.evaluate(() => mockNt.confirm(true));
+  await finishTemplate(host, removing, "template-delete");
+  delete final[`template:${tpl.id}`];
+  assert.deepEqual(await snapshot(frame), final);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("S13 denied save, lost acknowledgement, double submit and a remotely changed source", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  await seedData(frame, { "goal:h": { ...combo, progress: null } });
+  await click(frame, "goal-h");
+  const stale = await templateWindow(host, "copyGoal");
+  const changed = { "goal:h": { ...combo, name: "远端修改", progress: null } };
+  await seedData(frame, changed);
+  await click(stale, "template-save");
+  await waitText(stale, "#template-error", "来源已更改");
+  await finishTemplate(host, stale, "template-cancel");
+  assert.deepEqual(await snapshot(frame), changed);
+  const form = await templateWindow(host, "copyGoal");
+  await form.fill("#copy-name", "重试不重复");
+  await form.evaluate(() => mockNt.failNext("set", "forbidden"));
+  await click(form, "template-save");
+  await waitText(form, "#template-error", "权限");
+  assert.equal(await form.inputValue("#copy-name"), "重试不重复");
+  assert.equal(await focus(form), "copy-name");
+  assert.deepEqual(await snapshot(frame), changed);
+  await form.evaluate(async () => {
+    await mockNt.failNext("copyReply");
+    const save = document.getElementById("template-save");
+    save.click(); save.click();
+  });
+  await idle(frame);
+  await waitText(frame, "h1", "重试不重复");
+  assert.equal(copiesOf(await snapshot(frame), "goal:").length, 2);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+});
+
+for (const fault of ["copyChild", "copyCommit"]) {
+  test(`S13 ${fault}: reload interrupted creation and resume just the missing writes`, async t => {
+    const data = weightData(assigned);
+    const host = await weightedHost(t, data);
+    const form = await templateWindow(host, "copyGoal");
+    await form.fill("#copy-name", "同一个副本");
+    await form.evaluate(fault => mockNt.failNext(fault), fault);
+    await click(form, "template-save");
+    await waitText(form, "#template-error", "继续创建");
+    await finishTemplate(host, form, "template-cancel");
+    const partial = await snapshot(host.frame);
+    const pending = copiesOf(partial, "goal:").find(g => g.copying);
+    const frame = await host.reload();
+    await frame.waitForSelector("#resumeCopy");
+    assert.equal(await frame.locator(".tile").count(), 1);
+    assert.deepEqual(await snapshot(frame), partial);
+    const retry = await templateWindow(host, "resumeCopy");
+    assert.equal(await retry.inputValue("#copy-name"), "同一个副本");
+    await retry.evaluate(() => mockNt.failNext("copyReply"));
+    await finishTemplate(host, retry);
+    await waitScore(frame, "0%");
+    const db = await snapshot(frame);
+    assert.equal(copiesOf(db, "goal:").length, 2);
+    assert.deepEqual(copiesOf(db, `result:${pending.id}:`), pending.results);
+    assert.equal(db[`goal:${pending.id}`].copying, undefined);
+    assert.equal(await frame.evaluate(() => mockNt.writes), 5);
+    assert.equal(await frame.locator("#resumeCopy").count(), 0);
+    for (const [key, value] of Object.entries(data)) assert.deepEqual(db[key], value);
+  });
+}
+
+test("S13 visual matrix: empty templates, preview, saved template, many long results and date error", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  await seed(frame, [combo]);
+  const empty = await templateWindow(host, "templates", "#template-hint");
+  await waitText(empty, "#template-hint", "还没有个人模板");
+  await matrix(host, empty, "empty templates", (s, _, where) => assert.equal(s.previewRows, 0, where));
+  await finishTemplate(host, empty, "template-cancel");
+  await seedData(frame, weightData(assigned));
+  await click(frame, "goal-h");
+  const save = await templateWindow(host, "saveTemplate");
+  await matrix(host, save, "template definition", (s, _, where) => assert.equal(s.previewRows, 3, where));
+  await finishTemplate(host, save);
+  await act(frame, "back");
+  const use = await templateWindow(host, "templates");
+  await matrix(host, use, "from template", (s, _, where) => assert.equal(s.previewRows, 3, where));
+  await finishTemplate(host, use, "template-cancel");
+  const data = { "goal:h": { ...combo, name: longName, description: longName } };
+  for (let i = 0; i < 60; i++) data[`result:h:r${i}`] = { ...submission, id: `r${i}`, order: i, title: `${i} ${longName}`, due: "2028-02-01" };
+  await seedData(frame, data);
+  await click(frame, "goal-h");
+  const large = await templateWindow(host, "copyGoal");
+  await matrix(host, large, "large copy", (s, _, where) => assert.deepEqual([s.previewRows, s.scrolled], [60, true], where));
+  await large.fill("#copy-date", "2026-02-29");
+  await matrix(host, large, "bad date", (s, _, where) => assert.equal(s.previewRows, 0, where));
+  await host.page.setViewportSize({ width: 320, height: 360 });
+  await large.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await large.focus("#copy-name");
+  await host.page.keyboard.press("Tab");
+  assert.equal(await focus(large), "copy-dates");
+  assert.equal(await large.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await large.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.deepEqual(await snapshot(frame), data);
 });

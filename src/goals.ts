@@ -274,7 +274,10 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     // siblings to score the goal, but never another goal's entries or journals.
     const position = detailTask && await storage.get(linkPrefix + detailTask);
     const only = detailTask && isLink(position, detailTask) ? position.goalId : undefined;
-    const keys = detailTask !== undefined && !only ? [] : (await storage.keys()).filter(key => only
+    const allKeys = detailTask !== undefined && !only ? [] : await storage.keys();
+    const hasTemplates = allKeys.some(key => key.startsWith("template:"));
+    const copies = new Map<string, string>();
+    const keys = allKeys.filter(key => only
       ? key === prefix + only || key.startsWith(resultPrefix(only)) || key.startsWith(entryPrefix(only)) || key.startsWith(linkPrefix)
       : key.startsWith(prefix) || key.startsWith("result:") || key.startsWith(linkPrefix) ||
         (!actionsOnly && (key.startsWith(createPrefix) || key.startsWith("entry:"))));
@@ -310,6 +313,14 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       }
       if (key.startsWith(prefix)) {
         const id = key.slice(prefix.length);
+        // A new structure isn't a usable goal until the final parent write.
+        // Only the explicit recovery dialog reads and validates the full plan.
+        if (typeof record === "object" && "copying" in record && record.copying === true && record.version === 1 &&
+            validId(id) && record.id === id && record.fields && typeof record.fields === "object" &&
+            "name" in record.fields && typeof record.fields.name === "string") {
+          copies.set(id, record.fields.name);
+          return;
+        }
         let goal: StagedGoal | undefined = decodeGoal(record, id);
         if (goal?.allocationChange !== undefined) {
           const index = keys.indexOf(resultPrefix(id) + goal.allocationChange?.id);
@@ -351,7 +362,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     for (const [owner, group] of results) {
       if (parents.has(owner)) group.sort(compareResults);
       else {
-        if (!cleanup.includes(owner)) invalid += group.length;
+        if (!cleanup.includes(owner) && !copies.has(owner)) invalid += group.length;
         results.delete(owner);
       }
     }
@@ -383,7 +394,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         invalid++;
       }
     }
-    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks, creates, entries, resultCleanup };
+    return { goals, invalid, results, incomplete, cleanup, links, invalidLinks, creates, entries, resultCleanup, copies, hasTemplates };
   }
 
   async function get(id: string): Promise<Goal | undefined> {
