@@ -12,7 +12,7 @@ const zh = {
   milestones: (n: number) => `${n} 个里程碑到期未达`, due: "今日到期，尚未达成", late: "已逾期，尚未达成",
   days: (n: number) => `含今天还剩 ${n} 天`,
   idle: (date: string, n: number) => `最近进展 ${date}，已连续 ${n} 个完整自然日无进展。`,
-  tasks: (_n: number) => "项", remaining: "还剩", decrease: "还需减少", rounded: "向上取整",
+  tasks: (_n: number) => "项", times: "次", daysUnit: "天", remaining: "还剩", decrease: "还需减少", rounded: "向上取整",
   daily: (v: string) => `若均分，建议每天 ${v}`,
 };
 const en: typeof zh = {
@@ -24,7 +24,7 @@ const en: typeof zh = {
   milestones: n => `${n} unmet milestone${n === 1 ? "" : "s"} due`, due: "Not reached · deadline is today", late: "Overdue, not reached",
   days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
   idle: (date, n) => `Last progress: ${date}. No progress for ${n} full calendar days.`,
-  tasks: n => n === 1 ? "task" : "tasks", remaining: "Remaining:", decrease: "Decrease needed:", rounded: "rounded up",
+  tasks: n => n === 1 ? "task" : "tasks", times: "times", daysUnit: "days", remaining: "Remaining:", decrease: "Decrease needed:", rounded: "rounded up",
   daily: v => `Even split: ${v} per day`,
 };
 export const healthStrings = { zh, en };
@@ -69,7 +69,8 @@ export function showAdvice(t: Labels, container: HTMLElement, mode: Mode | Resul
   const split = advice(mode, score, today, due, childDue);
   if (!split) return;
   const { amount, left, daily, whole, decrease } = split;
-  const quantity = (value: number) => `${value} ${"unit" in mode ? mode.unit : t.tasks(value)}`;
+  const unit = mode.kind === "frequency" ? (mode.by === "times" ? t.times : t.daysUnit) : "unit" in mode ? mode.unit : null;
+  const quantity = (value: number) => `${value} ${unit ?? t.tasks(value)}`;
   const line = el("p", "remaining", `${decrease ? t.decrease : t.remaining} ${quantity(amount)}`);
   if (daily && left) {
     const value = whole || Number.isInteger(daily) ? daily : Number(daily.toPrecision(4));

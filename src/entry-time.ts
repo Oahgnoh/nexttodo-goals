@@ -1,3 +1,5 @@
+import { nextDay } from "./periods.ts";
+
 function availableZone(timeZone?: string) {
   try {
     const name = new Intl.DateTimeFormat("en", { timeZone }).resolvedOptions().timeZone;
@@ -24,6 +26,21 @@ function clockIn(timeZone: string) {
 export function localMinute(at: number, zone: string): { day: string; time: string } {
   const [day, time] = clockIn(zone)(at).split("T");
   return { day, time: time.slice(0, 5) };
+}
+
+// Most days begin at 00:00. If that wall time is skipped (e.g. Santiago),
+// find the actual date change instead of leaving the previous period on screen.
+export function nextDayStart(today: string, at: number, zone: string) {
+  const midnight = effectiveTime(nextDay(today), "00:00", zone);
+  if (midnight !== null && midnight > at) return midnight;
+  const clock = clockIn(zone);
+  let lo = at, hi = at + 48 * 3_600_000;
+  while (hi - lo > 1) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (clock(mid).startsWith(today)) lo = mid;
+    else hi = mid;
+  }
+  return hi;
 }
 
 export function effectiveTime(day: string, time: string, zone: string): number | null {

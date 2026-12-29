@@ -1,6 +1,8 @@
-import { createGoal, editGoal, validDay, validate, type Goal, type GoalFields } from "./goals";
-import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
-import { measure, type Mode, type Result, type ResultMode } from "./progress";
+import { createGoal, editGoal, same, validDay, validate, type Goal, type GoalFields } from "./goals";
+import { connect, dialogArgs, errorKey, loadBoard, newId, store, ui } from "./host";
+import { inputsFor } from "./links";
+import { validPeriod, type Period } from "./periods";
+import { measure, type Input, type Mode, type Result, type ResultMode } from "./progress";
 import { isNumeric as numeric, parseNumber, type Entry } from "./entries";
 import { editorStrings, type EditorKey } from "./editor-strings";
 import "./style.css";
@@ -14,6 +16,9 @@ const start = document.querySelector<HTMLInputElement>("#start")!;
 const due = document.querySelector<HTMLInputElement>("#due")!;
 const pace = document.querySelector<HTMLSelectElement>("#pace")!;
 const whole = document.querySelector<HTMLInputElement>("#whole")!;
+const countBy = document.querySelector<HTMLSelectElement>("#count-by")!;
+const period = document.querySelector<HTMLSelectElement>("#period")!;
+const quota = document.querySelector<HTMLInputElement>("#period-target")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
 const mode = document.querySelector<HTMLSelectElement>("#mode")!;
 const help = document.getElementById("mode-help")!;
@@ -41,7 +46,7 @@ function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resu
 
 const request = requestFor(dialogArgs());
 const isResult = !!request?.resultId;
-const kinds = isResult ? ["milestone", "tasks", "sum", "latest"] : ["", "tasks", "sum", "latest", "results"];
+const kinds = isResult ? ["milestone", "tasks", "sum", "latest", "frequency"] : ["", "tasks", "sum", "latest", "frequency", "results"];
 for (const kind of kinds) mode.add(new Option("", kind));
 if (isResult) {
   look.hidden = true;
@@ -62,36 +67,68 @@ let saved = false;
 let lastAttempt: { draft: string; next: Goal } | undefined;
 
 let entries: Entry[] = [];
+let counted: Input | undefined;
+
+async function frequencyInput(goalId: string, resultId?: string) {
+  const inputs = inputsFor(goalId, await loadBoard());
+  return inputs.incomplete ? { incomplete: true } : resultId ? inputs.byResult?.get(resultId) : inputs.root;
+}
 
 function readProgress(): { progress: Progress } | { problem: EditorKey; control: HTMLElement } {
   // Preserve saved modes, including the milestone's completion time, even if a control was changed externally.
-  if (configured && !numeric(configured)) return { progress: configured };
+  if (configured && !numeric(configured) && configured.kind !== "frequency") return { progress: configured };
   const kind = configured?.kind ?? mode.value;
   if (kind === "" && !isResult) return { progress: null };
   if (kind === "tasks") return { progress: { kind } };
   if (kind === "results" && !isResult) return { progress: { kind } };
   if (kind === "milestone" && isResult) return { progress: { kind, doneAt: null } };
-  if (kind !== "sum" && kind !== "latest") return { problem: "conflict", control: mode };
-  const from = configured?.start ?? parseNumber(baseline.value);
   const to = parseNumber(target.value);
-  const scale = configured?.unit ?? unit.value.trim();
+  const rule = { unit: period.value, target: parseNumber(quota.value) };
+  if (kind === "frequency") {
+    const by = configured?.kind === "frequency" ? configured.by : countBy.value;
+    if (by !== "times" && by !== "days") return { problem: "conflict", control: countBy };
+    if (!Number.isSafeInteger(to) || to <= 0) return { problem: "integerTarget", control: target };
+    if (!rule.unit) return { problem: "requiredPeriod", control: period };
+    if (!Number.isSafeInteger(rule.target) || rule.target <= 0) return { problem: "integerTarget", control: quota };
+    if (!validPeriod(rule, by)) return { problem: "daysLimit", control: quota };
+    return { progress: { kind, by, target: to, period: rule } };
+  }
+  if (kind !== "sum" && kind !== "latest") return { problem: "conflict", control: mode };
+  const from = numeric(configured) ? configured.start : parseNumber(baseline.value);
+  const scale = numeric(configured) ? configured.unit : unit.value.trim();
   if (!Number.isFinite(from)) return { problem: "badNumber", control: baseline };
   if (!Number.isFinite(to)) return { problem: "badNumber", control: target };
   if (to === from) return { problem: "equalTarget", control: target };
   if (kind === "sum" && to < from) return { problem: "increasing", control: target };
   if (!scale) return { problem: "unitRequired", control: unit };
-  return { progress: { kind, start: from, target: to, unit: scale, ...(whole.checked ? { wholeUnits: true } : {}) } };
+  let periodRule: Period | undefined;
+  if (kind === "sum" && rule.unit) {
+    if (!validPeriod(rule)) return { problem: "positiveTarget", control: quota };
+    periodRule = rule;
+  }
+  return { progress: { kind, start: from, target: to, unit: scale, ...(whole.checked ? { wholeUnits: true } : {}),
+    ...(periodRule ? { period: periodRule } : {}) } };
 }
 
 function impact(next: Progress, compact = false) {
-  if (!numeric(configured) || !numeric(next) || next.target === configured.target) return "";
-  const before = measure(configured, { entries });
-  const after = measure(next, { entries });
+  if (!configured || !("target" in configured) || !next || !("target" in next)) return "";
+  const changes: string[] = [];
+  if (!same(configured.period, next.period)) {
+    const describe = (p?: Period) => p ? `${{ day: t.perDay, week: t.perWeek, month: t.perMonth }[p.unit]} ${p.target}` : t.noPeriod;
+    changes.push(`${t.periodTarget}：${describe(configured.period)} → ${describe(next.period)}`);
+  }
+  if (next.target === configured.target) return changes.join("\n");
+  const source = numeric(configured) ? { entries } : counted;
+  const before = measure(configured, source);
+  const after = measure(next, source);
   // Only the host confirmation is limited to 500 characters. Keep full units in the live preview.
-  const scale = compact && next.unit.length > 32 ? `${Array.from(next.unit).slice(0, 32).join("")}…` : next.unit;
-  const value = (n: number | null) => n === null ? t.none : `${n} ${scale}`;
-  const percent = (n: number | null) => n === null ? t.none : `${n}%`;
-  return t.impact(value(configured.target), value(next.target), value(before.current), percent(before.percent), percent(after.percent));
+  const label = numeric(next) ? next.unit : t[next.by];
+  const scale = compact && label.length > 32 ? `${Array.from(label).slice(0, 32).join("")}…` : label;
+  const missing = before.state === "incomplete" ? t.incomplete : t.none;
+  const value = (n: number | null) => n === null ? missing : `${n} ${scale}`;
+  const percent = (n: number | null) => n === null ? missing : `${n}%`;
+  changes.push(t.impact(value(configured.target), value(next.target), value(before.current), percent(before.percent), percent(after.percent)));
+  return changes.join("\n");
 }
 
 function previewChange() {
@@ -111,8 +148,21 @@ function labels() {
   for (const option of mode.options) option.text = option.value ? t[option.value as Mode["kind"] | ResultMode["kind"]] : t.unconfigured;
   mode.disabled = !!configured || pending || saved;
   pace.disabled = whole.disabled = pending || saved;
-  measurement.hidden = mode.value !== "sum" && mode.value !== "latest";
-  document.getElementById("whole-label")!.hidden = measurement.hidden;
+  const frequency = mode.value === "frequency";
+  const periodic = mode.value === "sum" || frequency;
+  countBy.disabled = !!configured || pending || saved;
+  period.disabled = pending || saved;
+  period.options[0].disabled = frequency;
+  if (frequency && !period.value) period.value = "week";
+  document.getElementById("counting")!.hidden = !frequency;
+  document.getElementById("period-fields")!.hidden = !periodic;
+  document.getElementById("period-value")!.hidden = !period.value;
+  measurement.hidden = !periodic && mode.value !== "latest";
+  measurement.classList.toggle("frequency", frequency);
+  baseline.parentElement!.hidden = unit.parentElement!.hidden = frequency;
+  target.inputMode = quota.inputMode = frequency ? "numeric" : "decimal";
+  target.labels![0].textContent = periodic ? t.lifetimeTarget : t.targetValue;
+  document.getElementById("whole-label")!.hidden = measurement.hidden || frequency;
   help.textContent = t.help[mode.value as keyof typeof t.help];
   help.hidden = !help.textContent;
   lock.hidden = !configured;
@@ -153,6 +203,7 @@ function resetIssue() {
   fields.querySelector("[aria-invalid]")?.removeAttribute("aria-invalid");
   fields.querySelector("[aria-describedby=error]")?.removeAttribute("aria-describedby");
   mode.setAttribute("aria-describedby", "mode-help mode-lock");
+  period.setAttribute("aria-describedby", "period-help");
   footer.prepend(error);
   issue = null;
   labels();
@@ -192,6 +243,15 @@ async function load() {
       }
     }
     if (configured) mode.value = configured.kind;
+    if (configured && "period" in configured && configured.period) {
+      period.value = configured.period.unit;
+      quota.value = String(configured.period.target);
+    }
+    if (configured?.kind === "frequency") {
+      countBy.value = configured.by;
+      target.value = String(configured.target);
+      counted = await frequencyInput(request.goalId, request.resultId);
+    }
     if (numeric(configured)) {
       const current = await store.entryTarget(request.goalId, request.resultId ?? null);
       measure(configured, { entries: current.entries });
@@ -242,10 +302,15 @@ async function submit() {
     const summary = impact(progress, true);
     if (summary && !await ui.confirm(t.confirmTarget(summary))) return;
     const { goalId, resultId } = request;
+    if (summary && configured?.kind === "frequency" && !same(counted, await frequencyInput(goalId, resultId))) {
+      issue = "conflict";
+      return;
+    }
+    const previewEntries = summary && numeric(configured) ? entries : undefined;
     if (resultId) {
       if (!progress || progress.kind === "results") { issue = "conflict"; return; }
       await store.saveResult({ version: 1, id: resultId, goalId, order, title: changes.name, due: changes.due, progress },
-        previousResult, summary ? entries : undefined);
+        previousResult, previewEntries);
     } else {
       if (progress?.kind === "milestone") { issue = "conflict"; return; }
       const values = { ...changes, progress, evenPace: pace.value === "even" };
@@ -255,7 +320,7 @@ async function submit() {
         const next = previous ? editGoal(previous, values, Date.now()) : createGoal(goalId, values, Date.now());
         lastAttempt = { draft: key, next };
       }
-      await store.save(lastAttempt.next, previous, summary ? entries : undefined);
+      await store.save(lastAttempt.next, previous, previewEntries);
     }
     saved = true;
     await ui.close(goalId);
@@ -267,14 +332,14 @@ async function submit() {
     if (issue && !saved) explain(lastInput);
     else {
       labels();
-      if (!saved) target.focus(); // Target change was cancelled, not the whole edit.
+      if (!saved) (lastInput === quota || lastInput === period ? lastInput : target).focus();
     }
   }
 }
 
 let lastInput: HTMLElement = name;
-mode.onchange = labels;
-target.oninput = previewChange;
+mode.onchange = period.onchange = labels;
+target.oninput = quota.oninput = previewChange;
 fields.addEventListener("input", resetIssue);
 fields.addEventListener("focusin", ({ target }) => {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) lastInput = target;

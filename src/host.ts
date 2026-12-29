@@ -4,6 +4,8 @@ import { calendarZone } from "./entry-time";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 import { actionClock, annotateTasks, nextAction, type Action } from "./next";
+import { completionDays, type Calendar } from "./periods";
+import type { Mode, ResultMode } from "./progress";
 
 // Only the appearance fields supported by API 1.2.
 export type Appearance = Pick<Context, "language" | "layout"> & {
@@ -53,6 +55,7 @@ let watched = new Set<string>();
 const observedDeletes = new Map<string, number>();
 let sequence = 0;
 export type Board = Awaited<ReturnType<typeof loadBoard>>;
+const periodic = (mode: Mode | ResultMode | null) => mode && "period" in mode && !!mode.period;
 export async function loadBoard(taskId?: string, actionsOnly = false) {
   const detailTask = nt.context.place === "panel" && nt.context.id === "task-goal" ? nt.context.task ?? "" : undefined;
   const snapshot = await store.list(actionsOnly, detailTask);
@@ -63,8 +66,11 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
   for (const id of observedDeletes.keys()) if (!watched.has(id)) observedDeletes.delete(id);
   let readError = false;
   let fixed: string | undefined;
+  let weekStart: Calendar["weekStart"] = "monday";
+  const periods = !actionsOnly && !taskId && snapshot.goals.some(g => !g.summary &&
+    (periodic(g.progress) || snapshot.results.get(g.id)?.some(r => periodic(r.progress))));
   // Even a goal with no native tasks can have a deadline or dated progress.
-  const daily = nt.context.place === "page" && snapshot.goals.some(g =>
+  const daily = periods || nt.context.place === "page" && snapshot.goals.some(g =>
     g.status === "active" && !g.summary && g.progress && (g.start || g.due ||
       snapshot.entries.has(g.id) || snapshot.results.has(g.id) || g.progress.kind === "tasks"));
   if (watched.size || daily) {
@@ -72,6 +78,7 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
     try {
       const data = await nt.data();
       fixed = data.prefs?.fixed_time_zone;
+      if (data.prefs?.week_start === "sunday") weekStart = "sunday";
       for (const task of watched.size ? data.tasks : []) {
         if (!watched.has(task.id)) continue;
         // A read started before a deletion must not cancel that newer signal.
@@ -80,6 +87,17 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
         tasks.set(task.id, taskView(task));
       }
       for (const id of observedDeletes.keys()) deleted.add(id);
+      if (periods && tasks.size && Array.isArray(data.completions)) {
+        const counted = new Set<string>();
+        const owners = new Map(snapshot.goals.map(g => [g.id, g]));
+        for (const link of snapshot.links.values()) {
+          if (link.role !== "count" || !tasks.has(link.taskId)) continue;
+          const owner = owners.get(link.goalId);
+          const mode = link.resultId === null ? owner?.progress : snapshot.results.get(link.goalId)?.find(r => r.id === link.resultId)?.progress;
+          if (owner && !owner.summary && mode?.kind === "frequency") counted.add(link.taskId);
+        }
+        if (counted.size) for (const [id, days] of completionDays(data.completions, counted)) tasks.get(id)!.completionDays = days;
+      }
       if (!taskId && tasks.size) annotateTasks(data, tasks);
     } catch {
       tasks.clear();
@@ -87,8 +105,9 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
       readError = watched.size > 0;
     }
   }
-  return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError,
-    ...actionClock(tasks.values(), fixed, Date.now(), daily) };
+  const timing = actionClock(tasks.values(), fixed, Date.now(), daily);
+  const calendar: Calendar = { today: timing.clock.day, weekStart };
+  return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError, ...timing, calendar };
 }
 
 // Coalesce data bursts for both surfaces. A late reply from a hidden frame

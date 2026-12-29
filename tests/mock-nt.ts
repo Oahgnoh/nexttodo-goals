@@ -136,6 +136,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     writable: (enabled: boolean) => call("writable", enabled),
     applied: () => call<PluginOp[][]>("applied"),
     dependencies: (edges: Data["dependencies"]) => call("dependencies", edges),
+    completions: (rows: Data["completions"]) => call("completions", rows),
     native: (tasks: FixtureTask[], denied = false) => call("native", tasks, denied),
     deleted: (id: TaskId) => call("deleted", id),
     back() {

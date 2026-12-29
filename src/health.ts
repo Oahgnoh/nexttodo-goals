@@ -67,15 +67,23 @@ function stall(goal: Goal, results: Result[], source: Source) {
     if (progress.kind === "milestone") gain(progress.doneAt ?? undefined);
     if (isNumeric(progress)) gain(lastGain(progress, entries.get(id) ?? []));
   }
+  let lastDay: string | undefined;
   for (const link of source.byGoal.get(goal.id) ?? []) {
     const task = source.tasks.get(link.taskId);
-    if (link.role !== "count" || task?.status !== "done" || task.repeating) continue;
+    if (link.role !== "count" || !task) continue;
+    if (task.completionDays) {
+      for (const day of task.completionDays) if (!lastDay || day > lastDay) lastDay = day;
+      continue;
+    }
+    if (task.status !== "done" || task.repeating) continue;
     // A completion with unknown timing might be more recent than all others.
     if (task.doneAt == null || !Number.isSafeInteger(task.doneAt) || task.doneAt < 0) return;
     gain(task.doneAt);
   }
-  if (last === undefined || last > source.at) return;
-  const since = localMinute(last, source.zone).day;
+  if (last !== undefined && last > source.at) return;
+  const dated = last === undefined ? undefined : localMinute(last, source.zone).day;
+  const since = dated && (!lastDay || dated > lastDay) ? dated : lastDay;
+  if (!since) return;
   // Exclude the day of the gain, today, and any days before the goal started.
   const idle = goal.start && since < goal.start ? days(goal.start, source.clock.day) : days(since, source.clock.day) - 1;
   if (idle >= 7) return { since, days: idle };
@@ -117,8 +125,8 @@ export function advice(mode: Mode | ResultMode, score: Score, today: string, due
   if (amount === undefined) return;
   const deadline = childDue && (!due || childDue < due) ? childDue : due;
   const left = deadline && deadline >= today ? days(today, deadline) + 1 : null;
-  const whole = mode.kind === "tasks" || !!mode.wholeUnits;
-  const average = left && amount / left;
+  const whole = mode.kind === "tasks" || mode.kind === "frequency" || !!mode.wholeUnits;
+  const average = mode.kind === "frequency" && mode.by === "days" ? null : left && amount / left;
   const daily = average ? (whole ? Math.ceil(average) : average) : null;
   return { amount, left, daily, whole, decrease: mode.kind === "latest" && mode.target < mode.start };
 }

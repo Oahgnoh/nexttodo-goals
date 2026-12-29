@@ -7,7 +7,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
-  let tasks = [], dependencies = [], denied = false, pickedTask = null;
+  let tasks = [], dependencies = [], completions = [], denied = false, pickedTask = null;
   let folders = [], shares = [], writable = true, pickedFolder = null;
   let prefs = {};
   const badges = new Map(), badgeBatches = [], goes = [], backgroundCalls = [];
@@ -104,7 +104,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       }
       case "close": if (fromDialog) closeEditor(first); return;
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, prefs,
-        dependencies, completions: [], shares, people: [], attachments: [] });
+        dependencies, completions, shares, people: [], attachments: [] });
       case "apply": {
         const error = createTask(first);
         if (error) return reply(undefined, error);
@@ -139,6 +139,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
       case "writable": writable = first; notify(); break;
       case "chooseTask": pickedTask = first; break;
       case "dependencies": dependencies = first; notify(); break;
+      case "completions": completions = first; notify(); break;
       case "native":
         tasks = first;
         for (const task of tasks) usedIds.add(task.id);

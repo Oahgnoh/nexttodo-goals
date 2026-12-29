@@ -1,5 +1,7 @@
-export type Numeric = { kind: "sum" | "latest"; start: number; target: number; unit: string; wholeUnits?: boolean };
-export type Simple = { kind: "tasks" } | Numeric;
+import { periodRange, validDay, validPeriod, type Calendar, type Frequency, type Period, type PeriodScore } from "./periods.ts";
+
+export type Numeric = { kind: "sum" | "latest"; start: number; target: number; unit: string; wholeUnits?: boolean; period?: Period };
+export type Simple = { kind: "tasks" } | Numeric | Frequency;
 export type Mode = Simple | { kind: "results" };
 export type ResultMode = Simple | { kind: "milestone"; doneAt: number | null };
 export type Result = {
@@ -18,6 +20,7 @@ export type Score = {
   achieved: boolean;
   current: number | null;
   total: number | null;
+  period?: PeriodScore;
 };
 export type Evaluation = { score: Score; parts: Score[] };
 
@@ -27,10 +30,11 @@ type Task = {
   role: "count" | "action";
   status: "ready" | "waiting" | "paused" | "done" | "dropped" | "deleted" | "invisible";
   repeating?: boolean;
+  completionDays?: readonly string[];
 };
-type Entry = { id: string; value: number; at: number; revoked?: boolean };
+type Entry = { id: string; value: number; at: number; day?: string; revoked?: boolean };
 export type Input = { tasks?: readonly Task[]; entries?: readonly Entry[]; incomplete?: boolean };
-export type Inputs = { root?: Input; byResult?: ReadonlyMap<string, Input>; incomplete?: boolean };
+export type Inputs = { root?: Input; byResult?: ReadonlyMap<string, Input>; incomplete?: boolean; calendar?: Calendar };
 
 function invalid(): never {
   throw Object.assign(new Error("invalid"), { code: "invalid" });
@@ -48,7 +52,11 @@ function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function simple({ kind, start, target, unit, wholeUnits }: Record<string, unknown>): boolean {
+function simple({ kind, start, target, unit, wholeUnits, period, by }: Record<string, unknown>): boolean {
+  if (kind === "frequency") return start === undefined && unit === undefined && wholeUnits === undefined &&
+    (by === "times" || by === "days") && typeof target === "number" &&
+    Number.isSafeInteger(target) && target > 0 && validPeriod(period, by);
+  if (by !== undefined || (period !== undefined && (kind !== "sum" || !validPeriod(period)))) return false;
   if (kind === "tasks") return true;
   return typeof start === "number" && Number.isFinite(start) && typeof target === "number" &&
     Number.isFinite(target) && text(unit) && (wholeUnits === undefined || typeof wholeUnits === "boolean") &&
@@ -56,12 +64,13 @@ function simple({ kind, start, target, unit, wholeUnits }: Record<string, unknow
 }
 
 export function validMode(value: unknown): value is Mode {
-  return object(value) && (value.kind === "results" || simple(value));
+  return object(value) && (value.kind === "results" ? value.period === undefined && value.by === undefined : simple(value));
 }
 
 export function validResultMode(value: unknown): value is ResultMode {
   return object(value) && (simple(value) ||
-    (value.kind === "milestone" && (value.doneAt === null || timestamp(value.doneAt))));
+    (value.kind === "milestone" && value.period === undefined && value.by === undefined &&
+      (value.doneAt === null || timestamp(value.doneAt))));
 }
 
 // Use the decimal values that survive JSON round trips. A fixed scale covers even
@@ -84,7 +93,7 @@ export function remainingAmount(score: Score) {
 }
 
 type Fraction = { numerator: bigint; denominator: bigint };
-type Reading = "unset" | "incomplete" | ({ current: number; total: number } & Fraction);
+type Reading = "unset" | "incomplete" | ({ current: number; total: number; period?: PeriodScore } & Fraction);
 
 // Keep the exact fraction through averaging. Truncating 1/3 and 2/3 separately
 // would make their sum slightly less than 1, enough to lose a rounding tie.
@@ -111,6 +120,7 @@ function display(reading: Reading): Score {
   // Converting a nearly complete fraction to a Number can itself round up to 1.
   return {
     state: "ready", current, total, achieved,
+    ...(reading.period ? { period: reading.period } : {}),
     ratio: achieved ? 1 : Math.min(1 - Number.EPSILON / 2, Number(`${numerator * one / denominator}e-${places}`)),
     percent: achieved ? 100 : Math.min(99, Number(rounded)),
   };
@@ -138,43 +148,85 @@ function count(tasks: readonly Task[]): Reading {
   return total ? { current, total, numerator: BigInt(current), denominator: BigInt(total) } : "unset";
 }
 
-function numeric(mode: Numeric, entries: readonly Entry[]): Reading {
+function numeric(mode: Numeric, entries: readonly Entry[], calendar?: Calendar): Reading {
   if (!Array.isArray(entries)) invalid();
   const seen = new Map<string, Entry>();
   const start = decimal(mode.start), target = decimal(mode.target);
-  let value = start;
+  const range = mode.period && calendar && periodRange(mode.period.unit, calendar);
+  let value = start, subtotal = 0n;
   let latest: Entry | undefined;
   for (const entry of entries) {
     if (!text(entry?.id) || !timestamp(entry.at) || !Number.isFinite(entry.value) ||
         (mode.kind === "sum" && entry.value <= 0) || (entry.revoked !== undefined && typeof entry.revoked !== "boolean")) invalid();
     const previous = seen.get(entry.id);
     if (previous) {
-      if (previous.at !== entry.at || previous.value !== entry.value || !!previous.revoked !== !!entry.revoked) invalid();
+      if (previous.at !== entry.at || previous.day !== entry.day || previous.value !== entry.value || !!previous.revoked !== !!entry.revoked) invalid();
       continue;
     }
     seen.set(entry.id, entry);
     if (entry.revoked) continue;
-    if (mode.kind === "sum") value += decimal(entry.value);
-    else if (!latest || entry.at > latest.at || (entry.at === latest.at && entry.id > latest.id)) latest = entry;
+    if (mode.kind === "sum") {
+      const delta = decimal(entry.value);
+      value += delta;
+      if (range) {
+        if (!entry.day || !validDay(entry.day)) return "incomplete";
+        if (entry.day >= range.from && entry.day <= range.to) subtotal += delta;
+      }
+    } else if (!latest || entry.at > latest.at || (entry.at === latest.at && entry.id > latest.id)) latest = entry;
   }
   if (latest) value = decimal(latest.value);
   const current = Number(`${value}e-${places}`);
   if (!Number.isFinite(current)) invalid();
-  return { current, total: mode.target, ...contribution(value - start, target - start) };
+  const result: Reading = { current, total: mode.target, ...contribution(value - start, target - start) };
+  if (range && mode.period) {
+    const amount = Number(`${subtotal}e-${places}`);
+    if (!Number.isFinite(amount)) return "incomplete";
+    result.period = { ...range, current: amount, total: mode.period.target, achieved: subtotal >= decimal(mode.period.target) };
+  }
+  return result;
 }
 
-function read(mode: ResultMode, input: Input = {}): Reading {
+function frequency(mode: Frequency, tasks: readonly Task[], calendar?: Calendar): Reading {
+  if (!Array.isArray(tasks)) invalid();
+  const seen = new Set<string>();
+  const days = mode.by === "days" ? new Set<string>() : undefined;
+  const range = calendar && periodRange(mode.period.unit, calendar);
+  let current = 0, amount = 0;
+  for (const task of tasks) {
+    if (!text(task?.id) || (task.role !== "count" && task.role !== "action")) invalid();
+    if (task.role === "action" || task.status === "deleted") continue;
+    if (task.status === "invisible" || !Array.isArray(task.completionDays)) return "incomplete";
+    if (seen.has(task.id)) continue;
+    seen.add(task.id);
+    // Neither ending nor dropping a repeat creates a completion. Valid past
+    // records remain evidence even after the host removes the repeat rule.
+    for (const day of task.completionDays) {
+      if (days?.has(day)) continue;
+      days?.add(day);
+      current++;
+      if (range && day >= range.from && day <= range.to) amount++;
+    }
+  }
+  if (!seen.size) return "unset";
+  const total = mode.target;
+  const result: Reading = { current, total, ...contribution(BigInt(current), BigInt(total)) };
+  if (range) result.period = { ...range, current: amount, total: mode.period.target, achieved: amount >= mode.period.target };
+  return result;
+}
+
+function read(mode: ResultMode, input: Input = {}, calendar?: Calendar): Reading {
   if (!validResultMode(mode)) invalid();
   if (mode.kind === "milestone") {
     const done = mode.doneAt !== null;
     return { current: done ? 1 : 0, total: 1, numerator: done ? 1n : 0n, denominator: 1n };
   }
   if (input.incomplete) return "incomplete";
-  return mode.kind === "tasks" ? count(input.tasks ?? []) : numeric(mode, input.entries ?? []);
+  if (mode.kind === "frequency") return frequency(mode, input.tasks ?? [], calendar);
+  return mode.kind === "tasks" ? count(input.tasks ?? []) : numeric(mode, input.entries ?? [], calendar);
 }
 
-export function measure(mode: ResultMode, input?: Input): Score {
-  return display(read(mode, input));
+export function measure(mode: ResultMode, input?: Input, calendar?: Calendar): Score {
+  return display(read(mode, input, calendar));
 }
 
 export function evaluate(mode: Mode | null, results: readonly Result[] = [], inputs: Inputs = {}): Evaluation {
@@ -182,7 +234,7 @@ export function evaluate(mode: Mode | null, results: readonly Result[] = [], inp
   if (inputs.incomplete && mode?.kind !== "results") return { score: display("incomplete"), parts: [] };
   if (mode === null) return { score: display("unset"), parts: [] };
   if (!validMode(mode)) invalid();
-  if (mode.kind !== "results") return { score: measure(mode, inputs.root), parts: [] };
+  if (mode.kind !== "results") return { score: measure(mode, inputs.root, inputs.calendar), parts: [] };
 
   const parts: Score[] = [];
   const seen = new Set<string>();
@@ -190,7 +242,7 @@ export function evaluate(mode: Mode | null, results: readonly Result[] = [], inp
   for (const result of results) {
     if (!text(result?.id) || seen.has(result.id) || !text(result.goalId) || result.goalId !== results[0].goalId) invalid();
     seen.add(result.id);
-    const part = read(result.progress, inputs.byResult?.get(result.id));
+    const part = read(result.progress, inputs.byResult?.get(result.id), inputs.calendar);
     parts.push(display(part));
     if (part === "incomplete") incomplete = true;
     else if (part !== "unset") {

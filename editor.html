@@ -17,6 +17,13 @@
         <select id="mode" aria-describedby="mode-help mode-lock"></select>
         <p id="mode-help" class="muted" hidden></p>
         <p id="mode-lock" class="muted" hidden></p>
+        <div id="counting" hidden>
+          <label for="count-by" data-text="countBy"></label>
+          <select id="count-by">
+            <option value="times" data-text="countTimes"></option>
+            <option value="days" data-text="countDays"></option>
+          </select>
+        </div>
         <div id="measurement" hidden>
           <div>
             <label for="baseline" data-text="baseline"></label>
@@ -35,6 +42,22 @@
           <input id="whole" type="checkbox" />
           <span data-text="wholeUnits"></span>
         </label>
+        <div id="period-fields" hidden>
+          <div>
+            <label for="period" data-text="periodLabel"></label>
+            <select id="period" aria-describedby="period-help">
+              <option value="" data-text="noPeriod"></option>
+              <option value="day" data-text="perDay"></option>
+              <option value="week" data-text="perWeek"></option>
+              <option value="month" data-text="perMonth"></option>
+            </select>
+          </div>
+          <div id="period-value" hidden>
+            <label for="period-target" data-text="periodTarget"></label>
+            <input id="period-target" type="text" inputmode="decimal" autocomplete="off" />
+          </div>
+          <p class="muted" id="period-help" data-text="periodHelp"></p>
+        </div>
         <p id="preview" role="status" hidden></p>
         <label for="description" data-text="description" data-goal-only></label>
         <textarea id="description" rows="3" data-goal-only></textarea>

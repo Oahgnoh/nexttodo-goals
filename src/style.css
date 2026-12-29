@@ -107,6 +107,9 @@ dd { text-align: end; }
 .entry .actions { justify-content: flex-end; }
 .row-action.logEntry { background: var(--nt-primary-container); color: var(--nt-on-primary-container); }
 .score-panel strong { font-size: 1.35rem; }
+.period-tile, .period-summary { display: block; margin-top: var(--half); font-size: .9rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.period-summary { padding: var(--half) var(--gap); border-inline-start: 3px solid var(--nt-primary); background: var(--nt-surface-container); }
+.period-tile, .period-range, .period-source { font-size: .83rem; color: var(--nt-text-variant); }
 .health-summary, .health, .health-flag, .remaining {
   display: block; margin-top: var(--half); line-height: 1.5; font-size: .9rem; font-variant-numeric: tabular-nums;
 }

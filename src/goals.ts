@@ -2,6 +2,8 @@ import type { FolderColor, FolderIcon, Nt } from "@nexttodo/plugin";
 import { canCount, createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate, type TaskView } from "./links.ts";
 import { evaluate, measure, validMode, validResultMode, type Evaluation, type Inputs, type Mode, type Result, type ResultMode, type Score } from "./progress.ts";
 import { groupEntries, isNumeric, newestFirst, type Entry } from "./entries.ts";
+import { validDay } from "./periods.ts";
+export { validDay } from "./periods.ts";
 
 export type GoalFields = {
   name: string;
@@ -36,15 +38,6 @@ function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "linked"
   throw Object.assign(new Error(code), { code });
 }
 
-export function validDay(value: string | null) {
-  if (value === null) return true;
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [year, month, day] = value.split("-").map(Number);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return year > 0 && day > 0 && day <= days[month - 1];
-}
-
 export function validate({ name, start, due }: GoalFields): "name" | "start" | "due" | "range" | null {
   if (typeof name !== "string" || !name.trim()) return "name";
   if (!validDay(start)) return "start";
@@ -76,6 +69,11 @@ function isResult(value: unknown, owner: string, id: string): value is Result {
 
 function validScore(score: Score) {
   if (!score || typeof score.achieved !== "boolean") return false;
+  if (score.period !== undefined) {
+    const p = score.period;
+    if (!p || score.state !== "ready" || !p.from || !p.to || !validDay(p.from) || !validDay(p.to) || p.from > p.to ||
+        !Number.isFinite(p.current) || p.current < 0 || !Number.isFinite(p.total) || p.total <= 0 || typeof p.achieved !== "boolean") return false;
+  }
   if (score.state === "unset" || score.state === "incomplete") {
     return score.ratio === null && score.percent === null && score.current === null && score.total === null && !score.achieved;
   }
@@ -151,6 +149,7 @@ export function createGoal(id: string, fields: GoalFields, now: number): Goal {
 function compatible(before: Mode | ResultMode | null, after: Mode | ResultMode | null) {
   if (!before) return true;
   if (before.kind !== after?.kind) return false;
+  if (before.kind === "frequency") return after.kind === "frequency" && before.by === after.by;
   return !("unit" in before) || ("unit" in after && before.start === after.start && before.unit === after.unit);
 }
 
@@ -355,7 +354,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       const owner = owners.get(goalId);
       const child = resultId === null ? undefined : results.get(goalId)?.find(r => r.id === resultId);
       const mode = resultId === null ? owner?.progress : child?.progress;
-      if (!owner || (resultId !== null && !child) || (role === "count" && mode?.kind !== "tasks")) {
+      if (!owner || (resultId !== null && !child) || (role === "count" && mode?.kind !== "tasks" && mode?.kind !== "frequency")) {
         incomplete.add(goalId);
         invalid++;
       }

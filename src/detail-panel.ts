@@ -2,6 +2,7 @@ import { progressOf } from "./goals";
 import { canCount, inputsFor, samePosition, type Link } from "./links";
 import { boardReader, connect, errorKey, showEntry, type Board } from "./host";
 import { isNumeric } from "./entries";
+import { periodText } from "./period-view";
 import type { Score } from "./progress";
 import { strings } from "./strings";
 import { el, icon } from "./dom";
@@ -68,8 +69,11 @@ function draw() {
   const body = el("section", "detail-card", heading, summary);
   if (link.resultId !== null) body.append(el("div", "detail-result", result ? `${t.results} · ${result.title}` : t.lostResult));
   const role = link.role === "count" && canCount(goal, result, task) && task.status !== "dropped" ? t.countRole : t.actionRole;
-  const basis = isNumeric(mode) && score.current !== null ? `${score.current} / ${mode.target} ${mode.unit}` : role;
+  const period = periodText(t, mode, score, !!goal.summary);
+  const basis = mode?.kind === "frequency" && score.current !== null ? `${t.lifetime} ${score.current} / ${mode.target} ${t[mode.by]}` :
+    isNumeric(mode) && score.current !== null ? `${period ? t.lifetime + " " : ""}${score.current} / ${mode.target} ${mode.unit}` : role;
   body.append(el("div", "detail-basis", result ? `${basis} · ${scoreText(score)}` : basis));
+  if (period) body.append(el("div", "detail-period", period));
 
   const view = el("button", "detail-button", t.viewGoal, icon("chevron-right"));
   view.id = "view-goal";

@@ -2,6 +2,7 @@ import type { Data, Status } from "@nexttodo/plugin";
 import type { Goal } from "./goals.ts";
 import type { Input, Inputs, Result } from "./progress.ts";
 import { groupEntries, type Entry } from "./entries.ts";
+import type { Calendar } from "./periods.ts";
 
 // Only Link is persisted. TaskView is a projection of the current authorized snapshot.
 export type Link = {
@@ -34,6 +35,7 @@ export type TaskView = {
   title: string;
   status: Status;
   doneAt?: number;
+  completionDays?: string[];
   repeating: boolean;
   due: string | null;
   dueTime?: string;
@@ -60,9 +62,9 @@ export function samePosition(a: Link, b: Link) {
 }
 
 export function canCount(goal: Goal, result: Result | undefined, task: Pick<TaskView, "repeating">) {
-  if (task.repeating) return false;
-  if (!result) return goal.progress?.kind === "tasks";
-  return goal.progress?.kind === "results" && result.goalId === goal.id && result.progress.kind === "tasks";
+  if (result && (goal.progress?.kind !== "results" || result.goalId !== goal.id)) return false;
+  const mode = result ? result.progress : goal.progress;
+  return task.repeating ? mode?.kind === "frequency" : mode?.kind === "tasks";
 }
 
 export function taskView(task: Data["tasks"][number]): TaskView {
@@ -72,6 +74,7 @@ export function taskView(task: Data["tasks"][number]): TaskView {
 }
 
 export type References = {
+  calendar?: Calendar;
   byGoal: Map<string, Link[]>;
   entries: Map<string, Entry[]>;
   tasks: Map<string, TaskView>;
@@ -101,7 +104,7 @@ export function inputsFor(goalId: string, board: References): Inputs {
     const status = task?.status ?? (board.deleted.has(link.taskId) ? "deleted" : "invisible");
     if (status === "invisible") incomplete = true;
     const rows = buckets.get(link.resultId) ?? [];
-    rows.push({ id: link.taskId, role: link.role, status, repeating: task?.repeating });
+    rows.push({ id: link.taskId, role: link.role, status, repeating: task?.repeating, completionDays: task?.completionDays });
     buckets.set(link.resultId, rows);
   }
   const byResult = new Map<string, Input>();
@@ -111,5 +114,5 @@ export function inputsFor(goalId: string, board: References): Inputs {
   for (const [id, entries] of groups) {
     if (id !== null) byResult.set(id, { ...byResult.get(id), entries, incomplete: invalidData });
   }
-  return { incomplete, root: { tasks: buckets.get(null), entries: groups.get(null) }, byResult };
+  return { incomplete, root: { tasks: buckets.get(null), entries: groups.get(null) }, byResult, calendar: board.calendar };
 }

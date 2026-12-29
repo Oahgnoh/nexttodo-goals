@@ -14,7 +14,18 @@ If interrupted, return to Goals or goal details and choose Finish linking or Fin
 
 Choose Link existing task in goal details or Link to goal in a task’s More menu. Pick a destination and role, then save. Each task has one link. Selecting it again never counts it twice. Use Manage link to change or remove a link. Move or unlink tasks before deleting their result. Linking across folders does not move or rename tasks or change dependencies.
 
-For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Repeating tasks, links directly under a composite goal and non-task measurements only support Action only. Pausing a goal does not stop its tasks from updating progress.
+For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Action only never scores. Repeating tasks count only under Completion frequency. Pausing a goal does not stop its tasks from updating progress.
+
+**Period targets and frequency**
+
+Choose one source for a goal or key result, set a lifetime target, then set a daily, weekly or monthly target. Only lifetime progress determines the main percentage and eligibility to confirm completion. Meeting a period target does not finish the goal. Changing the period keeps your history.
+
+- **Accumulate** uses manual entries only. You can add a period target under Edit. For a 100 km goal starting at zero with a weekly target of 20 km, 18 km last week and 12 this week gives 12 / 20 this week and 30 / 100 lifetime. The baseline counts only toward the lifetime total. Latest value never resets.
+- **Completion frequency** uses NextTodo completion records only. Choose completions or distinct days, save, then link a repeating task and select Count toward progress. Two completions on one date count as two times but one day, even across multiple counted tasks in the same goal or result. The counting method is locked after saving. Manual logging is not available in this mode.
+
+Set schedules and reminders in NextTodo. Records count on the actual completion day, not the scheduled occurrence. Valid records of currently linked tasks include history before linking. Skipping or ending a repeat adds nothing by itself. Corrections, backfills, undo, deletion and restoration recalculate from records, never from task counters or summed period totals. Goal dates do not truncate history. Completed and archived goals keep their snapshot.
+
+The current period follows NextTodo’s fixed time zone and week start, falling back to the device time zone and Monday. Changing zones updates the current window, not the dates saved on records. No background reset is needed.
 
 **Progress and remaining work**
 
@@ -55,7 +66,7 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 ## Permissions
 
-Read tasks, folders and sharing: verify selections and folder access, calculate progress, suggest ready actions and explain waits. Links and temporary recovery records store identifiers, role, time and step, never task text.
+Read tasks, folders and sharing: verify selections and folder access, calculate progress, suggest ready actions and explain waits. Periods follow the account’s time zone and week start preferences. Frequency uses valid completions of counted tasks only, without copying the records to plugin storage. Links and temporary recovery records store identifiers, role, time and step, never task text.
 
 Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal. Numeric entries are written only to plugin storage.
 

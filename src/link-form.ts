@@ -131,13 +131,18 @@ function render() {
     if (place.goalId && !warning) text("link-error", t.missing);
     return;
   }
-  const countable = canCount(owner, child, task);
+  const frequency = (child?.progress ?? owner.progress)?.kind === "frequency";
+  // Ending a repeat can remove due.repeat. Opening its existing link must not
+  // turn off the history that the goal is still counting.
+  const ended = frequency && !task.repeating && original?.role === "count" && slot(original) === slot(place);
+  const countable = ended || canCount(owner, child, task);
   role.replaceChildren(new Option(t.action, "action"));
   if (countable) role.add(new Option(t.count, "count"), 0);
   const selected = countable ? roles.get(slot(place)) ?? "count" : "action";
   role.value = selected;
   role.disabled = pending || !countable;
-  text("link-help", task.repeating ? t.repeatHelp : countable ? t.countHelp : t.actionHelp);
+  text("link-help", ended ? t.endedRepeat : frequency ? (countable ? t.frequencyHint : t.repeatNeeded) :
+    task.repeating ? t.repeatHelp : countable ? t.countHelp : t.actionHelp);
   destination = { ...place, role: selected };
   text("next-link", describe(data, destination));
   save.hidden = false;

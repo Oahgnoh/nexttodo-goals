@@ -75,6 +75,7 @@ test("ZIP has S08 detail/background pages; only the creation dialog can submit t
   assert.doesNotMatch(backgroundHtml, /nt\.ui\.dialog|task\.create/);
   for (const page of [html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml]) {
     assert.doesNotMatch(page, /\bnt\.(?:notify|ai)\b/);
+    assert.doesNotMatch(page, /["'`]completion\.(?:update|delete|restore|undo)["'`]/);
   }
   for (const bytes of Object.values(files)) {
     assert.doesNotMatch(strFromU8(bytes), /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
@@ -283,7 +284,7 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   const form = await open(host);
   await form.fill("#name", "完成阅读计划");
   assert.deepEqual(await form.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
-    ["", "tasks", "sum", "latest", "results"]);
+    ["", "tasks", "sum", "latest", "frequency", "results"]);
   await form.selectOption("#mode", "results");
   await saveForm(host, form);
   const score = () => frame.innerText(".score-panel .percentage");
@@ -293,7 +294,7 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   for (const title of ["读完本书", "提交书评"]) {
     const add = await open(host, "addResult");
     assert.deepEqual(await add.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
-      ["milestone", "tasks", "sum", "latest"]);
+      ["milestone", "tasks", "sum", "latest", "frequency"]);
     await add.fill("#name", title);
     await add.fill("#due", "2028-02-29");
     await saveForm(host, add);
@@ -2149,4 +2150,316 @@ test("S10 visual matrix: dual progress, long quantities, pace controls, and 120 
   }), true);
   assert.equal(await frame.evaluate(() => mockNt.back()), true);
   assert.equal(await focus(frame), "goal-q");
+});
+
+const weekKm = { kind: "sum", start: 0, target: 100, unit: "公里", period: { unit: "week", target: 20 } };
+const weekCount = { kind: "frequency", by: "times", target: 30, period: { unit: "week", target: 3 } };
+const completedOn = (done, again = 0, task_id = "r", due = "2026-12-06") => ({ task_id, due, done, again });
+const completions = (frame, records) => frame.evaluate(rows => mockNt.completions(rows), records);
+async function periodHost(t) {
+  const host = await start(t);
+  await host.page.clock.setFixedTime(new Date("2027-01-03T05:30:00Z"));
+  await host.frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  return host;
+}
+
+test("S11 manual 18 + 12 on opposite weeks; backfill, undo, restore, switch period, archive and reopen", async t => {
+  const host = await periodHost(t);
+  let frame = host.frame;
+  const form = await open(host);
+  await form.fill("#name", "每周跑步");
+  await form.selectOption("#mode", "latest");
+  assert.equal(await form.isVisible("#period"), false);
+  await form.selectOption("#mode", "sum");
+  assert.equal(await form.inputValue("#period"), "");
+  await form.fill("#baseline", "0");
+  await form.fill("#target", "100");
+  await form.fill("#unit", "公里");
+  await form.selectOption("#period", "week");
+  await form.fill("#period-target", "0");
+  await click(form, "save");
+  await waitText(form, "#error", "大于 0");
+  assert.equal(await focus(form), "period-target");
+  await form.fill("#period-target", "20");
+  await saveForm(host, form);
+  await waitText(frame, ".period-value", "本周 0 / 20 公里");
+  for (const [amount, date] of [[12, "2027-01-03"], [18, "2026-12-27"]]) {
+    const log = await logForm(host);
+    await fillEntry(log, amount, date, "08:00");
+    await saveEntry(host, log);
+  }
+  await waitScore(frame, "30%");
+  assert.match(await frame.innerText(".score-panel .basis"), /长期 30 \/ 100 公里/);
+  assert.equal(await frame.innerText(".period-value"), "本周 12 / 20 公里");
+  assert.match(await frame.innerText(".period-range"), /2026-12-28 – 2027-01-03/);
+  const storage = await snapshot(frame);
+  const goal = Object.values(storage).find(v => v.version === 2);
+  const old = Object.values(storage).find(v => v.value === 18);
+  await act(frame, `undoEntry-${old.id}`);
+  await waitScore(frame, "12%");
+  assert.equal(await frame.innerText(".period-value"), "本周 12 / 20 公里");
+  await act(frame, `restoreEntry-${old.id}`);
+  const correction = await logForm(host, `editEntry-${old.id}`);
+  await correction.fill("#entry-day", "2026-12-31");
+  await saveEntry(host, correction);
+  await waitText(frame, ".period-value", "本周 30 / 20 公里 · 本期达标");
+  assert.equal(await frame.locator("#complete").count(), 0);
+  const edit = await open(host, "edit");
+  assert.equal(await edit.inputValue("#period"), "week");
+  await edit.selectOption("#period", "month");
+  await waitText(edit, "#preview", "每月 20");
+  await edit.evaluate(() => mockNt.confirm(true));
+  await saveForm(host, edit);
+  await waitText(frame, ".period-value", "本月 12 / 20 公里");
+  assert.equal((await entryRows(frame)).length, 2);
+  await act(frame, "archive");
+  await waitText(frame, ".period-value", "当期 12 / 20 公里");
+  await host.page.clock.setFixedTime(new Date("2027-02-01T05:00:00Z"));
+  frame = await host.reload();
+  await click(frame, "filter-archived");
+  await click(frame, `goal-${goal.id}`);
+  assert.equal(await frame.innerText(".period-value"), "当期 12 / 20 公里");
+  await act(frame, "restore");
+  await waitText(frame, ".period-value", "本月 0 / 20 公里");
+  await waitScore(frame, "30%");
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("S11 count records from an explicitly linked repeat; corrections, loss of access and undo update all surfaces", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const records = [completedOn("2027-01-03"), completedOn("2027-01-03", 1), completedOn("2026-12-29", 2)];
+  await native(frame, [{ ...repeated, completions: { count: 999 } }]);
+  await completions(frame, [...records, records[0], { ...records[1], again: 3, deleted: true }]);
+  const form = await open(host);
+  await form.fill("#name", "每周练习三次");
+  await form.selectOption("#mode", "frequency");
+  assert.equal(await form.inputValue("#count-by"), "times");
+  assert.equal(await form.inputValue("#period"), "week");
+  assert.equal(await form.isVisible("#unit"), false);
+  await form.fill("#target", "30");
+  await form.fill("#period-target", "3");
+  await form.evaluate(() => mockNt.failNext("set"));
+  await click(form, "save");
+  await form.waitForSelector("#error");
+  assert.equal(await form.inputValue("#period-target"), "3");
+  assert.equal(await focus(form), "period-target");
+  await saveForm(host, form);
+  await waitScore(frame, "待设置");
+  assert.match(await frame.innerText(".score-panel"), /请关联重复事项/);
+  const link = await pick(host, "r");
+  assert.equal(await link.inputValue("#link-role"), "count");
+  assert.match(await link.innerText("#link-help"), /出现日.*有效完成记录/);
+  await closeLink(host, link);
+  await waitScore(frame, "10%");
+  await waitText(frame, ".period-value", "本周 3 / 3 次 · 本期达标");
+  assert.equal(await frame.locator("#logEntry,#complete").count(), 0);
+  assert.match(await frame.innerText(".task-row"), /按完成记录计入/);
+  await waitSteps(frame, ["r"]);
+  const data = await snapshot(frame);
+  assert.equal(Object.keys(data).length, 2);
+  assert.doesNotMatch(JSON.stringify(data), /task_id|again|completionDays|999/);
+  const edit = await open(host, "edit");
+  assert.equal(await edit.isDisabled("#count-by"), true);
+  await edit.fill("#target", "60");
+  await waitText(edit, "#preview", "10% → 5%");
+  await click(edit, "cancel");
+  await idle(frame);
+  const panel = await host.openDetail("r");
+  await waitText(panel, ".detail-period", "本周 3 / 3 次");
+  assert.equal(await panel.locator("#detail-log-entry").count(), 0);
+  const writes = await frame.evaluate(() => mockNt.writes);
+  records[0].done = "2026-12-27";
+  await completions(frame, records);
+  await waitText(panel, ".detail-period", "本周 2 / 3 次");
+  await waitText(frame, ".score-panel .basis", "长期 3 / 30 次");
+  await native(frame, [], true);
+  await waitScore(frame, "数据不完整");
+  await panel.waitForSelector(".detail-goal", { state: "detached" });
+  assert.equal(await frame.locator(".period-value").count(), 0);
+  await native(frame, [repeated]);
+  await waitText(panel, ".detail-period", "本周 2 / 3 次");
+  records[1].deleted = true;
+  await completions(frame, records);
+  await waitText(frame, ".period-value", "本周 1 / 3 次");
+  await waitText(panel, ".detail-basis", "长期 2 / 30 次");
+  records[1].deleted = false;
+  await completions(frame, records);
+  await waitText(frame, ".period-value", "本周 2 / 3 次");
+  await completions(frame, records.slice(0, 2));
+  await native(frame, [{ ...repeated, due: null, status: "done", done_at: Date.parse("2027-01-03T05:20Z") }]);
+  await waitText(panel, ".detail-period", "本周 1 / 3 次");
+  await waitText(frame, ".task-row", "已完成");
+  assert.match(await frame.innerText(".score-panel .basis"), /长期 2 \/ 30 次/);
+  assert.equal(await frame.evaluate(() => mockNt.writes), writes);
+  assert.deepEqual(await snapshot(frame), data);
+  await host.closeDetail();
+  const ended = await pick(host, "r");
+  assert.equal(await ended.inputValue("#link-role"), "count");
+  assert.match(await ended.innerText("#link-help"), /仍计入统计/);
+  await closeLink(host, ended);
+  assert.deepEqual(await snapshot(frame), data);
+  await act(frame, "back");
+  await waitText(frame, ".period-tile", "本周 1 / 3 次");
+  assert.equal(await frame.innerText(".tile .percentage"), "长期 7%");
+});
+
+test("S11 add a period to an old sum without rewriting entries, then resume across a week and month", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 320, height: 360 });
+  const row = { version: 1, id: "prior", goalId: "q", resultId: null, kind: "sum", value: 60, day: "2027-01-03",
+    time: "09:00", at: Date.parse("2027-01-03T01:00Z"), createdAt: 101, updatedAt: 101, note: "", revoked: false };
+  await seedData(frame, { "goal:q": reading, "entry:q:prior": row });
+  await click(frame, "goal-q");
+  await waitScore(frame, "20%");
+  const edit = await open(host, "edit");
+  await edit.selectOption("#period", "week");
+  await edit.fill("#period-target", "50");
+  await waitText(edit, "#preview", "仅长期 → 每周 50");
+  await edit.press("#period-target", "Enter"); // Cancel confirmation, keep the input.
+  assert.equal(await focus(edit), "period-target");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await edit.evaluate(() => mockNt.confirm(true));
+  await saveForm(host, edit);
+  await waitText(frame, ".period-value", "本周 60 / 50 页 · 本期达标");
+  await page.clock.setFixedTime(new Date("2027-02-01T01:00Z"));
+  await resumeBackground(frame);
+  await waitText(frame, ".period-range", "2027-02-01 – 2027-02-07");
+  assert.equal(await frame.innerText(".period-value"), "本周 0 / 50 页");
+  assert.match(await frame.innerText(".score-panel .basis"), /长期 60 \/ 300 页/);
+  const disable = await open(host, "edit");
+  await disable.selectOption("#period", "");
+  await disable.evaluate(() => mockNt.confirm(true));
+  await saveForm(host, disable);
+  await frame.waitForSelector(".period-value", { state: "detached" });
+  assert.deepEqual((await snapshot(frame))["goal:q"].progress, reading.progress);
+  assert.deepEqual(await entryRows(frame), [row]);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 2);
+});
+
+test("S11 stale frequency preview cannot overwrite a host undo; lifetime can finish below this period's quota", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const history = [completedOn("2026-12-27"), completedOn("2026-12-27", 1), completedOn("2027-01-03", 2)];
+  await native(frame, [repeated]);
+  await completions(frame, history);
+  await seedData(frame, { "goal:g": { ...simple, progress: weekCount }, "link:r": rowLink("r") });
+  await click(frame, "goal-g");
+  const stale = await open(host, "edit");
+  await stale.fill("#target", "3");
+  await waitText(stale, "#preview", "10% → 100%");
+  await completions(frame, history.slice(0, 2));
+  await stale.evaluate(() => mockNt.confirm(true));
+  await click(stale, "save");
+  await waitText(stale, "#error", "未覆盖");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await stale.evaluate(() => mockNt.back());
+  await idle(frame);
+  const edit = await open(host, "edit");
+  await edit.fill("#target", "3");
+  await waitText(edit, "#preview", "7% → 67%");
+  await edit.evaluate(() => mockNt.confirm(true));
+  await saveForm(host, edit);
+  await waitScore(frame, "67%");
+  await completions(frame, history);
+  await waitScore(frame, "100%");
+  assert.equal(await frame.innerText(".period-value"), "本周 1 / 3 次");
+  await act(frame, "complete", true);
+  await completions(frame, []);
+  await waitText(frame, ".period-value", "当期 1 / 3 次");
+  await act(frame, "reopen", true);
+  await waitScore(frame, "0%");
+  await waitText(frame, ".period-value", "本周 0 / 3 次");
+});
+
+test("S11 distinct days on a result combine tasks; Sunday start, day correction and source isolation", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const second = { ...repeated, id: "s", title: "第二个重复任务" };
+  const records = [completedOn("2027-01-03"), completedOn("2027-01-03", 1), completedOn("2027-01-03", 0, "s"),
+    completedOn("2026-12-31", 1, "s"), completedOn("2027-01-02", 2, "s")];
+  await native(frame, [repeated, second, a]);
+  await completions(frame, records);
+  await seedData(frame, { "goal:h": combo });
+  await click(frame, "goal-h");
+  const form = await open(host, "addResult");
+  await form.fill("#name", "每周三天");
+  await form.selectOption("#mode", "frequency");
+  await form.selectOption("#count-by", "days");
+  await form.fill("#target", "30");
+  await form.fill("#period-target", "8");
+  await click(form, "save");
+  await waitText(form, "#error", "每周最多 7 天");
+  await form.fill("#period-target", "3");
+  await saveForm(host, form);
+  const result = Object.values(await snapshot(frame)).find(v => v.goalId === "h");
+  for (const id of ["r", "s", "a"]) {
+    const link = await pick(host, id, `linkHere-${result.id}`);
+    assert.equal(await link.inputValue("#link-role"), id === "a" ? "action" : "count");
+    await closeLink(host, link);
+  }
+  await waitText(frame, ".period-value", "本周 3 / 3 天 · 本期达标");
+  assert.equal(await frame.locator(".logEntry,#complete").count(), 0);
+  await waitScore(frame, "10%");
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai", week_start: "sunday" }));
+  await waitText(frame, ".period-value", "本周 1 / 3 天");
+  assert.match(await frame.innerText(".period-range"), /2027-01-03 – 2027-01-09/);
+  await waitScore(frame, "10%");
+  records[3].done = "2027-01-02";
+  await completions(frame, records);
+  await waitText(frame, ".result .basis", "长期 2 / 30 天");
+  await waitScore(frame, "7%");
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("S11 calendar day rolls over on both visible surfaces at New Year with no reset write", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install({ time: new Date("2026-12-31T15:59:00Z") });
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  const goal = { ...simple, due: null, progress: { ...weekCount, period: { unit: "day", target: 2 } } };
+  await native(frame, [repeated]);
+  await completions(frame, [completedOn("2026-12-31"), completedOn("2026-12-31", 1)]);
+  await seedData(frame, { "goal:g": goal, "link:r": rowLink("r") });
+  await click(frame, "goal-g");
+  const panel = await host.openDetail("r");
+  await waitText(panel, ".detail-period", "今日 2 / 2 次");
+  await page.clock.fastForward(70_000);
+  await waitText(panel, ".detail-period", "今日 0 / 2 次");
+  await waitText(frame, ".period-range", "2027-01-01");
+  await waitText(frame, ".score-panel .basis", "长期 2 / 30 次");
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "America/Los_Angeles" }));
+  await waitText(frame, ".period-value", "今日 2 / 2 次");
+  await waitText(panel, ".detail-period", "今日 2 / 2 次");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+});
+
+test("S11 visual matrix: empty period, selector, long units, large repeat history and scoped detail", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const goal = { ...reading, progress: weekKm };
+  await seedData(frame, { "goal:q": goal });
+  await click(frame, "goal-q");
+  await matrix(host, frame, "empty weekly amount", (s, _, where) => assert.equal(s.entries, 0, where));
+  assert.equal(await frame.innerText(".period-value"), "This week 0 / 20 公里");
+  const edit = await open(host, "edit");
+  await matrix(host, edit, "period selector", (s, _, where) => assert.equal(s.draft, goal.name, where));
+  await click(edit, "cancel");
+  await idle(frame);
+  await seedData(frame, { "goal:q": { ...goal, name: longName, progress: { ...weekKm, unit: "km公里".repeat(90) } } });
+  await waitText(frame, ".period-value", "km公里");
+  await matrix(host, frame, "long period unit", (s, _, where) => assert.equal(s.scrolled, true, where));
+  await native(frame, [repeated]);
+  await completions(frame, Array.from({ length: 2000 }, (_, i) => completedOn("2027-01-02", i)));
+  await seedData(frame, { "goal:q": { ...goal, progress: { ...weekCount, target: 5000 } }, "link:r": { ...rowLink("r"), goalId: "q" } });
+  await waitText(frame, ".period-value", "2000 / 3");
+  await matrix(host, frame, "many repeat records", (s, _, where) => assert.equal(s.percentage, "40%", where));
+  const panel = await host.openDetail("r");
+  await waitText(panel, ".detail-period", "2000 / 3");
+  await matrix(host, panel, "completion detail", (s, _, where) => assert.ok(s.height <= s.viewport / 2, where));
+  await native(frame, []);
+  await panel.waitForSelector(".detail-period", { state: "detached" });
+  await waitScore(frame, "Incomplete data");
+  await matrix(host, frame, "hidden frequency source", (s, lang, where) => assert.equal(s.percentage, lang === "zh" ? "数据不完整" : "Incomplete data", where));
 });

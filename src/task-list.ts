@@ -2,7 +2,7 @@ import { el, icon } from "./dom";
 import { waitingFor } from "./next";
 import { reasonText } from "./next-view";
 import type { Link, References, TaskView } from "./links";
-import type { Result } from "./progress";
+import type { Mode, Result } from "./progress";
 import type { strings } from "./strings";
 
 const filters = ["allTasks", "doable", "waiting", "paused", "unscheduled", "ended"] as const;
@@ -19,7 +19,7 @@ function matches(filter: TaskFilter, task?: TaskView) {
 }
 
 export function taskList(t: typeof strings.zh, refs: References & { clock: { day: string; time: string } }, links: Link[], items: Result[],
-  selection: TaskFilter, actions: Actions) {
+  mode: Mode | null, selection: TaskFilter, actions: Actions) {
   const list = el("div", "task-list");
   const labels = { ready: t.doable, waiting: t.waiting, paused: t.paused, done: t.completed, dropped: t.dropped };
   const tabs = el("nav", "tabs");
@@ -36,6 +36,7 @@ export function taskList(t: typeof strings.zh, refs: References & { clock: { day
     list.append(el("p", "basis", t.hiddenHelp));
   }
   const groups = new Map<string | null, HTMLElement>([[null, el("section", "task-group", el("h3", "", t.direct))]]);
+  const frequencies = new Set(items.filter(r => r.progress.kind === "frequency").map(r => r.id));
   for (const result of items) groups.set(result.id, el("section", "task-group", el("h3", "", result.title)));
   let visible = 0;
   for (const { taskId, resultId, role } of links) {
@@ -46,9 +47,10 @@ export function taskList(t: typeof strings.zh, refs: References & { clock: { day
     const deleted = refs.deleted.has(taskId);
     const title = task?.title ?? (deleted ? t.deletedTask : t.hiddenTask);
     const reason = task && task.status !== "done" && task.status !== "dropped" && waitingFor(task, refs.clock);
+    const frequency = role === "count" && (resultId === null ? mode?.kind === "frequency" : frequencies.has(resultId));
     const info = [reason ? reasonText(t, reason) : task ? labels[task.status] : "", task?.repeating ? t.repeat : "",
-      role === "action" || task?.repeating ? t.actionRole : t.countRole,
-      deleted || task?.status === "dropped" ? t.excluded : "", task?.due ?? ""];
+      frequency ? t.frequencyRole : role === "action" || task?.repeating ? t.actionRole : t.countRole,
+      deleted || (!frequency && task?.status === "dropped") ? t.excluded : "", task?.due ?? ""];
     const copy = el("span", "task-copy", el("span", "task-title", title), el("span", "basis", info.filter(Boolean).join(" · ")));
     const open = el(task ? "button" : "div", "task-open", copy);
     if (task) {

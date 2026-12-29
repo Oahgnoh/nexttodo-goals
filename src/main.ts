@@ -5,6 +5,7 @@ import { blocked, nextAction } from "./next";
 import { actionButton, reasonText } from "./next-view";
 import { healthOf, type Health } from "./health";
 import { healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
+import { periodText, showPeriod } from "./period-view";
 import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { isNumeric, type Entry } from "./entries";
@@ -92,7 +93,8 @@ function caption(mode: Mode | ResultMode, score: Score) {
   if (mode.kind === "tasks") return score.total ? `${score.current} / ${score.total}` : t.noTasks;
   if (mode.kind === "results") return t.equal;
   if (mode.kind === "milestone") return mode.doneAt === null ? t.notYet : `${t.reached} · ${stamp(mode.doneAt)}`;
-  return `${score.current} / ${mode.target} ${mode.unit} · ${t.baseline} ${mode.start}`;
+  if (mode.kind === "frequency") return score.current === null ? t.needRepeat : `${t.lifetime} ${score.current} / ${mode.target} ${t[mode.by]}`;
+  return `${mode.period ? t.lifetime + " " : ""}${score.current} / ${mode.target} ${mode.unit} · ${t.baseline} ${mode.start}`;
 }
 
 function showStep(goal: Goal, evaluation: ReturnType<typeof viewOf>["evaluation"], container: HTMLElement, hint = container) {
@@ -116,9 +118,11 @@ function tile(goal: Goal) {
   const title = el("span", "goal-name", goal.name);
   const progress = goal.summary?.legacy?.result ?? (goal.progress || score.state === "incomplete" ? scoreText(score) : t.unconfigured);
   const meta = el("span", "meta", el("span", "date", icon("calendar"), day(goal.due, t.noDue)),
-    el("span", score.percent === null ? "muted" : "percentage", progress));
+    el("span", score.percent === null ? "muted" : "percentage", score.period ? `${t.lifetime} ${progress}` : progress));
   const copy = el("span", "tile-copy", title, meta);
   if (score.percent !== null) copy.append(track(score.percent));
+  const period = periodText(t, goal.progress, score, !!goal.summary);
+  if (period) copy.append(el("span", "period-tile", period));
   const health = healthOf(goal, view, board);
   const hint = health && healthSummary(healthText, health);
   if (hint) copy.append(el("span", "health-summary", hint));
@@ -318,6 +322,7 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, hea
   row.append(meta, el("div", "pair", title, value));
   if (score.percent !== null && progress.kind !== "milestone") row.append(track(score.percent));
   row.append(el("p", "basis", caption(progress, score)));
+  showPeriod(t, row, progress, score, !!goal.summary);
   if (goal.summary) return row;
   if (health?.dueMilestones.has(id)) {
     row.append(el("p", "health-flag", item.due === board.clock.day ? healthText.due : healthText.late));
@@ -341,7 +346,8 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, hea
     actions.append(control("logEntry", () => void run(() => entryDialog(goal.id, id))));
   }
   if (canCreate(goal)) actions.append(control("createTask", () => void run(() => newTask(goal.id, id))));
-  if (progress.kind === "tasks") actions.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
+  const acceptsCount = progress.kind === "tasks" || progress.kind === "frequency";
+  if (acceptsCount) actions.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
   if (progress.kind === "milestone" && goal.status === "active") {
     const reached = progress.doneAt !== null;
     const toggle = control(reached ? "unmark" : "mark", () => void run(() => update({ ...item,
@@ -363,7 +369,7 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, hea
   if (expanded) {
     const tools = el("div", "result-actions tools", control("edit", () => void run(() => resultDialog(goal.id, id))));
     tools.id = `tools-${id}`;
-    if (progress.kind !== "tasks") tools.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
+    if (!acceptsCount) tools.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
     if (index > 0) tools.append(control("moveUp", () => void run(() => update(reposition(items, index, -1)))));
     if (index < items.length - 1) tools.append(control("moveDown", () => void run(() => update(reposition(items, index, 1)))));
     tools.append(control("deleteResult", () => void run(async () => {
@@ -426,6 +432,7 @@ function details(goal: Goal) {
       el("strong", "percentage", scoreText(score))));
     if (score.percent !== null) panel.append(track(score.percent));
     if (score.state !== "incomplete") panel.append(el("p", "basis", caption(mode, score)));
+    showPeriod(t, panel, mode, score, !!goal.summary);
     if (health) {
       showHealth(healthText, panel, goal, health, track);
       if (health.phase === "active") showAdvice(healthText, panel, mode, score, board.clock.day, goal.due);
@@ -490,7 +497,7 @@ function details(goal: Goal) {
     }
     const section = el("section", "linked-tasks", bar);
     if (goal.summary) section.append(el("p", "basis", t.liveLinks));
-    if (links.length) section.append(taskList(t, board, links, items, taskFilter, {
+    if (links.length) section.append(taskList(t, board, links, items, mode, taskFilter, {
       filter: key => { taskFilter = key; draw(); },
       open: id => void run(() => openTask(id)),
       manage: id => void run(() => linkDialog(undefined, null, id)),

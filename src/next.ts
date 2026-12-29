@@ -1,5 +1,5 @@
 import type { Data } from "@nexttodo/plugin";
-import { calendarZone, effectiveTime, localMinute } from "./entry-time.ts";
+import { calendarZone, effectiveTime, localMinute, nextDayStart } from "./entry-time.ts";
 import { isNumeric } from "./entries.ts";
 import type { Goal } from "./goals.ts";
 import type { References, TaskView } from "./links.ts";
@@ -67,7 +67,7 @@ export function nextAction(goal: Goal, source: Source): Action | undefined {
     const task = source.tasks.get(link.taskId);
     if (task?.status !== "ready" || task.restricted) continue;
     const mode = link.resultId === null ? goal.progress : source.results.get(goal.id)?.find(r => r.id === link.resultId)?.progress;
-    if ((link.resultId !== null && !mode) || (link.role === "count" && mode?.kind !== "tasks")) continue;
+    if ((link.resultId !== null && !mode) || (link.role === "count" && mode?.kind !== "tasks" && mode?.kind !== "frequency")) continue;
     const action = { goal, task, band: band(task, source.clock) };
     if (!best || byDeadline(action, best) < 0) best = action;
   }
@@ -132,10 +132,8 @@ export function actionClock(tasks: Iterable<TaskView>, fixed?: string, at = Date
     if (day === clock.day && time && time > clock.time && time < change) change = time;
   }
   if (dated) {
-    const midnight = change === "24:00";
-    const day = midnight ? new Date(Date.parse(clock.day + "T00:00Z") + 86_400_000).toISOString().slice(0, 10) : clock.day;
-    const target = effectiveTime(day, midnight ? "00:00" : change, zone);
-    wake = target && target > at ? target : at + 3_600_000; // DST gap or overlap
+    const target = change === "24:00" ? nextDayStart(clock.day, at, zone) : effectiveTime(clock.day, change, zone);
+    wake = target && target > at ? target : Math.min(at + 3_600_000, nextDayStart(clock.day, at, zone));
   }
   return { clock, zone, at, wake };
 }
