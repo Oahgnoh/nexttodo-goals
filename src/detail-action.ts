@@ -1,6 +1,28 @@
 import type { Goal } from "./goals.ts";
 import type { Evaluation, Result } from "./progress.ts";
 
+export const detailLabels = {
+  zh: { moreInfo: "更多信息", calculation: "如何计算", openNext: "打开下一步事项" },
+  en: { moreInfo: "More info", calculation: "How it works", openNext: "Next step · Open task" },
+};
+
+// Existing panels send a bare goal ID. An optional section must not resolve
+// arbitrary controls or actions; ':' cannot be part of a stored ID.
+export function detailDestination(item: string) {
+  const [id, section, extra] = item.split(":");
+  if (extra !== undefined || (section !== undefined && section !== "links" && section !== "info" && section !== "history")) return;
+  return { id, section };
+}
+
+// The numeric log is the work surface; task and composite histories are
+// supporting evidence. Never fold setup, a correction prompt or a recovery.
+export function detailLayout(goal: Goal, links: number, blocked: boolean, needsSource: boolean) {
+  const kind = goal.progress?.kind;
+  const numeric = kind === "sum" || kind === "latest";
+  const foldable = !blocked && !needsSource && (numeric || (kind && links > 0));
+  return { numeric, foldLinks: !!foldable, linksOpen: !numeric || links > 0 };
+}
+
 // Presentation only. Scores, including the absence of a frequency source, and
 // the order of ready tasks come from the same projections as the overview.
 export function detailAction(goal: Goal, { score, parts }: Evaluation, results: Result[],

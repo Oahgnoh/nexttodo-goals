@@ -34,6 +34,9 @@ async function click(frame, id) {
   // Exercise the user-visible menu path even when an older scenario names the command directly.
   if (["edit", "pause", "archive", "remove", "reopen", "focus-card", "copyGoal", "saveTemplate", "restore", "resume",
     "weights", "addResult", "createTask", "linkTask"].includes(id)) {
+    if (["createTask", "linkTask"].includes(id) && await target.evaluate(node => !!node.closest("#linked-tasks[hidden]"))) {
+      await frame.locator("#links-toggle").click();
+    }
     const trigger = await target.evaluate(node => node.closest("[hidden] [role=menu]")?.getAttribute("aria-labelledby"));
     if (trigger) await frame.locator(`#${trigger}`).click();
   }
@@ -183,8 +186,10 @@ test("create from empty, validate dates and IME, edit long text, reload and isol
   await edit.fill("#start", "2027-01-01");
   await edit.fill("#due", "2027-01-01");
   await click(edit, "save");
-  await frame.waitForSelector(".notes");
   await idle(frame);
+  await frame.waitForSelector(".notes", { state: "attached" });
+  await click(frame, "info-toggle");
+  await frame.waitForSelector(".notes");
   assert.equal(await frame.textContent("h1"), longName);
   assert.equal(await frame.textContent(".notes p"), notes);
   assert.equal(await frame.locator("img").count(), 0);
@@ -580,6 +585,24 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 quick: main.querySelector("#quick-run")?.getAttribute("aria-label"),
                 label: main.querySelector("#quick-w")?.getAttribute("aria-label"), denied: !!main.querySelector("#retry") };
             }
+            let ui03;
+            if (scene.startsWith("UI03 ")) {
+              const missed = [], invalid = [];
+              for (const button of main.querySelectorAll(".primary,.fold-toggle,#history-toggle,#linkTask,#createTask,#tasks-waiting,#editEntry-y")) {
+                if (!button.getClientRects().length) continue;
+                button.scrollIntoView({ block: "center" });
+                const box = button.getBoundingClientRect();
+                if (!button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) missed.push(button.id);
+                const controlled = button.getAttribute("aria-controls");
+                if (controlled && button.getAttribute("aria-expanded") !== String(!!document.getElementById(controlled)?.getClientRects().length)) invalid.push(button.id);
+                if (!(button.getAttribute("aria-label") || button.innerText.trim())) invalid.push(button.id);
+              }
+              scrollTo(0, 0);
+              ui03 = { missed, invalid, info: main.querySelector("#info-toggle")?.innerText,
+                links: main.querySelector("#links-toggle")?.innerText, preview: main.querySelector(".trend-preview")?.innerText,
+                title: main.querySelector("#goal-title").textContent, note: main.querySelector(".notes p")?.innerText,
+                history: main.querySelector("#history-toggle")?.innerText, exposed: main.textContent.includes("Restricted task") };
+            }
             let ux06;
             if (scene.startsWith("UX06 ")) {
               const more = main.querySelector("#overview-more");
@@ -601,7 +624,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
               scrollTo(0, 0);
             }
             return {
-              ui01, ui02, ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
+              ui01, ui02, ui03, ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
               scheme: getComputedStyle(main).colorScheme, tooSmall, clipped, reachable, scrolled,
               overflow: root.scrollWidth - innerWidth,
               transparent: [root, document.body, main].every(node => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)"),
@@ -687,6 +710,7 @@ test("visual matrix: empty, cards, details, long text, editor and 120 goals acro
   await matrix(host, frame, "details", (state, _, where) => assert.equal(state.text, normal.name, where));
   await click(frame, "back");
   await click(frame, "goal-b");
+  await click(frame, "info-toggle");
   await matrix(host, frame, "long", (state, _, where) => {
     assert.equal(state.text, longName, where);
     assert.equal(state.scrolled, true, where);
@@ -2556,8 +2580,10 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   assert.equal(await change.inputValue("#pace"), "even");
   await saveForm(host, change);
   await waitText(frame, ".pace-status", "落后 20 个百分点");
-  assert.match(await frame.innerText(".health"), /已过 6 \/ 10 天[\s\S]*60%[\s\S]*不超过 10 个百分点/);
-  assert.deepEqual(await frame.locator(".score-panel .fill").evaluateAll(rows => rows.map(r => r.style.width)), ["40%", "60%"]);
+  assert.equal(await frame.isVisible(".time-percent"), false);
+  await click(frame, "info-toggle");
+  assert.match(await frame.innerText(".detail-info"), /已过 6 \/ 10 天[\s\S]*60%[\s\S]*不超过 10 个百分点/);
+  assert.deepEqual(await frame.locator(".detail-body .fill").evaluateAll(rows => rows.map(r => r.style.width)), ["40%", "60%"]);
   const data = await snapshot(frame);
   const key = Object.keys(data).find(k => k.startsWith("goal:"));
   const entryKey = Object.keys(data).find(k => k.startsWith("entry:"));
@@ -2585,6 +2611,7 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   await click(edit, "clear-due");
   await saveForm(host, edit);
   await idle(frame);
+  await click(frame, "info-toggle");
   assert.equal(await frame.locator(".facts .fact").count(), 1);
   assert.doesNotMatch(await frame.innerText(".facts"), /截止日期/);
   assert.equal(await frame.locator(".health,.daily").count(), 0);
@@ -2634,6 +2661,7 @@ test("S10 unlinked goal crosses local midnight, changes time zone and refreshes 
   const goal = { ...reading, ...paceDates, evenPace: true };
   await seedData(frame, { "goal:q": goal });
   await click(frame, "goal-q");
+  await click(frame, "info-toggle");
   await waitText(frame, ".time-percent", "50%");
   await page.clock.fastForward(70_000);
   await waitText(frame, ".time-percent", "60%");
@@ -2662,8 +2690,10 @@ test("S10 visual matrix: dual progress, long quantities, pace controls, and 120 
   assert.equal(await frame.locator(".health-summary").count(), 120);
   await seedData(frame, { "goal:q": goal });
   await click(frame, "goal-q");
+  await click(frame, "info-toggle");
   await matrix(host, frame, "pace detail", (s, _, where) => assert.equal(s.percentage, "0%", where));
-  assert.match(await frame.innerText(".health"), /Time elapsed[\s\S]*Behind 60 percentage points/);
+  assert.match(await frame.innerText(".detail-info"), /Time elapsed/);
+  assert.match(await frame.innerText(".health"), /Behind 60 percentage points/);
   const form = await open(host, "edit");
   await expandEditorSettings(form);
   await form.focus("#whole");
@@ -5459,6 +5489,305 @@ async function sceneA(host) {
   assert.match(await frame.innerText(".grid .tile >> nth=0"), /阅读挑战.*300 \/ 300 页.*100%/s);
   return { records, rows };
 }
+
+test("UI03 scene B: progress, record, trend and first recent value on the first screen", async t => {
+  const host = await start(t);
+  const { page, frame } = host;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await sceneA(host);
+  await click(frame, "goal-q");
+  await primaryIs(frame, "logEntry");
+  const layout = await frame.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const span = selector => {
+      const { top, bottom } = document.querySelector(selector).getBoundingClientRect();
+      return [top, bottom];
+    };
+    return { viewport: [innerWidth, innerHeight, getComputedStyle(document.documentElement).fontSize, visualViewport.scale, scrollY],
+      primary: span(".primary"), trend: span(".history"), recent: span(".entries"), first: span(".entry-value"), links: span("#links-toggle") };
+  });
+  t.diagnostic(`${manifest.version} scene B: ${JSON.stringify(layout)}`);
+  assert.deepEqual(layout.viewport, [390, 844, "16px", 1, 0]);
+  assert.equal(await frame.innerText(".entry-value >> nth=0"), "+20 页");
+  assert.ok(layout.primary[0] >= 0 && layout.primary[1] <= layout.trend[0] && layout.trend[1] <= layout.recent[0]);
+  assert.ok(layout.first[0] > layout.recent[0] && layout.first[1] <= 844 && layout.recent[1] <= layout.links[0]);
+  assert.match(await frame.innerText(".score-panel"), /40%.*120 \/ 300 页.*还剩 180 页.*每天 30 页.*记录进度.*落后/s);
+  assert.match(await frame.innerText(".trend-preview"), /2026-12-20 → 2026-12-29.*100 → 120 页/s);
+  assert.equal(await frame.isVisible("#history-body"), false);
+  assert.equal(await frame.isVisible(".linked-tasks"), false);
+  assert.doesNotMatch(await frame.innerText(".detail"), /后台约每分钟|不超过 10 个百分点|开始日期/);
+  await frame.press("#info-toggle", "Enter");
+  assert.match(await frame.innerText(".detail-info"), /时间进度.*不超过 10 个百分点.*开始日期.*截止日期.*后台约每分钟/s);
+  await frame.press("#links-toggle", "Space");
+  assert.ok(await frame.isVisible("#createTask") && await frame.isVisible("#linkTask"));
+  await frame.press("#history-toggle", "Enter");
+  for (const range of [7, 30, 90, "all"]) {
+    await click(frame, `history-range-${range}`);
+    assert.equal(await frame.getAttribute(`#history-range-${range}`, "aria-pressed"), "true");
+    assert.deepEqual(await historyDays(frame), range === 7 ? ["2026-12-29"] : ["2026-12-29", "2026-12-20"]);
+  }
+  await click(frame, "history-2026-12-29");
+  assert.match(await frame.innerText(".history-source"), /\+20 页.*ID · y/s);
+  await frame.evaluate(() => mockNt.back());
+  assert.equal(await focus(frame), "goal-q");
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI03 zero and single day, later reading, backdated edit beyond page one, undo and restore focus", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const records = { "goal:q": { ...reading, progress: scale } };
+  await seedData(frame, records);
+  await click(frame, "goal-q");
+  await primaryIs(frame, "logEntry");
+  assert.equal(await frame.innerText("#logEntry"), "更新当前数值");
+  assert.equal(await frame.locator(".trend-preview,.entries,.history-plot").count(), 0);
+  assert.match(await frame.innerText(".score-panel"), /暂无记录/);
+  const readingAt = (id, day, value) => logRow(id, day, value, { kind: "latest" });
+  records["entry:q:y"] = readingAt("y", "2027-01-02", 75);
+  await seedData(frame, records);
+  await waitText(frame, ".trend-preview", "75 kg");
+  assert.doesNotMatch(await frame.innerText(".trend-preview"), /→|80|0%/);
+  assert.equal(await frame.innerText(".entry-value"), "75 kg");
+  for (let i = 0; i < 6; i++) records[`entry:q:e${i}`] = readingAt(`e${i}`, `2026-12-${20 + i}`, 79 - i / 2);
+  await seedData(frame, records);
+  await waitText(frame, ".trend-preview", "76.5 → 75 kg");
+  assert.equal(await frame.locator(".entry").count(), 5);
+  await click(frame, "links-toggle");
+  const form = await logForm(host, "editEntry-y");
+  await fillEntry(form, 78, "2026-12-15", "12:00", "更正读数");
+  await saveEntry(host, form);
+  const focused = async id => {
+    await frame.waitForSelector(`#${id}:focus`);
+    assert.ok(await frame.locator(`#${id}`).evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return box.top >= -1 && box.bottom <= innerHeight + 1;
+    }));
+  };
+  await focused("editEntry-y");
+  assert.equal(await frame.locator(".entry").count(), 7);
+  assert.match(await frame.innerText("#entry-y"), /78 kg.*更正读数/s);
+  assert.equal(await frame.getAttribute("#links-toggle", "aria-expanded"), "true");
+  await act(frame, "undoEntry-y");
+  await focused("restoreEntry-y");
+  assert.equal((await snapshot(frame))["entry:q:y"].revoked, true);
+  await act(frame, "restoreEntry-y");
+  await focused("undoEntry-y");
+  assert.equal((await snapshot(frame))["entry:q:y"].revoked, false);
+  assert.equal(await writes(frame), 3);
+  await act(frame, "pause");
+  await primaryIs(frame, "resume");
+  assert.ok(await frame.isVisible("#editEntry-y") && !await frame.isVisible("#logEntry"));
+  await act(frame, "archive");
+  await primaryIs(frame, "restore");
+  assert.match(await frame.innerText("#snapshot"), /归档摘要/);
+  assert.equal(await frame.locator("#editEntry-y, #logEntry, .trend-preview").count(), 0);
+  await click(frame, "history-toggle");
+  assert.match(await frame.innerText("#history-body"), /不是当时冻结的摘要/);
+});
+
+test("UI03 section items, host return and primary jump reveal content before focus; setup and retry override folds", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const records = { "goal:q": reading, "goal:g": { ...simple, progress: weekCount }, "link:r": rowLink("r") };
+  await native(frame, [{ ...repeated, status: "waiting" }]);
+  await seedData(frame, records);
+  await frame.waitForSelector("#goal-q");
+  async function visit(item, id) {
+    await frame.evaluate(item => mockNt.setContext({ item }), item);
+    await frame.waitForSelector(`#${id}:focus`);
+    assert.ok(await frame.locator(`#${id}`).evaluate(node => node.getBoundingClientRect().top < innerHeight && node.getBoundingClientRect().bottom > 0));
+  }
+  await visit("q:links", "linked-tasks");
+  assert.equal(await frame.getAttribute("#links-toggle", "aria-expanded"), "true");
+  await frame.press("#links-toggle", "Enter");
+  assert.equal(await frame.isVisible("#linkTask"), false);
+  await visit("q:info", "detail-info");
+  assert.equal(await frame.innerText(".notes p"), reading.description);
+  await visit("q:history", "history-toggle");
+  assert.ok(await frame.isVisible("#history-range-all"));
+  await visit("g:links", "linked-tasks");
+  await primaryIs(frame, "viewTasks");
+  await click(frame, "tasks-waiting");
+  await click(frame, "links-toggle");
+  assert.equal(await frame.isVisible("#open-r"), false);
+  await frame.evaluate(() => mockNt.setContext({ theme: { base: "glass", dark: true } }));
+  assert.equal(await frame.getAttribute("#links-toggle", "aria-expanded"), "false");
+  await click(frame, "viewTasks");
+  assert.equal(await focus(frame), "linked-tasks");
+  assert.equal(await frame.getAttribute("#tasks-waiting", "aria-pressed"), "true");
+  await act(frame, "open-r");
+  await frame.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await frame.waitForSelector("#open-r:focus");
+  assert.equal(await frame.getAttribute("#tasks-waiting", "aria-pressed"), "true");
+  await click(frame, "links-toggle");
+  await native(frame, [], true);
+  await primaryIs(frame, "retry");
+  assert.ok(await frame.isVisible(".alert") && await frame.isVisible("#linked-tasks"));
+  assert.doesNotMatch(await frame.textContent(".detail"), /原生-r|\d+%/);
+  await native(frame, [repeated]);
+  await primaryIs(frame, "step-r");
+  await seedData(frame, { "goal:g": records["goal:g"] });
+  await primaryIs(frame, "linkRepeat");
+  assert.ok(await frame.isVisible("#linkTask"));
+  assert.equal(await frame.locator("#links-toggle").count(), 0);
+  await frame.evaluate(() => mockNt.back());
+  assert.equal(await focus(frame), "goal-g");
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI03 mixed subgoals precede the next step, links, recent log and switchable history", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const records = { ...weightData(undefined, [60]), "result:h:weigh": { ...weigh, order: 1 },
+    "result:h:submit": { ...submission, order: 2 }, "result:h:flag": { ...flag, order: 3 },
+    "entry:h:w": logRow("w", "2027-01-02", 75, { kind: "latest", goalId: "h", resultId: "weigh" }),
+    "link:b": { ...rowLink("b"), goalId: "h", resultId: "submit" } };
+  await native(frame, [b]);
+  await seedData(frame, records);
+  await click(frame, "goal-h");
+  await primaryIs(frame, "locateResult");
+  await waitText(frame, ".detail-suggestion", "等待中");
+  const order = () => frame.evaluate(() => [...document.querySelectorAll(".detail-body,.result-list,.detail-suggestion,.linked-tasks,.entries,.history")].map(n => n.className));
+  const expected = ["detail-body", "result-list", "detail-suggestion", "linked-tasks", "entries", "history"];
+  assert.deepEqual(await order(), expected);
+  await click(frame, "locateResult");
+  assert.equal(await focus(frame), "result-a");
+  assert.equal(await frame.locator(".result").count(), 4);
+  await native(frame, [{ ...b, status: "ready" }]);
+  await primaryIs(frame, "step-b");
+  assert.deepEqual(await order(), expected);
+  assert.equal(await frame.innerText(".detail-suggestion .step-title"), b.title);
+  assert.equal(await frame.locator(".task-row").count(), 1);
+  assert.ok(await frame.isVisible("#manage-link-b") && await frame.isVisible("#manageResults"));
+  await act(frame, "step-b");
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["b"]);
+  await click(frame, "history-toggle");
+  await historyValue(frame, "60 页");
+  await frame.selectOption("#history-series", "weigh");
+  await historyValue(frame, "75 kg");
+  await click(frame, "history-range-all");
+  await click(frame, "history-2027-01-02");
+  await native(frame, [b]);
+  await primaryIs(frame, "locateResult");
+  assert.equal(await frame.inputValue("#history-series"), "weigh");
+  assert.equal(await frame.getAttribute("#history-range-all", "aria-pressed"), "true");
+  assert.match(await frame.innerText(".history-source"), /75 kg.*ID · w/s);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI03 tasks and repeats show the next step, filters, then daily completions; recovery wins over a section item", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const order = () => frame.evaluate(() => [...document.querySelectorAll(".primary, .task-list, .history")].map(n => n.id || n.className));
+  await native(frame, [{ ...a, done_at: Date.parse("2027-01-02T01:00Z") }, { ...b, status: "ready" }, repeated]);
+  await seedData(frame, { "goal:g": simple, "link:a": rowLink("a"), "link:b": rowLink("b") });
+  await click(frame, "goal-g");
+  await primaryIs(frame, "step-b");
+  assert.deepEqual(await order(), ["step-b", "task-list", "history"]);
+  await click(frame, "tasks-ended");
+  await click(frame, "history-toggle");
+  await click(frame, "history-2027-01-02");
+  assert.match(await frame.innerText(".history-source"), /原生-a/);
+  await click(frame, "manage-link-a");
+  const link = await host.openLink();
+  await link.waitForSelector("#current-link");
+  await link.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.equal(await frame.getAttribute("#tasks-ended", "aria-pressed"), "true");
+  await click(frame, "back");
+  await completions(frame, [completedOn("2027-01-02")]);
+  await seedData(frame, { "goal:g": { ...simple, progress: weekCount }, "link:r": rowLink("r") });
+  await waitText(frame, "#goal-g", "1 / 30");
+  await click(frame, "goal-g");
+  await primaryIs(frame, "step-r");
+  assert.deepEqual(await order(), ["step-r", "task-list", "history"]);
+  assert.equal(await frame.isVisible(".period-source"), false);
+  await click(frame, "info-toggle");
+  assert.match(await frame.innerText(".period-source"), /按实际完成日计次.*有效完成记录/);
+  await click(frame, "history-toggle");
+  await click(frame, "history-2027-01-02");
+  assert.match(await frame.innerText(".history-source"), /原生-r/);
+  const pending = { version: 1, operationId: "op", folderId: "work", step: "link", link: actionLink("b", "q") };
+  await seedData(frame, { "goal:q": reading, "create:op": pending });
+  await frame.evaluate(() => mockNt.setContext({ item: "q:history" }));
+  await primaryIs(frame, "retryLink-op");
+  assert.equal(await frame.isVisible(".recovery"), true);
+  assert.equal(await frame.isVisible("#history-body"), false);
+  assert.equal(await frame.locator("#logEntry,#links-toggle").count(), 0);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI03 packaged detail: empty, ordinary, long, many links, read denial and recovery", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  const scene = (name, id, check) => matrix(host, frame, `UI03 ${name}`, (s, lang, where) => {
+    assert.deepEqual(s.ui03.missed, [], where);
+    assert.deepEqual(s.ui03.invalid, [], where);
+    assert.deepEqual(s.primary.map(b => b.id), [id], where);
+    assert.equal(s.ui03.history, lang === "zh" ? "趋势与历史" : "Trends & history", where);
+    check(s, lang === "zh", where);
+  }, overviewSizes);
+  const records = { "goal:q": reading };
+  await seedData(frame, records);
+  await click(frame, "goal-q");
+  await scene("empty", "logEntry", (s, zh, where) => {
+    assert.equal(s.primary[0].text, zh ? "记录一次进度" : "Add a first entry", where);
+    assert.ok(s.primary[0].bottom <= s.viewport, where);
+    assert.equal(s.ui03.links, zh ? "关联事项 · 0" : "Linked tasks · 0", where);
+    assert.equal(s.ui03.preview, undefined, where);
+  });
+  records["entry:q:y"] = logRow("y", "2027-01-02", 20);
+  await seedData(frame, records);
+  await frame.waitForSelector(".entry");
+  await click(frame, "links-toggle");
+  await scene("ordinary", "logEntry", (s, zh, where) => {
+    assert.equal(s.ui03.info, zh ? "更多信息" : "More info", where);
+    assert.ok(s.primary[0].bottom <= s.viewport && s.ui03.preview.includes("20 页"), where);
+  });
+  const unit = "Kilometres".repeat(12);
+  records["goal:q"] = { ...reading, name: longName, description: long.description, progress: { ...pageMode, unit } };
+  records["entry:q:y"].note = "unbroken".repeat(15);
+  await seedData(frame, records);
+  await waitText(frame, "h1", longName);
+  await click(frame, "info-toggle");
+  await click(frame, "title-toggle");
+  await scene("long", "logEntry", (s, _, where) => {
+    assert.equal(s.ui03.title, longName, where);
+    assert.equal(s.ui03.note.trim(), long.description.trim(), where);
+    assert.ok(s.scrolled && s.ui03.preview.includes(unit), where);
+  });
+  await click(frame, "back");
+  const rows = Array.from({ length: 120 }, (_, i) => ({ ...nativeRow(`l${i}`, "ready"), title: `Restricted task ${i}` }));
+  await native(frame, rows);
+  const tasks = { "goal:g": simple };
+  for (const row of rows) tasks[`link:${row.id}`] = rowLink(row.id);
+  await seedData(frame, tasks);
+  await click(frame, "goal-g");
+  await primaryIs(frame, "step-l0");
+  await scene("many", "step-l0", (s, _, where) => {
+    assert.ok(s.ui03.exposed && s.scrolled && s.primary[0].bottom <= s.viewport, where);
+    assert.equal(s.taskRows, 120, where);
+  });
+  await click(frame, "links-toggle");
+  await native(frame, [], true);
+  await primaryIs(frame, "retry");
+  await scene("denied", "retry", (s, zh, where) => {
+    assert.equal(s.percentage, zh ? "数据不完整" : "Incomplete data", where);
+    assert.ok(!s.ui03.exposed && !s.ui03.links, where);
+  });
+  await native(frame, rows);
+  await primaryIs(frame, "step-l0");
+  assert.equal(await frame.getAttribute("#links-toggle", "aria-expanded"), "false");
+  await frame.press("#links-toggle", "Space");
+  await frame.waitForSelector("#manage-link-l119");
+  assert.equal(await writes(frame), 0);
+  t.diagnostic(`5 UI03 scenes × 64 contexts; Edge ${page.context().browser().version()}`);
+});
 
 async function measureRegular(host) {
   const { page, frame } = host;

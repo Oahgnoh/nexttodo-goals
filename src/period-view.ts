@@ -13,13 +13,14 @@ export function periodText(t: Labels, mode: Position, score: Score, frozen: bool
   return achieved ? `${label} · ${frozen ? t.savedMet : t.periodMet}` : label;
 }
 
-export function showPeriod(t: Labels, parent: HTMLElement, mode: Position, score: Score, frozen: boolean) {
+export function showPeriod(t: Labels, parent: HTMLElement, mode: Position, score: Score, frozen: boolean, info?: HTMLElement) {
   const text = periodText(t, mode, score, frozen);
   if (!text || !score.period || !mode) return;
   const { from, to } = score.period;
   const range = from === to ? from : `${from} – ${to}`;
   const source = mode.kind === "frequency" ? (mode.by === "times" ? t.timesBasis : t.daysBasis) : t.sumBasis;
-  const row = el("div", "period-summary", el("b", "period-value", text), el("p", "period-range", `${range} · ${source}`));
-  if (mode.kind === "frequency") row.append(el("p", "period-source", t.frequencyHint));
+  const row = el("div", "period-summary", el("b", "period-value", text), el("p", "period-range", range));
+  const note = mode.kind === "frequency" ? `${source} · ${t.frequencyHint}` : source;
+  (info ?? row).append(el("p", "period-source", note));
   parent.append(row);
 }

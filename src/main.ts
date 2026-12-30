@@ -4,7 +4,7 @@ import { category, focusOutlook, overviewPlan, viewOf, type Filter, type Overvie
 import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showEntry, showReview, store, ui, type Board } from "./host";
 import { blocked, nextAction, type Action } from "./next";
 import { actionButton, reasonText } from "./next-view";
-import { detailAction } from "./detail-action";
+import { detailAction, detailDestination, detailLabels, detailLayout } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf, type Health } from "./health";
 import { dailyLabel, healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
@@ -19,6 +19,7 @@ import { el, icon } from "./dom";
 import { strings, type TextKey } from "./strings";
 import "./style.css";
 import "./regular-tile.css";
+import "./goal-detail.css";
 
 const main = document.querySelector("main")!;
 const landscape = document.querySelector<HTMLTemplateElement>("#landscape")!;
@@ -29,6 +30,7 @@ let taskFilter: TaskFilter = "allTasks";
 const pageSize = 5;
 let entryLimit = pageSize;
 let historyState = newHistory();
+const detailFolds = new Map<string, boolean>();
 let managing: string | null = null;
 let filter: Filter = "active";
 let stepsExpanded = false;
@@ -397,13 +399,7 @@ async function entryDialog(goalId: string, resultId: string | null, entryId?: st
   // Editing can move a row outside the five-entry viewport. Expand the same
   // recent-record list before choosing a fallback, so focus never jumps to an
   // unrelated primary action after a successful save.
-  if (entryId && !document.getElementById(opener)) {
-    const index = board.entries.get(goalId)?.findIndex(row => row.id === entryId && !row.revoked) ?? -1;
-    if (index >= entryLimit) {
-      entryLimit = Math.ceil((index + 1) / pageSize) * pageSize;
-      draw();
-    }
-  }
+  if (entryId) return focusEntry(goalId, entryId, opener, offset);
   const target = document.getElementById(opener) ?? document.getElementById(`goal-${goalId}`) ??
     main.querySelector<HTMLElement>(".primary") ?? main;
   window.scrollTo(0, offset);
@@ -411,8 +407,23 @@ async function entryDialog(goalId: string, resultId: string | null, entryId?: st
   if (target !== main) target.scrollIntoView({ block: "nearest" });
 }
 
+function focusEntry(goalId: string, id: string, control: string, offset: number) {
+  if (selected !== goalId || loadIssue) return;
+  const index = board.entries.get(goalId)?.findIndex(row => row.id === id) ?? -1;
+  if (index >= entryLimit) {
+    entryLimit = Math.ceil((index + 1) / pageSize) * pageSize;
+    draw();
+  }
+  const target = document.getElementById(control) ?? document.getElementById(`entry-${id}`) ?? document.getElementById("recent");
+  window.scrollTo(0, offset);
+  (target ?? main).focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest" });
+}
+
 function recentEntries(goal: Goal, items: Result[], rows: Entry[]) {
   const section = el("section", "entries", el("h2", "", `${t.recent} · ${rows.length}`));
+  section.id = "recent";
+  section.tabIndex = -1;
   if (goal.summary) section.append(el("p", "basis", t.liveEntries));
   else if (goal.status === "paused") section.append(el("p", "basis", t.pausedEntries));
   const results = new Map(items.map(r => [r.id, r]));
@@ -424,6 +435,8 @@ function recentEntries(goal: Goal, items: Result[], rows: Entry[]) {
     const time = `${row.day} ${row.time}`;
     const heading = el("div", "pair", el("strong", "entry-value", value), el("time", "muted", time));
     const line = el("article", row.revoked ? "entry revoked" : "entry", heading);
+    line.id = `entry-${row.id}`;
+    line.tabIndex = -1;
     if (result) line.append(el("p", "basis", result.title));
     if (row.note) line.append(el("p", "entry-note", row.note));
     if (row.revoked) line.append(el("span", "kind", t.revoked));
@@ -438,9 +451,11 @@ function recentEntries(goal: Goal, items: Result[], rows: Entry[]) {
       }
       if (!row.revoked) button("editEntry", () => entryDialog(goal.id, row.resultId, row.id));
       button(row.revoked ? "restoreEntry" : "undoEntry", async () => {
+        const offset = window.scrollY;
         try {
           await store.saveEntry({ ...row, revoked: !row.revoked, updatedAt: Math.max(row.updatedAt, Date.now()) }, row);
         } finally { await refresh(); }
+        focusEntry(goal.id, row.id, `${row.revoked ? "undoEntry" : "restoreEntry"}-${row.id}`, offset);
       });
       line.append(controls);
     }
@@ -479,7 +494,8 @@ async function newTask(goalId: string, resultId: string | null = null) {
   if (saved) taskFilter = "allTasks";
   // A host back/exit returns null even when the native batch already committed.
   await refresh();
-  main.querySelector(saved ? ".linked-tasks" : ".recovery")?.scrollIntoView({ block: "nearest" });
+  if (saved && selected === goalId) locate("linked-tasks");
+  else main.querySelector(".recovery")?.scrollIntoView({ block: "nearest" });
 }
 
 function recovery(item: PendingCreate, primary = false) {
@@ -663,8 +679,33 @@ function detailHeading(goal: Goal, status: string) {
   return el("div", "heading", crest(goal), el("div", "", el("span", "status", status), title, toggle));
 }
 
+// Only explicit choices survive redraws. A new detail starts with its own
+// defaults, and a missing source or an error can bypass the fold altogether.
+function disclosure(id: string, label: string, content: HTMLElement, initial = false) {
+  const toggle = el("button", "fold-toggle", label);
+  toggle.id = `${id}-toggle`;
+  toggle.setAttribute("aria-controls", content.id);
+  function update(open: boolean) {
+    toggle.setAttribute("aria-expanded", String(open));
+    content.hidden = !open;
+  }
+  toggle.onclick = () => {
+    const open = !!content.hidden;
+    detailFolds.set(id, open);
+    update(open);
+  };
+  update(detailFolds.get(id) ?? initial);
+  return el("div", "detail-fold", el("h2", "", toggle), content);
+}
+
+function reveal(target: HTMLElement) {
+  const toggle = target.closest(".detail-fold")?.querySelector<HTMLButtonElement>(".fold-toggle");
+  if (toggle && target !== toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+}
+
 function locate(id: string) {
   const target = document.getElementById(id);
+  if (target) reveal(target);
   target?.focus({ preventScroll: true });
   target?.scrollIntoView({ block: "start" });
 }
@@ -693,6 +734,8 @@ function details(goal: Goal) {
   const next = nextAction(goal, board);
   const primary = detailAction(goal, evaluation, items, { recovering, restricted, hasNext: !!next });
   const blockedView = primary === "recover" || primary === "retry";
+  const layout = detailLayout(goal, links.length, blockedView, score.state === "unset");
+  const labels = detailLabels[nt.context.language];
   const health = !blockedView ? healthOf(goal, view, board) : undefined;
   // Re-read after the user confirms: another device may have undone completion,
   // changed the links or narrowed access while the prompt was open.
@@ -709,10 +752,12 @@ function details(goal: Goal) {
     await refresh();
   }
   const mode = goal.progress;
+  const previous = board.focus, pinned = previous?.goalId === goal.id;
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const more = command("more", "ellipsis");
   const header = el("header", "", command("back", "chevron-left", back), more);
   const body = el("div", "detail-body", detailHeading(goal, status));
+  if (pinned) body.querySelector(".status")!.append(el("span", "focus-hint", ` · ${t.focused}`));
   const page = el("section", "detail", header, el("nt-card", "", body));
   const panel = el("section", mode ? "score-panel" : "setup-panel");
   body.append(panel);
@@ -755,6 +800,7 @@ function details(goal: Goal) {
       items.forEach((item, i) => summary.append(el("p", "basis", `${item.title} · ${scoreText(parts[i])} · ${caption(item.progress, parts[i])}`)));
     }
   }
+  let suggestion: HTMLElement | undefined;
   function highlight(control: HTMLElement) {
     control.classList.add("primary");
     panel.append(control);
@@ -799,7 +845,18 @@ function details(goal: Goal) {
     case "recordProgress": case "updateValue": highlight(log()); break;
     case "addResult": highlight(add()); break;
     case "linkRepeat": highlight(command("linkRepeat", "link", () => void run(() => linkDialog(goal.id)))); break;
-    case "openTask": highlight(stepButton(next!)); break;
+    case "openTask": {
+      const open = stepButton(next!);
+      // Keep the one-tap native shortcut. In a composite, place the actual
+      // recommendation after the subgoals rather than rendering it twice.
+      if (mode?.kind === "results") {
+        suggestion = open.querySelector<HTMLElement>(".step-copy")!;
+        open.replaceChildren(icon("chevron-right"), labels.openNext);
+        open.setAttribute("aria-label", `${labels.openNext} · ${next!.task.title}`);
+      }
+      highlight(open);
+      break;
+    }
     case "viewTasks": highlight(command("viewTasks", "chevron-down", () => locate("linked-tasks"))); break;
     case "addTask": {
       const trigger = command("addTask", "plus");
@@ -811,28 +868,34 @@ function details(goal: Goal) {
   if (goal.summary) panel.append(summary);
   if (archived) panel.append(el("p", "muted", t.archiveNote));
   if (!blockedView && !goal.summary && goal.status === "active" && !score.achieved) {
-    if (next && primary !== "openTask") panel.append(stepButton(next));
+    if (next && primary !== "openTask") suggestion = stepButton(next);
     if (!next) {
       const reason = blocked(goal, board, evaluation);
       if (reason.key !== "needsValue" && reason.key !== "notLinked") {
-        panel.append(el("p", "step-hint", reasonText(t, reason)));
+        suggestion = el("p", "step-hint", reasonText(t, reason));
       }
     }
   }
-  if (mode && !suppress) showPeriod(t, panel, mode, score, !!goal.summary);
-  if (health) showHealth(healthText, panel, goal, health, track);
+  if (suggestion && !layout.numeric && mode?.kind !== "results") {
+    panel.append(suggestion);
+    suggestion = undefined;
+  }
+  const info = el("div", "detail-info");
+  info.id = "detail-info";
+  info.tabIndex = -1;
+  if (mode && !suppress) showPeriod(t, panel, mode, score, !!goal.summary, info);
+  if (health) showHealth(healthText, panel, info, goal, health, track);
   if (goal.start || goal.due) {
     const facts = el("dl", "facts");
     for (const [label, value] of [[t.start, goal.start], [t.due, goal.due]] as const) {
       if (value) facts.append(el("div", "fact", el("dt", "muted", label), el("dd", "", day(value))));
     }
-    body.append(facts);
+    info.append(facts);
   }
-  if (goal.description) body.append(el("div", "notes", el("h2", "muted", t.description), el("p", "", goal.description)));
+  if (goal.description) info.append(el("div", "notes", el("h3", "muted", t.description), el("p", "", goal.description)));
 
   const commands: HTMLElement[] = [];
   if (!goal.summary) commands.push(command("edit", "pencil", () => void run(() => edit(goal))));
-  const previous = board.focus, pinned = previous?.goalId === goal.id;
   const eligible = !archived && goal.status === "active";
   if (pinned || (eligible && !blockedView && typeof nt.cards?.set === "function" && typeof nt.cards.list === "function")) {
     const toggle = el("button", "", icon("star"), pinned ? t.unpinFocus : t.pinFocus);
@@ -847,7 +910,11 @@ function details(goal: Goal) {
   }
   commands.push(command("copyGoal", "copy", () => void run(() => templateDialog("copyGoal", goal.id))),
     command("saveTemplate", "bookmark", () => void run(() => templateDialog("saveTemplate", goal.id))));
-  if (pinned) body.append(el("p", "basis focus-hint", eligible ? t.focusHint : t.focusIdle));
+  if (pinned) info.append(el("p", "basis", eligible ? t.focusHint : t.focusIdle));
+  if (info.childElementCount) {
+    const label = health?.time || score.period ? `${labels.moreInfo} · ${labels.calculation}` : labels.moreInfo;
+    body.append(disclosure("info", label, info));
+  }
   if (archived) {
     if (blockedView) commands.push(change("restore", "rotate-ccw"));
   } else {
@@ -881,9 +948,18 @@ function details(goal: Goal) {
     items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index], score, health)));
     page.append(el("nt-card", "", section));
   }
+  const history = mode && (mode.kind !== "results" || items.length) ?
+    historyCard(goal, board, historyState, document.documentElement.lang, layout.numeric && !blockedView && !goal.summary) : null;
+  const recent = entries.length ? recentEntries(goal, items, entries) : null;
+  if (layout.numeric) {
+    if (history) page.append(history);
+    if (recent) page.append(recent);
+  }
   const showChoices = !goal.summary && primary !== "addTask";
   if (showChoices || links.length) {
-    const bar = el("div", "pair", el("h2", "", t.taskList, ` · ${links.length}`));
+    const label = `${t.taskList} · ${links.length}`;
+    const bar = el("div", "pair");
+    if (!layout.foldLinks) bar.append(el("h2", "", label));
     if (showChoices) {
       const choices = el("div", "actions");
       if (mode?.kind === "frequency") choices.append(link());
@@ -891,7 +967,8 @@ function details(goal: Goal) {
       if (mode?.kind !== "frequency") choices.append(link());
       bar.append(choices);
     }
-    const section = el("section", "linked-tasks", bar);
+    const section = el("section", "linked-tasks");
+    if (bar.childElementCount) section.append(bar);
     section.id = "linked-tasks";
     section.tabIndex = -1;
     if (goal.summary) section.append(el("p", "basis", t.liveLinks));
@@ -902,10 +979,15 @@ function details(goal: Goal) {
       manage: id => void run(() => linkDialog(undefined, null, id)),
     }));
     else section.append(el("p", "basis", t.emptyLinks));
-    page.append(el("nt-card", "", section));
+    const card = el("nt-card", "");
+    if (suggestion) card.append(el("div", "detail-suggestion", suggestion));
+    card.append(layout.foldLinks ? disclosure("links", label, section, layout.linksOpen) : section);
+    page.append(card);
   }
-  if (entries.length) page.append(recentEntries(goal, items, entries));
-  if (mode && (mode.kind !== "results" || items.length)) page.append(historyCard(goal, board, historyState, document.documentElement.lang));
+  if (!layout.numeric) {
+    if (recent) page.append(recent);
+    if (history) page.append(history);
+  }
   return page;
 }
 
@@ -932,12 +1014,13 @@ function registerBack() {
   }, { title: t.details });
 }
 
-function openGoal(goal: Goal) {
+function openGoal(goal: Goal, section?: string) {
   if (!selected) listOffset = window.scrollY;
   titleExpanded = summaryExpanded = false;
   managing = null;
   entryLimit = pageSize;
   historyState = newHistory();
+  detailFolds.clear();
   taskFilter = "allTasks";
   selected = goal.id;
   filter = category(goal);
@@ -946,6 +1029,14 @@ function openGoal(goal: Goal) {
   draw();
   window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
+  // Recovery and access warnings take precedence over a requested section.
+  if (!section || main.querySelector(".alert, .recovery")) return;
+  if (section === "links") locate("linked-tasks");
+  if (section === "info") locate("detail-info");
+  if (section === "history") {
+    document.getElementById("history-toggle")?.click();
+    locate("history-toggle");
+  }
 }
 
 function draw() {
@@ -998,17 +1089,19 @@ const refresh = boardReader((snapshot, error) => {
     board = snapshot;
     loadIssue = null;
     if (pendingItem) {
-      const goal = board.goals.find(g => g.id === pendingItem);
+      const destination = detailDestination(pendingItem);
+      const goal = board.goals.find(g => g.id === destination?.id);
       pendingItem = undefined;
-      if (goal) return openGoal(goal);
+      if (goal) return openGoal(goal, destination?.section);
       if (selected) back();
       issue = "missing";
     }
   } else loadIssue = errorKey(error);
   draw();
   if (returnSpot && snapshot) {
-    window.scrollTo(0, returnSpot.offset);
     const target = document.getElementById(returnSpot.id) ?? main;
+    if (selected) reveal(target);
+    window.scrollTo(0, returnSpot.offset);
     target.focus({ preventScroll: true });
     if (target !== main) target.scrollIntoView({ block: "nearest" });
     returnSpot = undefined;

@@ -3,7 +3,7 @@ import test from "node:test";
 import { actionClock, annotateTasks, blocked, nextAction, topActions, waitingFor } from "../src/next.ts";
 import { groupLinks, taskView } from "../src/links.ts";
 import { createGoal, goalStore } from "../src/goals.ts";
-import { detailAction } from "../src/detail-action.ts";
+import { detailAction, detailDestination, detailLayout } from "../src/detail-action.ts";
 import { focusOutlook, overviewPlan, viewOf } from "../src/overview.ts";
 
 const now = Date.parse("2026-12-29T02:30:00Z");
@@ -15,6 +15,23 @@ const root = goal("g");
 const task = (id, status = "ready", due = null) => ({ id, title: `title-${id}`, folder_id: null, status, due, assignees: [] });
 const link = (taskId, goalId = "g", resultId = null) => ({ taskId, goalId, resultId, role: "action", version: 1, linkedAt: now });
 const wait = { score: { state: "ready", achieved: false }, parts: [] };
+test("UI03 only empty numeric links start folded; setup and blocked states stay exposed", () => {
+  for (const kind of ["sum", "latest", "tasks", "frequency", "results", null]) {
+    const goal = { progress: kind && { kind } };
+    const numeric = kind === "sum" || kind === "latest";
+    assert.deepEqual(detailLayout(goal, 0, false, false), { numeric, foldLinks: numeric, linksOpen: !numeric });
+    assert.equal(detailLayout(goal, 2, false, false).linksOpen, true);
+    assert.equal(detailLayout(goal, 2, false, true).foldLinks, false);
+    assert.equal(detailLayout(goal, 2, true, false).foldLinks, false);
+  }
+});
+
+test("UI03 accept existing goal items and only read-only section destinations", () => {
+  assert.deepEqual(detailDestination("g"), { id: "g", section: undefined });
+  for (const section of ["links", "history", "info"]) assert.deepEqual(detailDestination(`g:${section}`), { id: "g", section });
+  for (const item of ["g:remove", "g:history:other", "g:", "g:complete"]) assert.equal(detailDestination(item), undefined);
+});
+
 test("UX02 recovery and incomplete reads precede lifecycle, completion and ready tasks", () => {
   const choose = (patch, state = {}, score = { achieved: true }) => detailAction({ ...root, ...patch },
     { score, parts: [] }, [], { hasNext: true, ...state });

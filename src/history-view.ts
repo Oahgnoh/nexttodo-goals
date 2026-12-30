@@ -6,6 +6,7 @@ import "./history.css";
 
 const zh = {
   title: "趋势与历史", source: "查看子目标", range: "时间范围", all: "全部", recent: (n: number) => `近 ${n} 天`,
+  pair: "最近两个记录日", single: "最近记录日",
   empty: "无可用记录", incomplete: "部分来源不可用，无法确认的记录不计入。", timeline: "按日明细",
   sum: "累计数量", latest: "当日最新值", frequency: "每日打卡次数", days: "打卡天数", tasks: "每日完成事项", milestone: "手动完成",
   sumNote: "从起点累计有效增量，含范围之前的记录。日期按录入时的归属日。",
@@ -22,6 +23,7 @@ const zh = {
 };
 const en: typeof zh = {
   title: "Trends & history", source: "Subgoal", range: "Date range", all: "All", recent: n => `${n} days`,
+  pair: "Last two recorded days", single: "Last recorded day",
   empty: "No records available", incomplete: "Some sources are unavailable. Unverified records are excluded.", timeline: "Daily timeline",
   sum: "Running total", latest: "Last reading each day", frequency: "Check-ins per day", days: "Check-in days",
   tasks: "Tasks completed per day", milestone: "Manual completion",
@@ -92,17 +94,33 @@ function evidence(row: Evidence, t: typeof zh, unit: string, picked: boolean) {
   return item;
 }
 
-// No history computation in the overview or collapsed details. Rebuild from a
-// new authorized board on data events; only UI choices survive a refresh.
-export function historyCard(goal: Goal, board: Board, state: State, language: string) {
+// Only a direct numeric goal needs a preview. Share its authorized daily
+// series with the full view; task and subgoal timelines still load on demand.
+export function historyCard(goal: Goal, board: Board, state: State, language: string, preview: boolean) {
   const t = language === "zh" ? zh : en;
   const body = el("div", "history-body");
   body.id = "history-body";
   const toggle = button("history-toggle", t.title, () => { state.open = !state.open; render(); });
   toggle.setAttribute("aria-controls", body.id);
   toggle.prepend(icon("trending-up"));
-  const card = el("nt-card", "history", el("section", "", el("h2", "", toggle), body));
+  const section = el("section", "", el("h2", "", toggle));
+  const card = el("nt-card", "history", section);
+  let summary: HTMLElement | undefined;
   let data: ReturnType<typeof dailyHistory> | undefined;
+  const mode = goal.progress;
+  if (preview && mode && (mode.kind === "sum" || mode.kind === "latest")) {
+    data = dailyHistory(goal, { id: null, title: goal.name, mode }, board);
+    const last = data.points.at(-1), previous = data.points.at(-2);
+    if (last && !data.incomplete) {
+      const dates = previous ? `${previous.day} → ${last.day}` : last.day;
+      const amount = previous ? `${previous.value} → ${last.value}` : String(last.value);
+      summary = el("p", "trend-preview", el("span", "", `${previous ? t.pair : t.single} · ${dates}`),
+        el("strong", "", `${amount} ${mode.unit}`));
+      summary.id = "trend-preview";
+      section.append(summary);
+    }
+  }
+  section.append(body);
   function change(patch: Partial<State>, focus: string) {
     Object.assign(state, patch);
     render();
@@ -147,6 +165,11 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
   }
   function render() {
     toggle.setAttribute("aria-expanded", String(state.open));
+    if (summary) {
+      summary.hidden = state.open;
+      if (state.open) toggle.removeAttribute("aria-describedby");
+      else toggle.setAttribute("aria-describedby", summary.id);
+    }
     body.hidden = !state.open;
     body.replaceChildren();
     if (!state.open) return;

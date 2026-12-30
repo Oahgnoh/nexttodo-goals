@@ -56,16 +56,16 @@ export function healthSummary(t: Labels, health: Health) {
   if (health.stalled) return { tone: "warn", symbol: "clock", text: t.stalled };
 }
 
-export function showHealth(t: Labels, panel: HTMLElement, goal: Goal, health: Health, track: (percent: number) => HTMLElement) {
+export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goal: Goal, health: Health, track: (percent: number) => HTMLElement) {
   const { time, comparison, near, stalled, dueMilestones } = health;
   const section = el("div", "health");
   if (time) {
-    section.append(el("div", "pair", el("span", "", t.time(time.elapsed, time.total)),
+    info.append(el("div", "pair", el("span", "", t.time(time.elapsed, time.total)),
       el("strong", "time-percent", `${time.percent}%`)), track(time.percent));
   } else if (goal.evenPace) section.append(el("p", "basis", goal.start && goal.due ? t.sameDay : t.dates));
   const status = verdict(t, health);
   if (status) section.append(el("p", "pace-status", status));
-  if (comparison) section.append(el("p", "basis", t.rule));
+  if (comparison) info.append(el("p", "basis", t.rule));
   if (near) section.append(el("p", "health-flag", `${t.near} · ${t.days(near)}`));
   if (dueMilestones.size) section.append(el("p", "health-flag", t.milestones(dueMilestones.size)));
   if (stalled) section.append(el("p", "health-flag", `${t.stalled} · ${t.idle(stalled.since, stalled.days)}`));

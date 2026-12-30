@@ -14,6 +14,8 @@ Track goals and subgoals and open ready tasks from Next. Log progress manually o
 
 The due date is optional. Find notes, the start date and Progress assessment under More settings. Pick dates or enter YYYY-MM-DD. The due date can't be earlier than the start date. In goal details, open More to edit, set a focus, copy, save a template, pause, reopen, archive or delete. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
+Goal details starts with progress, guidance and the action available now. For a number, log it directly, compare the last two recorded days (or see the only day recorded), then check Recent entries. With no links yet, expand Linked tasks to create or link one. For tasks and check-ins, see the next step or why it’s waiting, then filter tasks by status. Composite goals show subgoals first. Expand More info for dates, notes, time calculations and focus card updates.
+
 Under “How do you want to track progress?” choose what you will do:
 
 - **Task completion**: add or link one-time tasks after saving. Progress follows the share completed.
