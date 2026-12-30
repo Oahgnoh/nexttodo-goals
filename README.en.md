@@ -4,14 +4,16 @@ Track goals and key results and open ready actions from Next. Log amounts or rea
 
 ## How to use
 
-Open Goals in the sidebar or under More on a phone. Select New goal. A name is enough. Set up tracking now or later under Edit. The due date is optional. Find the description, start date and progress assessment under More settings. Pick dates from the calendar or enter YYYY-MM-DD. The due date can't be earlier than the start date.
+Open Goals in the sidebar or under More on a phone. Select New goal. A name is enough. Choose Set up progress in goal details when ready. The due date is optional. Find the description, start date and progress assessment under More settings. Pick dates from the calendar or enter YYYY-MM-DD. The due date can't be earlier than the start date.
+
+Goal details show progress, what remains and one main action. Open the next ready task or use Add task to create or link one. Confirm completion when you reach the target, then view the completion snapshot. If data is missing or creation was interrupted, follow the recovery prompt first. Open More to edit, set a focus card, copy, save a template, pause, reopen, archive or delete. Use arrow keys to navigate and Escape or Back to dismiss the menu.
 
 Under “How do you want to track progress?” choose what you will do:
 
 - **Complete a set of tasks**: add or link one-off tasks after saving. Progress follows the share completed.
 - **Track a number**: for 300 pages, choose Amount to add. The start value defaults to 0. Log 20 if you read 20 today. For a weight goal from 80 to 70 kg, choose Current value. Log 75 if you weigh 75 kg today.
 - **Repeated check-ins**: count completions or days, set both targets and link a repeating task. For example, run 3 times a week and 100 times in total.
-- **Break into subgoals**: save, select Add result, then Mark manually for a milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
+- **Break into subgoals**: save, select Add subgoal, then Mark manually for a milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage subgoals to add another, or Manage on a result to edit, move or delete it.
 
 Picked the wrong method? Choose Edit → Change method, select another method, save and confirm. Only tracking settings change. Save other edits separately. This is available for active goals verified to have no links, entries (including undone ones), results, weights or pending writes. Existing results and goals with incomplete data cannot switch methods.
 
@@ -50,7 +52,7 @@ Goals checks for changes about once a minute while NextTodo is open and on retur
 
 **Copying goals and personal templates**
 
-In goal details, choose Copy goal or Save as template. Open My templates in the overview to preview a template, create a goal or delete the template. Templates survive deletion of the source goal. Deleting a template never changes existing copies.
+In goal details, open More and choose Copy goal or Save as template. Open My templates in the overview to preview a template, create a goal or delete the template. Templates survive deletion of the source goal. Deleting a template never changes existing copies.
 
 Rename the new goal if needed. Choose Shift dates together and select or type a date (YYYY-MM-DD). All deadlines move by the same number of calendar days as the start. Without a start, the reference is the goal deadline, then the earliest result deadline. Missing dates stay blank. You can also clear all dates. Review the preview and choose Create goal.
 
@@ -58,7 +60,7 @@ Copies keep the name, description, appearance, tracking settings and result stru
 
 **Result weights**
 
-Open Result weights next to Key results to switch between Equal (default) and Custom percentages. Each weight must be positive with at most two decimal places, totaling exactly 100%. For results at 50%, 80% and 60%, weights of 40%, 20% and 40% contribute 20, 16 and 24 percentage points (pp), giving 60% overall. Unstarted results keep their share. Each contribution is capped at its weight. The total uses unrounded progress, not the rounded labels.
+Open Manage subgoals → Result weights to switch between Equal (default) and Custom percentages. Each weight must be positive with at most two decimal places, totaling exactly 100%. For results at 50%, 80% and 60%, weights of 40%, 20% and 40% contribute 20, 16 and 24 percentage points (pp), giving 60% overall. Unstarted results keep their share. Each contribution is capped at its weight. The total uses unrounded progress, not the rounded labels.
 
 Preview the contributions and total before saving. Back or Cancel leaves progress unchanged. Adding or deleting a result under custom weights requires reviewing the new allocation. You can also switch back to equal shares. Deleting the last result resets the mode to equal and progress to Setup needed. Weights follow results, not their order. Existing goals stay equal. Completed and archived snapshots do not change; returning to live tracking recalculates progress from current records.
 
@@ -105,7 +107,7 @@ Task badges show up to 8 characters. After a rename, relink, unlink, archive or 
 
 **Log values**
 
-Choose Log value on a numeric goal or key result. Set the effective date and time and optionally add a short note. Log as often as needed, even without a goal deadline. Checking off a task never logs a number; logging never completes a task.
+Choose Log progress (amounts) or Update value (readings) on a goal or subgoal. Set the effective date and time and optionally add a short note. Log as often as needed, even without a goal deadline. Checking off a task never logs a number; logging never completes a task.
 
 - **Accumulate**: enter only the positive amount added. For a 300-page book, log 60 and then 90 to reach 50%. Do not enter 150 for the second amount.
 - **Latest value**: enter the current reading. For a target of 80 down to 70 kg, a reading of 75 means 50%. Backfilling an earlier 78 does not replace 75. The latest effective time wins, with stable entry IDs breaking ties.

@@ -39,12 +39,13 @@ const error = document.querySelector<HTMLElement>("#error")!;
 const footer = document.querySelector("footer")!;
 
 // Parse once so retries use the same IDs. Malformed dialog arguments must not start a new goal.
-function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resultId?: string; create: boolean } | null {
+function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resultId?: string; create: boolean; setup?: boolean } | null {
   if (args == null) return { goalId: newId(), create: true };
   if (typeof args === "string" && args.trim()) return { goalId: args, create: false };
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const { goalId, resultId } = args;
   if (typeof goalId !== "string" || !goalId.trim()) return null;
+  if (args.setup === true && resultId === undefined) return { goalId, create: false, setup: true };
   if (resultId === undefined) return { goalId, resultId: newId(), create: true };
   return typeof resultId === "string" && resultId.trim() ? { goalId, resultId, create: false } : null;
 }
@@ -332,12 +333,23 @@ async function load() {
     canSwitch = !!previous && !!configured && await store.canChangeMode(previous) && await nt.data().then(() => true, () => false);
     originalDraft = draftKey();
     fields.hidden = false;
-    name.focus();
+    if (!request.setup || configured) name.focus();
   } catch (e) {
     issue = errorKey(e);
   } finally {
     loading = false;
     labels();
+    if (request?.setup && !configured && !fields.hidden) {
+      // The sandbox may block autofocus, and the initial pageshow can reset
+      // scrolling after a fast storage read. Position the rendered control once.
+      const position = () => requestAnimationFrame(() => {
+        if (document.activeElement !== document.body && document.activeElement !== mode) return;
+        mode.focus({ preventScroll: true });
+        mode.scrollIntoView({ block: "center" });
+      });
+      if (document.readyState === "complete") position();
+      else window.addEventListener("pageshow", position, { once: true });
+    }
   }
 }
 

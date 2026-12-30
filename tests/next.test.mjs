@@ -3,6 +3,7 @@ import test from "node:test";
 import { actionClock, annotateTasks, blocked, nextAction, topActions, waitingFor } from "../src/next.ts";
 import { groupLinks, taskView } from "../src/links.ts";
 import { createGoal, goalStore } from "../src/goals.ts";
+import { detailAction } from "../src/detail-action.ts";
 
 const now = Date.parse("2026-12-29T02:30:00Z");
 const zone = "Asia/Shanghai";
@@ -13,6 +14,44 @@ const root = goal("g");
 const task = (id, status = "ready", due = null) => ({ id, title: `title-${id}`, folder_id: null, status, due, assignees: [] });
 const link = (taskId, goalId = "g", resultId = null) => ({ taskId, goalId, resultId, role: "action", version: 1, linkedAt: now });
 const wait = { score: { state: "ready", achieved: false }, parts: [] };
+test("UX02 recovery and incomplete reads precede lifecycle, completion and ready tasks", () => {
+  const choose = (patch, state = {}, score = { achieved: true }) => detailAction({ ...root, ...patch },
+    { score, parts: [] }, [], { hasNext: true, ...state });
+  const frozen = { archivedAt: now, status: "completed" };
+  assert.equal(choose(frozen, { recovering: true }), "recover");
+  assert.equal(choose(frozen, { restricted: true }), "retry");
+  assert.equal(choose({ status: "paused" }, {}, { state: "incomplete" }), "retry");
+  assert.equal(choose(frozen), "restore");
+  assert.equal(choose({ status: "completed" }), "viewSummary");
+  assert.equal(choose({ status: "paused" }), "resume");
+  assert.equal(choose({}), "complete");
+});
+
+test("UX02 use the actual scoring mode and distinguish zero check-ins from no source", () => {
+  const choose = (kind, hasNext, state = "ready") => detailAction({ ...root, progress: kind && { kind } },
+    { score: { state, achieved: false }, parts: [] }, [], { hasNext });
+  for (const hasNext of [false, true]) {
+    assert.equal(choose(null, hasNext, "unset"), "setProgress");
+    assert.equal(choose("results", hasNext, "unset"), "addResult");
+    assert.equal(choose("sum", hasNext), "recordProgress");
+    assert.equal(choose("latest", hasNext), "updateValue");
+    assert.equal(choose("tasks", hasNext), hasNext ? "openTask" : "addTask");
+    assert.equal(choose("frequency", hasNext, "unset"), "linkRepeat");
+    assert.equal(choose("frequency", hasNext), hasNext ? "openTask" : "viewTasks");
+  }
+});
+
+test("UX02 prefer ready native work, then an unfinished editable subgoal, then task setup", () => {
+  const results = ["tasks", "sum", "milestone", "latest"].map((kind, id) => ({ id, progress: { kind } }));
+  const parts = [false, true, false, false].map(achieved => ({ achieved }));
+  const choose = hasNext => detailAction({ ...root, progress: { kind: "results" } }, { ...wait, parts }, results, { hasNext });
+  assert.equal(choose(true), "openTask");
+  for (const i of [2, 3, 0]) {
+    assert.equal(choose(false), results[i]);
+    parts[i].achieved = true;
+  }
+});
+
 function board(rows, links = rows.map(r => link(r.id)), options = {}) {
   const data = { user: { id: "me" }, folders: [], shares: [], tasks: rows, dependencies: [], ...options };
   const watched = new Set(links.map(l => l.taskId));

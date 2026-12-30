@@ -28,7 +28,16 @@ const long = createGoal("b", { ...normal, name: longName, description: "一段�
 const seed = (frame, records) => frame.evaluate(values => mockNt.seed(values, true),
   Object.fromEntries(records.map(goal => [`goal:${goal.id}`, goal])));
 const snapshot = frame => frame.evaluate(() => mockNt.snapshot());
-const click = (frame, id) => frame.locator(`#${id}`).click();
+async function click(frame, id) {
+  const target = frame.locator(`#${id}`);
+  // Exercise the user-visible menu path even when an older scenario names the command directly.
+  if (["edit", "pause", "archive", "remove", "reopen", "focus-card", "copyGoal", "saveTemplate", "restore", "resume",
+    "weights", "addResult", "createTask", "linkTask"].includes(id)) {
+    const trigger = await target.evaluate(node => node.closest("[hidden] [role=menu]")?.getAttribute("aria-labelledby"));
+    if (trigger) await frame.locator(`#${trigger}`).click();
+  }
+  await target.click();
+}
 const focus = frame => frame.evaluate(() => document.activeElement.id);
 const idle = frame => frame.waitForSelector("#goals:not([aria-busy])");
 async function open(host, id = "create") {
@@ -150,8 +159,8 @@ test("create from empty, validate dates and IME, edit long text, reload and isol
   assert.equal(goal.due, null);
   assert.equal(goal.icon, "book");
   assert.equal(goal.color, "#ee9911");
-  assert.match(await frame.innerText(".facts"), /无截止日期/);
-  assert.match(await frame.innerText(".facts"), /未设置进度/);
+  assert.equal(await frame.locator(".facts, .fact, time").count(), 0);
+  assert.match(await frame.innerText(".setup-panel"), /未设置进度.*设置进度/s);
   assert.doesNotMatch(await frame.innerText("main"), /%|确认达成/);
   frame = await host.reload();
   await frame.waitForSelector(".tile");
@@ -468,6 +477,17 @@ async function matrix(host, frame, scene, check) {
             const root = document.documentElement;
             const main = document.querySelector("main");
             const controls = [...main.querySelectorAll("button, nt-button, input, textarea, select, #advanced > summary")];
+            let moreMenu;
+            if (scene.startsWith("UX02 ·")) {
+              const more = document.getElementById("more");
+              more.click();
+              const menu = document.getElementById("more-menu");
+              const box = menu.getBoundingClientRect();
+              const fits = box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth &&
+                menu.scrollWidth <= menu.clientWidth && [...menu.children].every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44);
+              const back = mockNt.back();
+              moreMenu = { label: more.textContent, fits, closed: back && !menu.getClientRects().length && document.activeElement === more };
+            }
             const tooSmall = controls.filter(node => {
               const { width, height } = node.getBoundingClientRect();
               return (width || height) && (width < 44 || height < 44);
@@ -504,6 +524,9 @@ async function matrix(host, frame, scene, check) {
               donePanel: main.id === "goal-review", reviewing: main.id === "review",
               folderInfo: main.querySelector(".folder-info")?.innerText,
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
+              moreMenu,
+              primary: [...main.querySelectorAll(".detail .primary")].map(node => ({ id: node.id, text: node.textContent,
+                bottom: node.getBoundingClientRect().bottom })),
             };
           }, { context, scene });
           assert.deepEqual(state.tooSmall, [], where);
@@ -1179,7 +1202,10 @@ test("S05 unknown native result and host undo stay unresolved until an explicit 
   await act(frame, `dismissCreate-${item.operationId}`, true);
   const after = await stateOf(frame);
   assert.deepEqual([after.tasks, after.links, after.creates, after.attempts.length], [[a], [], [], 1]);
+  await frame.waitForSelector("#addTask");
+  await click(frame, "addTask");
   await frame.waitForSelector("#createTask");
+  await frame.press("#createTask", "Escape");
 });
 
 test("S05 visual matrix: blank form, long destination, scope error and recovery in 48 contexts", async t => {
@@ -1259,7 +1285,8 @@ test("S06 sum: same day 60+90, double submit, undo/restore, preview, reload and 
   await frame.evaluate(link => mockNt.seed({ "link:a": link }), { ...rowLink("a", "action"), goalId: "q" });
   await waitText(frame, ".task-row", "仅行动");
   await waitScore(frame, "0%");
-  await waitText(frame, ".entries", "暂无记录");
+  await waitText(frame, ".score-panel", "暂无记录");
+  assert.equal(await frame.locator(".entries").count(), 0);
   const first = await logForm(host);
   assert.match(await first.innerText("label[for=entry-value]"), /本次增加.*页/);
   await first.fill("#entry-value", "60");
@@ -1538,7 +1565,13 @@ test("S07 waits, parallel prerequisites, scoped names, time, pause, permission f
   assert.doesNotMatch(await frame.innerText("main"), /原生-b/);
   await native(frame, [ready]);
   await waitSteps(panel, ["b"]);
-  await frame.evaluate(() => document.querySelector("#pause").click());
+  // The simulated Next panel covers the main iframe while both stay mounted.
+  await frame.evaluate(() => {
+    document.querySelector("#more").click();
+    const pause = document.querySelector("#pause");
+    if (!pause.getClientRects().length) throw new Error("Pause missing from More");
+    pause.click();
+  });
   await frame.waitForSelector("#resume");
   await waitSteps(panel, []);
   assert.deepEqual(await nextIds(frame), []);
@@ -2101,7 +2134,9 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   await edit.selectOption("#pace", "deadlines");
   await click(edit, "clear-due");
   await saveForm(host, edit);
-  await waitText(frame, ".facts", "无截止日期");
+  await idle(frame);
+  assert.equal(await frame.locator(".facts .fact").count(), 1);
+  assert.doesNotMatch(await frame.innerText(".facts"), /截止日期/);
   assert.equal(await frame.locator(".health,.daily").count(), 0);
   assert.equal(await frame.innerText(".remaining"), "还剩 36 公里");
   assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
@@ -3324,9 +3359,10 @@ test("S15 off by default, cancel, save failure, keyboard selection, replacement,
   assert.equal((await snapshot(frame))["focus:card"], undefined);
   assert.equal(await minute(page), undefined);
   await frame.evaluate(() => mockNt.confirm(true));
+  await click(frame, "more");
   await frame.press("#focus-card", "Enter");
-  await frame.waitForSelector('#focus-card[aria-pressed="true"]');
-  assert.equal(await focus(frame), "focus-card");
+  await frame.waitForSelector('#focus-card[aria-checked="true"]', { state: "attached" });
+  assert.equal(await focus(frame), "more");
   assert.deepEqual((await snapshot(frame))["focus:card"], pin);
   assert.deepEqual(await cardWrites(page), []); // user action writes only the selection
   const unset = await minute(page);
@@ -3457,12 +3493,15 @@ test("S15 selection UI: long focus, large overview, lost access and short keyboa
   await matrix(host, frame, "long pinned detail", (s, _, where) => assert.equal(s.text, longName, where));
   await page.setViewportSize({ width: 320, height: 180 });
   await frame.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await click(frame, "more");
   await frame.focus("#focus-card");
   await frame.locator("#focus-card").scrollIntoViewIfNeeded();
-  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
+  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("#more-menu").scrollHeight > innerHeight &&
     document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1), true);
   await page.keyboard.press("Tab");
   assert.equal(await focus(frame), "copyGoal");
+  await page.keyboard.press("Escape");
+  assert.equal(await focus(frame), "more");
   await frame.evaluate(() => { document.documentElement.style.fontSize = ""; });
   await click(frame, "back");
   await native(frame, [], true);
@@ -4338,4 +4377,266 @@ test("UX01 packaged editor across languages, themes, small viewports and large d
   await matrix(host, restricted, "locked tracking", (s, _, where) => assert.equal(s.draft, reading.name, where));
   assert.equal(await restricted.evaluate(() => mockNt.writes), 0);
   t.diagnostic("4 UX01 scenes × 48 contexts, 320 × 180 / 24px save reachability");
+});
+
+async function primaryIs(frame, id) {
+  await frame.waitForSelector(`.detail .primary#${id}`);
+  assert.deepEqual(await frame.locator(".detail .primary").evaluateAll(items => items.map(item => item.id)), [id]);
+}
+
+test("UX02 name-only on a short screen, straight to tracking, amount form and empty subgoal setup", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const initial = await open(host);
+  await initial.fill("#name", longName);
+  await saveForm(host, initial);
+  await primaryIs(frame, "setProgress");
+  await frame.waitForSelector("#title-toggle");
+  assert.equal(await frame.evaluate(() => scrollY === 0 && document.querySelector(".primary").getBoundingClientRect().bottom <= innerHeight), true);
+  assert.equal(await frame.locator(".facts, .entries, .history, .step-hint").count(), 0);
+  await frame.press("#title-toggle", "Enter");
+  assert.ok(await frame.evaluate(() => {
+    const title = document.querySelector("h1");
+    return title.scrollHeight === title.clientHeight && title.offsetHeight > innerHeight;
+  }));
+  await click(frame, "title-toggle");
+  await page.setViewportSize({ width: 320, height: 180 });
+  const setup = await open(host, "setProgress");
+  assert.equal(await setup.inputValue("#name"), longName);
+  assert.equal(await setup.evaluate(() => {
+    return new Promise(resolve => requestAnimationFrame(() => {
+      const box = document.querySelector("#mode").getBoundingClientRect();
+      resolve(innerHeight === 180 && box.top >= 0 && box.bottom <= innerHeight);
+    }));
+  }), true);
+  await selectNumberKind(setup, "sum");
+  await setup.fill("#target", "300");
+  await setup.fill("#unit", "页");
+  await setup.locator("#save").scrollIntoViewIfNeeded();
+  assert.equal(await setup.evaluate(() => document.querySelector("#save").getBoundingClientRect().bottom <= innerHeight + 1), true);
+  await saveForm(host, setup);
+  await primaryIs(frame, "logEntry");
+  assert.equal(await frame.innerText("#logEntry"), "记录进度");
+  assert.doesNotMatch(await frame.innerText(".detail"), /待记录数值/);
+  const log = await logForm(host);
+  await log.fill("#entry-value", "60");
+  await click(log, "entry-save");
+  await waitScore(frame, "20%");
+  assert.match(await frame.innerText(".remaining"), /240 页/);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await click(frame, "back");
+  await seed(frame, [combo]);
+  await click(frame, "goal-h");
+  await primaryIs(frame, "addResult");
+  assert.equal(await frame.locator(".history, .entries, .result-list").count(), 0);
+  const result = await open(host, "addResult");
+  await result.fill("#name", "校对");
+  await saveForm(host, result);
+  await primaryIs(frame, "locateResult");
+  await click(frame, "locateResult");
+  assert.equal(await focus(frame), await frame.locator(".result").getAttribute("id"));
+  await click(frame, "manageResults");
+  assert.deepEqual(await frame.locator("#manageResults-menu button:visible").allTextContents(), ["添加子目标", "结果权重"]);
+  await frame.press("#weights", "Escape");
+  assert.equal(await focus(frame), "manageResults");
+});
+
+test("UX02 task choices, waiting, check-in source, ready task, access loss and recovery", async t => {
+  const host = await prepareCreate(t);
+  const { frame } = host;
+  await primaryIs(frame, "addTask");
+  await frame.press("#addTask", "Enter");
+  assert.deepEqual(await frame.locator("#addTask-menu button:visible").allTextContents(), ["新建事项", "关联已有事项"]);
+  const form = await openCreate(host);
+  await click(form, "create-cancel");
+  await idle(frame);
+  await native(frame, [b, repeated]);
+  await closeLink(host, await pick(host, "b"));
+  await primaryIs(frame, "addTask");
+  await waitText(frame, ".step-hint", "等待中");
+  await native(frame, [{ ...b, status: "ready" }, repeated]);
+  await primaryIs(frame, "step-b");
+  await act(frame, "step-b");
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["b"]);
+  const counts = { ...simple, progress: weekCount };
+  await seedData(frame, { "goal:g": counts, "link:b": rowLink("b", "action") });
+  await primaryIs(frame, "linkRepeat");
+  await closeLink(host, await pick(host, "r", "linkRepeat"));
+  await waitScore(frame, "0%");
+  assert.equal((await snapshot(frame))["link:r"].role, "count");
+  await native(frame, [b, { ...repeated, status: "waiting" }]);
+  await primaryIs(frame, "viewTasks");
+  await waitText(frame, ".step-hint", "等待中");
+  await click(frame, "viewTasks");
+  assert.equal(await focus(frame), "linked-tasks");
+  await native(frame, [b, repeated]);
+  await primaryIs(frame, "step-r");
+  await act(frame, "step-r");
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["b", "r"]);
+  const before = await snapshot(frame);
+  await native(frame, [b], true);
+  await primaryIs(frame, "retry");
+  await act(frame, "retry");
+  assert.match(await frame.innerText(".step-hint"), /权限/);
+  assert.doesNotMatch(await frame.innerText(".detail"), /%|原生-r/);
+  assert.equal(await frame.locator(".step, #complete, #logEntry").count(), 0);
+  await native(frame, [b, repeated]);
+  await primaryIs(frame, "step-r");
+  assert.deepEqual(await snapshot(frame), before);
+  const op = { version: 1, operationId: "op", folderId: "health", step: "link", link: rowLink("r") };
+  await seedData(frame, { "goal:g": simple, "link:a": rowLink("a"), "create:op": op });
+  await native(frame, [a, repeated]);
+  await primaryIs(frame, "retryLink-op");
+  assert.doesNotMatch(await frame.innerText(".detail"), /100%/);
+  assert.equal(await frame.locator("#complete, #createTask, #archive").count(), 0);
+  await act(frame, "dismissCreate-op");
+  assert.deepEqual((await snapshot(frame))["create:op"], op);
+  await act(frame, "dismissCreate-op", true);
+  await primaryIs(frame, "complete");
+});
+
+test("UX02 latest reading with secondary native step, pause, completion, snapshot, archive, restore and reopen", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  await native(frame, [nativeRow("a", "ready")]);
+  await seedData(frame, { "goal:g": { ...simple, progress: scale }, "link:a": rowLink("a", "action") });
+  await click(frame, "goal-g");
+  await primaryIs(frame, "logEntry");
+  assert.equal(await frame.innerText("#logEntry"), "更新数值");
+  assert.match(await frame.innerText(".remaining"), /还需减少 10 kg/);
+  assert.equal(await frame.locator(".step:not(.primary)").count(), 1);
+  await act(frame, "step-a");
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["a"]);
+  await act(frame, "pause");
+  await primaryIs(frame, "resume");
+  assert.equal(await frame.locator("#logEntry, #createTask, .step").count(), 0);
+  await act(frame, "resume");
+  const form = await logForm(host);
+  await fillEntry(form, 70, "2027-01-02", "09:30");
+  await saveEntry(host, form);
+  await primaryIs(frame, "complete");
+  assert.equal((await snapshot(frame))["goal:g"].summary, null);
+  assert.equal(await frame.locator(".step").count(), 0);
+  await act(frame, "complete", true);
+  await primaryIs(frame, "viewSummary");
+  await click(frame, "viewSummary");
+  assert.equal(await focus(frame), "snapshot");
+  assert.match(await frame.innerText(".snapshot"), /达成摘要[\s\S]*70 \/ 70 kg/);
+  const summary = (await snapshot(frame))["goal:g"].summary;
+  await act(frame, "archive");
+  await primaryIs(frame, "restore");
+  assert.equal(await frame.locator("#logEntry, #edit, #reopen").count(), 0);
+  await act(frame, "restore");
+  await primaryIs(frame, "viewSummary");
+  await act(frame, "reopen");
+  assert.deepEqual((await snapshot(frame))["goal:g"].summary, summary);
+  await act(frame, "reopen", true);
+  await primaryIs(frame, "complete");
+  assert.equal((await snapshot(frame))["goal:g"].summary, null);
+});
+
+test("UX02 menu keyboard, outside and host back dismiss before navigation, cancelled deletion writes nothing", async t => {
+  const { frame, page } = await numericHost(t);
+  const before = await snapshot(frame);
+  await frame.press("#more", "Enter");
+  assert.equal(await focus(frame), "edit");
+  assert.deepEqual(await frame.locator("#more-menu button:visible").evaluateAll(list => list.map(item => item.id)),
+    ["edit", "focus-card", "copyGoal", "saveTemplate", "pause", "archive", "remove"]);
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 2);
+  for (const [key, id] of [["End", "remove"], ["ArrowDown", "edit"], ["ArrowUp", "remove"], ["Home", "edit"],
+    ["Tab", "focus-card"], ["Escape", "more"]]) {
+    await page.keyboard.press(key);
+    assert.equal(await focus(frame), id);
+  }
+  await frame.press("#more", "ArrowUp");
+  assert.equal(await focus(frame), "remove");
+  await page.keyboard.press("Enter");
+  await idle(frame);
+  assert.equal(await focus(frame), "more");
+  assert.match(await frame.evaluate(() => mockNt.confirms.at(-1)), /无法撤销/);
+  await click(frame, "more");
+  await page.mouse.click(2, 2);
+  assert.equal(await focus(frame), "more");
+  assert.equal(await frame.isVisible("#more-menu"), false);
+  await click(frame, "more");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "more");
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  assert.deepEqual(await snapshot(frame), before);
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "goal-q");
+});
+
+test("UX02 filtered list and native task return preserve scroll, filter and focus", async t => {
+  const { frame } = await start(t);
+  const rows = Array.from({ length: 45 }, (_, i) => nativeRow(`t${i}`, "ready"));
+  await native(frame, rows);
+  const records = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`goal:p${i}`,
+    transition({ ...simple, id: `p${i}` }, "pause", 200 + i)]));
+  for (const row of rows) records[`link:${row.id}`] = { ...rowLink(row.id), goalId: "p24" };
+  await seedData(frame, records);
+  await click(frame, "filter-paused");
+  const center = id => frame.evaluate(id => {
+    const node = document.getElementById(id);
+    node.scrollIntoView({ block: "center" });
+    node.focus({ preventScroll: true });
+    return scrollY;
+  }, id);
+  const listY = await center("goal-p24");
+  assert.ok(listY > 1000);
+  await frame.press("#goal-p24", "Enter");
+  await click(frame, "tasks-doable");
+  const detailY = await center("open-t25");
+  assert.ok(detailY > 500);
+  await act(frame, "open-t25");
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["t25"]);
+  await frame.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    scrollTo(0, 0);
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await frame.waitForSelector("#open-t25:focus");
+  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
+  assert.equal(await frame.evaluate(() => scrollY), detailY);
+  await frame.evaluate(() => mockNt.back());
+  assert.equal(await focus(frame), "goal-p24");
+  assert.equal(await frame.getAttribute("#filter-paused", "aria-pressed"), "true");
+  assert.equal(await frame.evaluate(() => scrollY), listY);
+});
+
+test("UX02 packaged detail order and first-screen action across 5 data states × 48 contexts", async t => {
+  const host = await weightedHost(t, { "goal:h": { ...combo, description: "", due: null } });
+  const { frame } = host;
+  const scene = (label, id, zh, en) => matrix(host, frame, `UX02 · ${label}`, (s, lang, where) => {
+    assert.deepEqual(s.moreMenu, { label: lang === "zh" ? "更多" : "More", fits: true, closed: true }, where);
+    assert.equal(s.primary.length, 1, where);
+    assert.equal(s.primary[0].id, id, where);
+    assert.ok(s.primary[0].text.includes(lang === "zh" ? zh : en), where);
+    assert.ok(s.primary[0].bottom <= s.viewport, where);
+  });
+  await scene("empty group", "addResult", "添加子目标", "Add subgoal");
+  const data = weightData();
+  await seedData(frame, data);
+  await primaryIs(frame, "locateResult");
+  await scene("entries and results", "locateResult", "前往子目标", "Go to subgoal");
+  assert.deepEqual(await frame.evaluate(() => [...document.querySelectorAll(".detail-body, .result-list, .linked-tasks, .entries, .history")]
+    .map(node => node.className)), ["detail-body", "result-list", "linked-tasks", "entries", "history"]);
+  data["goal:h"] = { ...combo, name: longName, description: long.description };
+  data["result:h:a"].title = longName;
+  await seedData(frame, data);
+  await waitText(frame, "h1", longName);
+  await scene("long goal and subgoal", "locateResult", "前往子目标", "Go to subgoal");
+  const tasks = Array.from({ length: 120 }, (_, i) => nativeRow(`task${i}`, "ready"));
+  await native(frame, tasks);
+  for (const task of tasks) data[`link:${task.id}`] = { ...rowLink(task.id, "action"), goalId: "h" };
+  await seedData(frame, data);
+  await primaryIs(frame, "step-task0");
+  assert.equal(await frame.locator(".task-row").count(), 120);
+  await scene("120 tasks", "step-task0", "下一步", "Next step");
+  await native(frame, [], true);
+  await primaryIs(frame, "retry");
+  await scene("denied", "retry", "重试", "Retry");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  t.diagnostic(`5 UX02 scenes × 48 contexts; ${host.page.context().browser().version()}`);
 });
