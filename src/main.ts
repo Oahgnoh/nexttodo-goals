@@ -18,6 +18,7 @@ import { taskList, type TaskFilter } from "./task-list";
 import { el, icon } from "./dom";
 import { strings, type TextKey } from "./strings";
 import "./style.css";
+import "./regular-tile.css";
 
 const main = document.querySelector("main")!;
 const landscape = document.querySelector<HTMLTemplateElement>("#landscape")!;
@@ -118,72 +119,93 @@ function stepButton(next: Action, place: "detail" | "focus" | "overview" = "deta
   }), place);
 }
 
-function tileProgress(copy: HTMLElement, goal: Goal, score: Score) {
+function tileProgress(copy: HTMLElement, meta: HTMLElement, goal: Goal, score: Score) {
   const mode = goal.progress;
   const { current, total, percent, period } = score;
   if (!mode || current === null || total === null || percent === null) {
     const fallback = !mode && score.state !== "incomplete" ? t.unconfigured : scoreText(score);
-    copy.append(el("span", "tile-value muted", goal.summary?.legacy?.result ?? fallback));
+    const symbol = score.state === "incomplete" ? "triangle-alert" : "circle";
+    copy.append(el("span", "tile-value placeholder", icon(symbol), goal.summary?.legacy?.result ?? fallback));
     return;
   }
-  // For a composite, current/total counts finished parts, not their contribution.
-  if (mode.kind !== "results") {
+  // Only the lifetime score owns the bar. Completed subgoal counts aren't
+  // contributions, and period amounts never stand in for the lifetime total.
+  const value = el("span", "tile-value");
+  if (mode.kind === "results") value.append(t.overall);
+  else {
     const unit = mode.kind === "frequency" ? t[mode.by] : mode.kind === "tasks" ? null : mode.unit;
-    const line = (label: string, value: Score | NonNullable<Score["period"]>, cls: string) => {
-      const row = el("span", cls, label);
-      const left = remainingAmount(value);
-      if (left !== undefined) {
-        const decrease = mode.kind === "latest" && mode.start > mode.target;
-        const hint = `${decrease ? healthText.decrease : healthText.remaining} ${left} ${unit ?? healthText.tasks(left)}`;
-        row.append(el("span", "tile-left", hint));
-      }
-      copy.append(row);
+    const appendRemaining = (row: HTMLElement, amount: Score | NonNullable<Score["period"]>) => {
+      // Never truncate a custom unit. Avoid repeating a long one twice per
+      // line just to show the optional difference (also available in details).
+      if (unit && unit.length > 12) return;
+      const left = remainingAmount(amount);
+      if (left === undefined) return;
+      const decrease = mode.kind === "latest" && mode.start > mode.target;
+      row.append(el("span", "tile-left", `${decrease ? healthText.decrease : healthText.remaining} ${left} ${unit ?? healthText.tasks(left)}`));
     };
-    if (period) line(periodText(t, mode, score, !!goal.summary), period, "period-tile");
-    const label = mode.kind === "tasks" ? t.tasksDone(current, total) : mode.kind === "latest" ?
+    value.append(mode.kind === "tasks" ? t.tasksDone(current, total) : mode.kind === "latest" ?
       `${t.currentValue} ${current} ${unit} · ${t.targetValue} ${total} ${unit}` :
-      `${period || mode.kind === "frequency" ? t.lifetime : t.accumulated} ${current} / ${total} ${unit}`;
-    line(label, score, "tile-value");
+      `${period || mode.kind === "frequency" ? t.lifetime : t.accumulated} ${current} / ${total} ${unit}`);
+    appendRemaining(value, score);
+    if (period) {
+      const row = el("span", "period-tile", periodText(t, mode, score, !!goal.summary));
+      if (period.achieved) row.prepend(icon("check"));
+      appendRemaining(row, period);
+      meta.append(row);
+    }
   }
-  const progress = el("span", "tile-progress");
-  if (mode.kind === "results") progress.append(t.overall);
-  progress.append(track(percent), el("span", "percentage", period ? `${t.lifetime} ${percent}%` : `${percent}%`));
-  copy.append(progress);
+  copy.append(el("span", "tile-progress", value, el("span", "percentage", `${percent}%`)), track(percent));
 }
 
-function quickEntry(goal: Goal, score: Score) {
+function quickEntry(goal: Goal, score: Score, place: "regular" | "focus" = "focus") {
   if (!canAddEntry(goal, goal.progress, score, board.creates)) return;
   const label = t[entryAction(goal.progress, board.entries.get(goal.id))];
-  const quick = el("button", "quick-entry", icon("plus"), label);
+  const regular = place === "regular";
+  const symbol = regular && goal.progress.kind === "latest" ? "pencil" : "plus";
+  const quick = el("button", "quick-entry", icon(symbol), regular ? el("span", "", label) : label);
+  const accessible = `${label} · ${regular ? goal.name : shortName(goal.name)}`;
   quick.id = `quick-${goal.id}`;
-  quick.setAttribute("aria-label", `${label} · ${shortName(goal.name)}`);
+  quick.setAttribute("aria-label", accessible);
+  if (regular) quick.title = accessible;
   quick.onclick = () => void run(() => entryDialog(goal.id, null));
   return quick;
 }
 
-function tile({ goal, view }: OverviewCard) {
-  const { evaluation } = view;
-  const { score } = evaluation;
-  const copy = el("span", "tile-copy", el("span", "goal-name", goal.name));
-  tileProgress(copy, goal, score);
-  const meta = el("span", "meta");
-  if (goal.summary) meta.append(goal.status === "completed" ? t.completedOn : t.archivedOn);
-  if (goal.due) meta.append(el("span", "date", icon("calendar"), day(goal.due)));
-  if (meta.hasChildNodes()) copy.append(meta);
+function tileNotice({ goal, view }: OverviewCard) {
+  const { score } = view.evaluation;
+  if (score.state === "incomplete") return; // Already displayed instead of the amount.
+  if (board.creates.some(item => item.link.goalId === goal.id)) return { tone: "warn", symbol: "rotate-ccw", text: t.unfinished };
+  if (goal.summary) return goal.status === "completed" ? { tone: "success", symbol: "check", text: t.completedOn } :
+    { tone: "muted", symbol: "folder", text: t.archivedOn };
+  if (goal.status === "paused") return { tone: "muted", symbol: "pause", text: t.paused };
+  if (score.achieved) return { tone: "success", symbol: "check", text: t.ready, cls: "met" };
   const health = healthOf(goal, view, board);
-  const hint = health && healthSummary(healthText, health);
-  if (hint) copy.append(el("span", "health-summary", hint));
-  if (score.achieved && goal.status === "active" && !goal.summary) copy.append(el("span", "met", t.ready));
-  const button = el("button", "tile", crest(goal), copy, icon("chevron-right"));
+  const alert = health && healthSummary(healthText, health);
+  if (alert) return { ...alert, cls: "health-summary" };
+  if (!goal.progress || nextAction(goal, board)) return;
+  const reason = blocked(goal, board, view.evaluation);
+  if (reason.key === "needsValue" || reason.key === "notLinked" || reason.key === "noneReady") return;
+  return { tone: "muted", symbol: "clock", text: reasonText(t, reason), cls: "step-hint" };
+}
+
+function tile(card: OverviewCard) {
+  const { goal, view } = card;
+  const { score } = view.evaluation;
+  const quick = quickEntry(goal, score, "regular");
+  const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
+  const copy = el("span", "tile-copy", title);
+  const meta = el("span", "meta");
+  tileProgress(copy, meta, goal, score);
+  if (goal.due) meta.append(el("span", "date", icon("calendar"), day(goal.due)));
+  const notice = tileNotice(card);
+  if (notice) meta.append(el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text));
+  if (meta.hasChildNodes()) copy.append(meta);
+  const button = el("button", "tile", copy);
+  button.dataset.tone = notice?.tone ?? (score.state === "incomplete" ? "error" : score.state === "unset" ? "muted" : "normal");
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
-  const stack = el("div", "tile-stack", button);
-  const quick = quickEntry(goal, score);
+  const stack = el("div", quick ? "regular has-quick" : "regular", button);
   if (quick) stack.append(quick);
-  if (category(goal) === "active" && !score.achieved && !nextAction(goal, board)) {
-    const reason = blocked(goal, board, evaluation);
-    if (reason.key !== "incomplete") copy.append(el("span", "step-hint", reasonText(t, reason)));
-  }
   return el("nt-card", "", stack);
 }
 

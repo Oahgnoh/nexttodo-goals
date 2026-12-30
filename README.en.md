@@ -107,7 +107,9 @@ The overview starts with your selected focus goal when visible. Select the card 
 
 Next sits beside the focus goal on wide screens. On phones it shows one or two suggestions by default. Expand to see the rest. It uses the first three suggestions from the panel above Next in NextTodo, one per goal, including tasks marked Linked only. A task on the focus card is not repeated or replaced by a fourth suggestion. Empty sections disappear. Your NextTodo filters stay unchanged.
 
-Use the status selector to switch lists. The active count includes the focus goal, which appears only once. When it’s the only active goal, the selector stays below it. Cards show actual amounts and what remains, separating the current period from lifetime progress. Composite goals show overall progress. Completed and archived goals retain their snapshots. Paused, completed and archived views omit active suggestions.
+Use the status selector to switch lists. The active count includes the focus goal, which appears only once. When it’s the only active goal, the selector stays below it. Paused, completed and archived views omit active suggestions.
+
+Regular cards show the amount beside the percentage. The bar tracks overall progress. For example, a run of 30 / 100 km (30%) appears above this week’s 12 / 20 km. Composite goals use subgoal weights. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
 
 NextTodo determines readiness. Overdue tasks come first, followed by tasks due later today, future dates and undated tasks. Each group uses the task’s own deadline (end of day if no time), then task ID. Goals does not infer deadlines from dependent tasks. Tasks assigned only to others, read-only, paused or archived are excluded.
 
@@ -121,7 +123,7 @@ Task badges show up to 8 characters. After a rename, relink, unlink, archive or 
 
 **Log progress**
 
-On an active goal with one numeric measure, choose Log progress (Add a first entry for the first amount) or Update current value directly on its overview card. Enter a number, check After saving, then select Save. For example, at 120 / 300 pages, +20 previews 140 / 300 pages (47%). Presets for some units in Add amounts only fill in the amount. You can change it before saving. Reaching the target still requires confirmation.
+On an active goal with one numeric measure, choose Log progress (Add a first entry for the first amount) or Update current value directly on its overview card. On regular cards, the button is beside the name. Narrow cards show just the icon: plus for an increment, pencil for a new reading. Enter a number, check After saving, then select Save. For example, at 120 / 300 pages, +20 previews 140 / 300 pages (47%). Presets for some units in Add amounts only fill in the amount. You can change it before saving. Reaching the target still requires confirmation.
 
 Goal details, numeric subgoals and linked tasks use the same form. For a composite goal, choose a specific subgoal. New entries use the time of saving. Expand Change time to backdate, or Add note for a short note. Editing opens the original timestamp and note. Log as often as needed, even without a goal deadline. Checking off a task never logs a number; logging never completes a task.
 

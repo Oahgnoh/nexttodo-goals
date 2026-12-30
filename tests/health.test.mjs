@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, decodeGoal, editGoal, progressOf, transition } from "../src/goals.ts";
 import { advice, healthOf } from "../src/health.ts";
+import { healthStrings, healthSummary } from "../src/health-view.ts";
 import { groupLinks, inputsFor, taskView } from "../src/links.ts";
 import { actionClock } from "../src/next.ts";
 import { measure } from "../src/progress.ts";
@@ -21,6 +22,22 @@ function check(goal = even, { day = today, rows = [], results = [], tasks = [], 
   const view = progressOf(goal, results, inputsFor(goal.id, source));
   return healthOf(goal, view, source);
 }
+
+test("UI02 regular cards select one warning without changing the full health assessment", () => {
+  const behind = check(even, { rows: [entry(40)] });
+  const combined = { ...behind, near: 2, stalled: { since: "2027-01-10", days: 7 }, dueMilestones: new Set(["a", "b"]) };
+  const notice = patch => healthSummary(healthStrings.zh, { ...combined, ...patch });
+  assert.deepEqual(notice({ phase: "overdue" }), { tone: "error", symbol: "clock", text: "已逾期" });
+  assert.equal(notice({}).text, "2 个子目标到期未完成");
+  const dueMilestones = new Set();
+  assert.equal(notice({ dueMilestones, near: 1 }).text, "今天截止");
+  assert.equal(notice({ dueMilestones }).text, "临近截止");
+  assert.equal(notice({ dueMilestones, near: undefined }).text, "落后 20 个百分点");
+  assert.equal(notice({ dueMilestones, near: undefined, comparison: undefined }).text, "停滞");
+  assert.equal(healthSummary(healthStrings.en, behind).tone, "warn");
+  assert.equal(healthSummary(healthStrings.en, check(even, { rows: [entry(60)] })), undefined);
+  assert.deepEqual([combined.dueMilestones.size, combined.near, combined.comparison.status, combined.stalled.days], [2, 2, "behind", 7]);
+});
 
 test("S10 opt in explicitly, retain the preference on rename, reject malformed preferences", () => {
   assert.equal(check(decodeGoal(base, "g")).comparison, undefined);

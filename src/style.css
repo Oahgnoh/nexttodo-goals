@@ -88,7 +88,6 @@ header, .alert { justify-content: space-between; flex-wrap: wrap; }
   width: 100%; height: 100%; text-align: start; padding: var(--gap); gap: var(--half);
   border-radius: var(--nt-radius); justify-content: flex-start;
 }
-.tile > nt-icon { color: var(--nt-text-variant); }
 .crest, #look {
   flex: none; width: 46px; height: 46px; display: grid; place-items: center;
   background: var(--nt-surface-container); color: var(--nt-primary); border-radius: var(--nt-radius-button);
@@ -97,14 +96,7 @@ header, .alert { justify-content: space-between; flex-wrap: wrap; }
 .goal-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
 .meta, .date { display: flex; align-items: center; gap: var(--half); color: var(--nt-text-variant); }
 .meta { flex-wrap: wrap; row-gap: .2em; margin-top: .38em; font-size: .82rem; }
-.tile-value, .tile-copy .period-tile {
-  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .75em; margin-top: .35em;
-  font-size: .92rem; line-height: 1.45; font-variant-numeric: tabular-nums;
-}
-.tile-copy .period-tile { color: var(--nt-text); }
 .tile-left { font-size: .91em; color: var(--nt-text-variant); }
-.tile-progress { display: flex; align-items: center; gap: var(--half); margin-top: .35em; font-size: .82rem; }
-.tile-progress .track { flex: 1; margin-top: 0; }
 .date { gap: .25em; }
 .date nt-icon { transform: scale(.85); }
 .detail { max-width: 42rem; margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }

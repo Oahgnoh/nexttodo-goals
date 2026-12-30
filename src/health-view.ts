@@ -1,6 +1,6 @@
-import { el } from "./dom";
+import { el } from "./dom.ts";
 import type { Goal } from "./goals";
-import { advice, type Health } from "./health";
+import { advice, type Health } from "./health.ts";
 import type { Mode, ResultMode, Score } from "./progress";
 
 const zh = {
@@ -45,9 +45,15 @@ function verdict(t: Labels, health: Health) {
   return `${t[status]} ${value} ${t.points}`;
 }
 
+// Overview only: show a single reason to pay attention. Details still expose
+// every flag, the comparison and its calculation independently.
 export function healthSummary(t: Labels, health: Health) {
-  return [verdict(t, health), health.near && t.near, health.stalled && t.stalled,
-    health.dueMilestones.size ? t.milestones(health.dueMilestones.size) : null].filter(Boolean).join(" · ");
+  if (health.phase === "overdue") return { tone: "error", symbol: "clock", text: t.overdue };
+  if (health.phase === "upcoming") return { tone: "muted", symbol: "clock", text: t.upcoming };
+  if (health.dueMilestones.size) return { tone: "warn", symbol: "flag", text: t.milestones(health.dueMilestones.size) };
+  if (health.near) return { tone: "warn", symbol: "clock", text: health.near === 1 ? t.today : t.near };
+  if (health.comparison?.status === "behind") return { tone: "warn", symbol: "triangle-alert", text: verdict(t, health)! };
+  if (health.stalled) return { tone: "warn", symbol: "clock", text: t.stalled };
 }
 
 export function showHealth(t: Labels, panel: HTMLElement, goal: Goal, health: Health, track: (percent: number) => HTMLElement) {

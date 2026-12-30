@@ -545,6 +545,41 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 quick: card?.querySelector(".quick-entry")?.getAttribute("aria-label"),
                 step: next?.querySelector(".step")?.getAttribute("aria-label") };
             }
+            let ui02;
+            if (scene.startsWith("UI02 ")) {
+              const cards = [...main.querySelectorAll(".grid .regular")];
+              const missed = [], invalid = [];
+              const hit = button => {
+                button.scrollIntoView({ block: "center" });
+                const b = button.getBoundingClientRect();
+                if (!button.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) missed.push(button.id);
+              };
+              for (const button of main.querySelectorAll("#create,#retry")) hit(button);
+              for (const [index, card] of cards.entries()) {
+                const face = card.querySelector("button.tile"), quick = card.querySelector(".quick-entry");
+                const name = face.querySelector(".goal-name"), box = name.getBoundingClientRect();
+                if (box.height > 2 * parseFloat(getComputedStyle(name).lineHeight) + 1 ||
+                    face.scrollWidth > face.clientWidth || face.querySelectorAll(".tile-notice").length > 1 ||
+                    [...face.querySelectorAll(".tile-value,.percentage,.meta,.period-tile")].some(el =>
+                      el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) invalid.push(face.id);
+                if (quick) {
+                  const b = quick.getBoundingClientRect();
+                  if (quick.previousElementSibling !== face || b.left < box.right || b.bottom > face.querySelector(".tile-value").getBoundingClientRect().top ||
+                      !quick.getAttribute("aria-label")?.endsWith(` · ${name.textContent}`) || quick.scrollWidth > quick.clientWidth + 1) invalid.push(quick.id);
+                }
+                if (cards.length <= 10 || [0, 59, cards.length - 1].includes(index)) {
+                  hit(face);
+                  if (quick) hit(quick);
+                }
+              }
+              scrollTo(0, 0);
+              const run = main.querySelector("#goal-run"), weight = main.querySelector("#goal-w");
+              const aligned = context.layout !== "wide" || !weight || [".tile-heading", ".tile-progress", ".track"].every(sel =>
+                run.querySelector(sel)?.getBoundingClientRect().top === weight.querySelector(sel)?.getBoundingClientRect().top);
+              ui02 = { missed, invalid, aligned, run: run?.innerText, weight: weight?.innerText,
+                quick: main.querySelector("#quick-run")?.getAttribute("aria-label"),
+                label: main.querySelector("#quick-w")?.getAttribute("aria-label"), denied: !!main.querySelector("#retry") };
+            }
             let ux06;
             if (scene.startsWith("UX06 ")) {
               const more = main.querySelector("#overview-more");
@@ -566,7 +601,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
               scrollTo(0, 0);
             }
             return {
-              ui01, ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
+              ui01, ui02, ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
               scheme: getComputedStyle(main).colorScheme, tooSmall, clipped, reachable, scrolled,
               overflow: root.scrollWidth - innerWidth,
               transparent: [root, document.body, main].every(node => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)"),
@@ -1940,8 +1975,9 @@ test("S07 waits, parallel prerequisites, scoped names, time, pause, permission f
   await native(frame, [b, pre, other]);
   await seedData(frame, { "goal:g": simple, "link:b": rowLink("b"), "goal:q": reading, "goal:h": combo });
   await waitText(frame, "#goal-g .step-hint", "前置甲 <img src=x> / 前置乙");
-  assert.equal(await frame.innerText("#goal-q .step-hint"), "进度需手动记录");
-  assert.equal(await frame.innerText("#goal-h .step-hint"), "尚未关联事项");
+  assert.equal(await frame.locator("#goal-q .step-hint, #goal-h .step-hint").count(), 0);
+  assert.equal(await frame.isVisible("#quick-q"), true);
+  assert.equal(await frame.innerText("#goal-h .tile-value"), "待设置");
   await click(frame, "goal-g");
   await waitText(frame, ".detail .step-hint", "前置乙");
   assert.equal(await frame.locator("img").count(), 0);
@@ -2803,7 +2839,7 @@ test("S11 count records from an explicitly linked repeat; corrections, loss of a
   assert.deepEqual(await snapshot(frame), data);
   await act(frame, "back");
   await waitText(frame, ".period-tile", "本周 1 / 3 次");
-  assert.equal(await frame.innerText(".tile .percentage"), "长期 7%");
+  assert.match(await frame.innerText(".tile .tile-progress"), /长期 2 \/ 30 次.*7%/s);
 });
 
 test("S11 add a period to an old sum without rewriting entries, then resume across a week and month", async t => {
@@ -5416,11 +5452,206 @@ async function sceneA(host) {
   await waitText(frame, ".focus-goal .percentage", "40%");
   await waitSteps(frame, ["s0", "s1", "s2"]);
   assert.equal(await frame.innerText("#goal-filter option:checked"), "进行中 · 8");
-  assert.match(await frame.innerText("#goal-run"), /本周 12 \/ 20 公里.*长期 30 \/ 100 公里/s);
+  const run = await frame.innerText("#goal-run");
+  assert.match(run, /长期 30 \/ 100 公里.*30%/s);
+  assert.match(run, /本周 12 \/ 20 公里/);
   assert.match(await frame.innerText("#goal-w"), /75 kg.*70 kg/s);
   assert.match(await frame.innerText(".grid .tile >> nth=0"), /阅读挑战.*300 \/ 300 页.*100%/s);
   return { records, rows };
 }
+
+async function measureRegular(host) {
+  const { page, frame } = host;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await frame.waitForFunction(() => innerWidth === 390 && innerHeight === 844);
+  await sceneA(host);
+  return frame.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const height = id => document.getElementById(`goal-${id}`).closest("nt-card").getBoundingClientRect().height;
+    return { viewport: [innerWidth, innerHeight, getComputedStyle(document.documentElement).fontSize, visualViewport.scale, scrollY],
+      weight: height("w"), running: height("run"), first: document.querySelector(".grid nt-card").getBoundingClientRect().top };
+  });
+}
+
+test("UI02 scene A: measure regular weight and running cards at 390px", async t => {
+  // An optional, previously verified release ZIP gives a like-for-like baseline
+  // without swapping the candidate in dist or using the network in a test.
+  if (process.env.UI02_BASELINE) {
+    const old = unzipSync(readFileSync(process.env.UI02_BASELINE));
+    const info = JSON.parse(strFromU8(old["plugin.json"]));
+    const before = await launch(t, strFromU8(old[info.pages[0].file]));
+    await before.frame.waitForSelector(".welcome");
+    const sizes = await measureRegular(before);
+    t.diagnostic(`${info.version} scene A: ${JSON.stringify(sizes)}`);
+    assert.deepEqual(sizes.viewport, [390, 844, "16px", 1, 0]);
+    assert.deepEqual(before.errors, []);
+  }
+  const host = await start(t);
+  const { frame } = host;
+  const sizes = await measureRegular(host);
+  t.diagnostic(`${manifest.version} scene A: ${JSON.stringify(sizes)}`);
+  assert.deepEqual(sizes.viewport, [390, 844, "16px", 1, 0]);
+  assert.ok(sizes.weight > 0 && sizes.weight <= 160);
+  assert.ok(sizes.running > 0 && sizes.running <= 180);
+  for (const [id, title, percent, label, symbol] of [["run", "跑步", 30, "记录进度", "plus"], ["w", "体重", 50, "更新当前数值", "pencil"]]) {
+    const button = frame.locator(`#quick-${id}`);
+    assert.equal(await button.getAttribute("aria-label"), `${label} · ${title}`);
+    assert.equal(await button.locator("nt-icon").getAttribute("name"), symbol);
+    assert.equal(await frame.innerText(`#goal-${id} .percentage`), `${percent}%`);
+    assert.equal(await frame.locator(`#goal-${id} .fill`).evaluate(node => node.style.width), `${percent}%`);
+    assert.doesNotMatch(await frame.innerText(`#goal-${id}`), /手动记录|无截止日期/);
+    const geometry = await button.evaluate(quick => {
+      const tile = quick.previousElementSibling;
+      const rect = selector => tile.querySelector(selector).getBoundingClientRect();
+      const b = quick.getBoundingClientRect(), name = rect(".goal-name"), amount = rect(".tile-value");
+      return { separate: tile.matches("button.tile") && b.left >= name.right && b.top <= name.top && b.bottom >= name.bottom,
+        target: b.width >= 44 && b.height >= 44, aligned: Math.abs(amount.top - rect(".percentage").top) < 3,
+        rail: rect(".track").height, ordered: name.bottom <= amount.top && amount.bottom <= rect(".track").top &&
+          (!tile.querySelector(".period-tile") || rect(".track").bottom <= rect(".period-tile").top) };
+    });
+    assert.deepEqual(geometry, { separate: true, target: true, aligned: true, rail: 6, ordered: true });
+    await frame.locator(`#goal-${id} .goal-name`).click();
+    assert.equal(await frame.innerText(".detail h1"), title);
+    await frame.evaluate(() => mockNt.back());
+    assert.equal(await focus(frame), `goal-${id}`);
+    const form = await logForm(host, `quick-${id}`);
+    assert.equal(await form.innerText("h1"), label);
+    assert.equal(await frame.locator(".detail").count(), 0);
+    assert.equal(await focus(form), "entry-value");
+    await form.evaluate(() => mockNt.back());
+    await idle(frame);
+    assert.equal(await focus(frame), `quick-${id}`);
+  }
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI02 one notice, real zero, missing data, weekly vs lifetime, weighted and frozen progress", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  const old = { ...reading, due: "2027-01-02" };
+  const pending = { version: 1, operationId: "op", folderId: "library", step: "verify", link: actionLink("a", "recover") };
+  const records = { ...weightData({ a: 40, b: 20, c: 40 }), "goal:q": old,
+    "goal:zero": { ...reading, id: "zero" }, "goal:plan": { ...normal, id: "plan", due: null }, "goal:g": simple,
+    "goal:near": { ...reading, id: "near", evenPace: true, start: "2026-12-01", due: "2027-01-04" },
+    "entry:near:x": logRow("x", "2026-12-10", 10, { goalId: "near" }),
+    "goal:met": { ...old, id: "met" }, "entry:met:x": logRow("x", "2027-01-02", 315, { goalId: "met" }),
+    "goal:week": { ...reading, id: "week", progress: weekKm }, "entry:week:x": logRow("x", "2027-01-02", 25, { goalId: "week" }),
+    "goal:recover": { ...old, id: "recover" }, "create:op": pending,
+    "goal:paused": transition({ ...old, id: "paused" }, "pause", 200),
+    "goal:done": completeGoal({ ...old, id: "done" }, [], 250, { root: { entries: [{ id: "x", value: 325, at: 150 }] } }),
+    "entry:done:x": logRow("x", "2027-01-02", 1, { goalId: "done" }), "goal:archive": transition({ ...old, id: "archive" }, "archive", 300) };
+  await native(frame, [a]);
+  await seedData(frame, records);
+  await frame.waitForSelector("#goal-q");
+  const check = async (id, tone, text, symbol, percent) => {
+    const face = frame.locator(`#goal-${id}`);
+    assert.equal(await face.getAttribute("data-tone"), tone, id);
+    assert.match(await face.innerText(), text, id);
+    const notice = face.locator(".tile-notice, .placeholder");
+    assert.equal(await notice.count(), symbol ? 1 : 0, id);
+    if (symbol) assert.equal(await notice.locator("nt-icon").getAttribute("name"), symbol, id);
+    if (percent == null) {
+      assert.equal(await face.locator(".percentage, .track, .period-tile").count(), 0, id);
+      assert.doesNotMatch(await face.innerText(), /%|0 \/ 0/);
+    } else {
+      assert.equal(await face.locator(".percentage").innerText(), `${percent}%`, id);
+      assert.equal(await face.locator(".fill").evaluate(n => n.style.width), `${percent}%`, id);
+    }
+  };
+  await check("plan", "muted", /未设置进度/, "circle");
+  await check("g", "muted", /待设置/, "circle");
+  await check("zero", "normal", /累计 0 \/ 300 页/, null, 0);
+  await check("h", "normal", /整体进度/, null, 60);
+  await check("week", "normal", /长期 25 \/ 100 公里.*25%.*本周 25 \/ 20 公里 · 本期达标/s, null, 25);
+  await check("near", "warn", /临近截止/, "clock", 3);
+  await check("q", "error", /已逾期/, "clock", 0);
+  await check("recover", "warn", /请先完成或放弃恢复/, "rotate-ccw", 0);
+  await check("met", "success", /315 \/ 300 页.*已达标，等待确认/s, "check", 100);
+  assert.equal(await frame.locator("#quick-recover,#goal-met .tile-left,#goal-week .met").count(), 0);
+  assert.doesNotMatch(await frame.innerText("#goal-near"), /停滞|落后/);
+  // Supply optional host paints as well as exercising the mock's fallback.
+  const paints = await frame.evaluate(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--nt-success", "#137957");
+    root.style.setProperty("--nt-warn", "#a96301");
+    return ["zero", "near", "q", "met"].map(id => getComputedStyle(document.querySelector(`#goal-${id} .fill`)).backgroundColor);
+  });
+  assert.deepEqual(paints, ["rgb(40, 91, 160)", "rgb(169, 99, 1)", "rgb(180, 33, 35)", "rgb(19, 121, 87)"]);
+  await frame.press("#goal-met", "Tab");
+  assert.equal(await focus(frame), "quick-met");
+  assert.ok(await frame.locator("#quick-met").evaluate(b => b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"));
+  await page.keyboard.press("Enter");
+  const form = await host.openEntry();
+  await form.waitForSelector("#entry-value");
+  await form.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.equal(await focus(frame), "quick-met");
+  await click(frame, "goal-met");
+  await primaryIs(frame, "complete");
+  await frame.evaluate(() => mockNt.back());
+  for (const [status, id, tone, label, symbol, percent] of [["paused", "paused", "muted", /已暂停/, "pause", 0],
+    ["completed", "done", "success", /325 \/ 300 页.*达成摘要/s, "check", 100], ["archived", "archive", "muted", /归档摘要/, "folder", 0]]) {
+    await frame.selectOption("#goal-filter", status);
+    await check(id, tone, label, symbol, percent);
+    assert.equal(await frame.locator(".quick-entry,.health-summary,.met").count(), 0);
+  }
+  assert.equal(await writes(frame), 0);
+  assert.deepEqual(await snapshot(frame), records);
+});
+
+test("UI02 packaged regular cards: empty, ordinary, long units, 120 goals, denial and recovery", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  const scene = (name, count, check) => matrix(host, frame, `UI02 ${name}`, (s, lang, where) => {
+    assert.equal(s.rows, count, where);
+    assert.deepEqual(s.ui02.missed, [], where);
+    assert.deepEqual(s.ui02.invalid, [], where);
+    assert.equal(s.ui02.aligned, true, where);
+    check(s.ui02, lang === "zh", where);
+  }, overviewSizes);
+  await scene("empty", 0, view => assert.equal(view.quick, undefined));
+  const records = { "goal:run": { ...reading, id: "run", name: "跑步", progress: weekKm, updatedAt: 400 },
+    "entry:run:a": logRow("a", "2026-12-23", 18, { goalId: "run" }), "entry:run:b": logRow("b", "2027-01-02", 12, { goalId: "run" }),
+    "goal:w": { ...reading, id: "w", name: "体重", progress: scale, updatedAt: 300 },
+    "entry:w:x": logRow("x", "2027-01-02", 75, { goalId: "w", kind: "latest" }), "link:a": actionLink("a", "run") };
+  await native(frame, [{ ...a, title: "restricted-title" }]);
+  await seedData(frame, records);
+  await frame.waitForSelector("#quick-run");
+  await scene("ordinary", 2, ({ run, quick, weight, label }, zh, where) => {
+    assert.match(run, zh ? /长期 30 \/ 100 公里.*30%.*本周 12 \/ 20 公里/s : /Lifetime 30 \/ 100 公里.*30%.*This week 12 \/ 20 公里/s, where);
+    assert.match(weight, zh ? /当前 75 kg · 目标 70 kg.*50%/s : /Current 75 kg · Target 70 kg.*50%/s, where);
+    assert.equal(quick, zh ? "记录进度 · 跑步" : "Log progress · 跑步", where);
+    assert.equal(label, zh ? "更新当前数值 · 体重" : "Update current value · 体重", where);
+  });
+  const unit = "kilometresWithoutSpaces".repeat(5);
+  const run = { ...records["goal:run"], name: longName, progress: { ...weekKm, unit } };
+  const longRows = { "goal:run": run, "entry:run:b": records["entry:run:b"], "link:a": records["link:a"] };
+  await seedData(frame, longRows);
+  await waitText(frame, "#goal-run", unit);
+  const full = (view, _, where) => assert.equal(view.run.split(unit).length, 3, where);
+  await scene("long", 1, full);
+  await click(frame, "goal-run");
+  assert.equal(await frame.textContent(".detail h1"), longName);
+  await frame.evaluate(() => mockNt.back());
+  for (let i = 1; i < 120; i++) longRows[`goal:m${i}`] = { ...reading, id: `m${i}`, name: `${longName} ${i}` };
+  await seedData(frame, longRows);
+  await frame.waitForSelector("#goal-m119");
+  await scene("many", 120, full);
+  await native(frame, [], true);
+  await frame.waitForSelector("#retry");
+  await scene("denied", 120, (view, zh, where) => {
+    assert.equal(view.denied, true, where);
+    assert.match(view.run, zh ? /数据不完整/ : /Incomplete data/, where);
+    assert.doesNotMatch(view.run, /%|kilometresWithoutSpaces|restricted-title/, where);
+    assert.equal(view.quick, undefined, where);
+  });
+  await native(frame, [a]);
+  await frame.waitForSelector("#quick-run");
+  assert.match(await frame.innerText("#goal-run"), /12%/);
+  assert.equal(await writes(frame), 0);
+  t.diagnostic(`5 UI02 scenes × 64 contexts; Edge ${page.context().browser().version()}`);
+});
 
 test("UI01 scene A: measure first regular goal from the plugin viewport", async t => {
   const host = await start(t);
@@ -5759,8 +5990,8 @@ test("UX04 actual quantities, decrease, check-ins, separate period and lifetime 
   assert.match(await text("g"), /已完成 2 \/ 3 项.*还剩 1 项.*67%/s);
   assert.match(await text("q"), /累计 60 \/ 300 页.*还剩 240 页.*20%/s);
   assert.match(await text("w"), /当前 75 kg · 目标 70 kg.*还需减少 5 kg.*50%/s);
-  assert.match(await text("km"), /本周 12 \/ 20 公里.*还剩 8 公里.*长期 30 \/ 100 公里.*还剩 70 公里.*长期 30%/s);
-  assert.match(await text("r"), /本周 1 \/ 3 次.*还剩 2 次.*长期 2 \/ 30 次.*还剩 28 次.*长期 7%/s);
+  assert.match(await text("km"), /长期 30 \/ 100 公里.*还剩 70 公里.*30%.*本周 12 \/ 20 公里.*还剩 8 公里/s);
+  assert.match(await text("r"), /长期 2 \/ 30 次.*还剩 28 次.*7%.*本周 1 \/ 3 次.*还剩 2 次/s);
   assert.match(await text("h"), /整体进度.*60%/s);
   assert.doesNotMatch(await text("h"), /0 \/ 3|还剩/);
   assert.match(await text("a"), /未设置进度/);
@@ -5942,7 +6173,7 @@ test("UX06 bilingual quick start: create a 300-page goal directly, log +20, then
     assert.deepEqual(goal.progress, { kind: "sum", start: 0, target: 300, unit });
     await act(frame, "back");
     const quick = `quick-${goal.id}`;
-    assert.equal(await frame.innerText(`#${quick}`), first);
+    assert.equal(await frame.getAttribute(`#${quick}`, "aria-label"), `${first} · ${name}`);
     const entry = await logForm(host, quick);
     assert.equal(await entry.innerText("h1"), first);
     await entry.getByRole("button", { name: `+20 ${unit}` }).click();
@@ -5950,7 +6181,7 @@ test("UX06 bilingual quick start: create a 300-page goal directly, log +20, then
     assert.deepEqual(await snapshot(frame), { ...db, [`goal:${goal.id}`]: goal });
     await click(entry, "entry-save");
     await idle(frame);
-    assert.equal(await frame.innerText(`#${quick}`), next);
+    assert.equal(await frame.getAttribute(`#${quick}`, "aria-label"), `${next} · ${name}`);
     assert.equal(await focus(frame), quick);
     assert.deepEqual((await entryRows(frame)).map(e => e.value), [20]);
     await click(frame, `goal-${goal.id}`);
@@ -6159,7 +6390,7 @@ test("UX06 bilingual tracking, role, panel, trend and review labels agree and pr
     const add = zh ? "累计数量" : "Add amounts", latest = zh ? "更新当前数值" : "Update current value";
     const first = zh ? "记录一次进度" : "Add a first entry", tasks = zh ? "按事项完成" : "Task completion";
     const count = zh ? "完成后更新进度" : "Counts toward progress", only = zh ? "仅关联，不影响进度" : "Linked only";
-    assert.equal(await frame.innerText("#quick-q"), first);
+    assert.equal(await frame.getAttribute("#quick-q", "aria-label"), `${first} · ${legacy}`);
     await click(frame, "goal-q");
     assert.equal(await frame.innerText(".score-panel h2"), add);
     assert.equal(await frame.innerText("#logEntry"), first);
