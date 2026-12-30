@@ -98,7 +98,7 @@ export function runningAmount(start: number) {
 
 // Subtract the measured values at the same decimal scale as the score. A gap
 // which overflows or disappears in the displayed reading isn't actionable.
-export function remainingAmount(score: Score) {
+export function remainingAmount(score: Pick<Score, "achieved" | "current" | "total">) {
   if (score.achieved || score.total === null || score.current === null) return;
   const gap = decimal(score.total) - decimal(score.current);
   const amount = Math.abs(Number(`${gap}e-${places}`));

@@ -29,7 +29,7 @@ function draw() {
     main.replaceChildren(); // No header, padding or minimum height when empty.
     return;
   }
-  const list = el("div", "steps", ...actions.map(action => actionButton(t, action, () => void open(action), true)));
+  const list = el("div", "steps", ...actions.map(action => actionButton(t, action, () => void open(action), "panel")));
   main.replaceChildren(el("nt-card", "", el("h1", "", t.nextGoals), list));
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }

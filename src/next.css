@@ -19,8 +19,7 @@
 .step-date { color: var(--nt-text-variant); font-variant-numeric: tabular-nums; }
 .tile-stack { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; height: 100%; }
 .tile-stack .tile { height: auto; }
-.grid .step { border-top: 1px solid var(--nt-outline-variant); align-self: end; }
-.grid .step-title, .tile .step-hint {
+.tile .step-hint {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .detail-body .step { margin-top: var(--nt-space); background-color: var(--nt-surface-container); }

@@ -1,5 +1,7 @@
 const zh = {
   title: "目标管理", overview: "我的目标", details: "目标详情", back: "返回总览",
+  upNext: "接下来", goalStatus: "按状态筛选目标", accumulated: "累计", currentValue: "当前", targetValue: "目标",
+  tasksDone: (done: number, total: number) => `已完成 ${done} / ${total} 项`,
   more: "更多", fullTitle: "展开标题", foldTitle: "收起标题", setProgress: "设置进度", addTask: "添加事项",
   recordProgress: "记录进度", updateValue: "更新数值", linkRepeat: "关联重复事项", viewTasks: "查看相关事项",
   viewSummary: "查看达成摘要", collapseSummary: "收起达成摘要", frozenBasis: "按确认达成时的数据保留，后续变化不影响此摘要。",
@@ -73,6 +75,8 @@ const zh = {
 
 const en: typeof zh = {
   title: "Goals", overview: "My goals", details: "Goal details", back: "All goals",
+  upNext: "Next", goalStatus: "Filter goals by status", accumulated: "Total", currentValue: "Current", targetValue: "Target",
+  tasksDone: (done, total) => `${done} / ${total} ${total === 1 ? "task" : "tasks"} done`,
   more: "More", fullTitle: "Show full title", foldTitle: "Collapse title", setProgress: "Set up progress", addTask: "Add task",
   recordProgress: "Log progress", updateValue: "Update value", linkRepeat: "Link repeating task", viewTasks: "View linked tasks",
   viewSummary: "View completion snapshot", collapseSummary: "Hide completion snapshot", frozenBasis: "Recorded at confirmation. Later changes do not affect this snapshot.",

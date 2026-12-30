@@ -43,6 +43,22 @@ header, .alert { justify-content: space-between; flex-wrap: wrap; }
 .empty-title { font-size: 1.25rem; color: var(--nt-text); }
 .hint { display: block; font-size: .92rem; line-height: 1.6; margin-block-start: var(--half); }
 
+.focus-goal, .up-next, .goal-list-heading { margin-block-start: var(--gap); }
+.up-next h2 { font-size: 1rem; font-weight: var(--nt-title-weight); margin-block-end: var(--half); }
+.goal-list-heading { margin-block-end: var(--half); }
+#goal-filter {
+  max-width: 100%; min-height: 44px; padding-inline: .65em; font: inherit; font-size: .9rem;
+  color: var(--nt-text); background-color: var(--nt-surface-container); font-variant-numeric: tabular-nums;
+  border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-button); cursor: pointer;
+}
+#goal-filter:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
+.focus-goal nt-card, .up-next nt-card { display: block; }
+.focus-goal nt-card { border-inline-start: 3px solid var(--nt-primary); }
+.focus-goal .step { border-top: 1px solid var(--nt-outline-variant); }
+.focus-goal .step-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.overview .step-meta { flex-wrap: wrap; }
+.overview .step-owner { flex-basis: 5em; }
+.overview .step-date { max-width: 100%; }
 .tabs { display: flex; flex-wrap: wrap; gap: calc(var(--half) / 2); margin-block: var(--gap); }
 .tab { color: var(--nt-text-variant); gap: .35em; flex: 1 0 auto; font-size: .87rem; padding-inline: .35em; }
 [data-layout="wide"] .tab { flex-grow: 0; padding-inline: 1.2em; }
@@ -64,8 +80,14 @@ header, .alert { justify-content: space-between; flex-wrap: wrap; }
 .goal-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
 .meta, .date { display: flex; align-items: center; gap: var(--half); color: var(--nt-text-variant); }
 .meta { flex-wrap: wrap; row-gap: .2em; margin-top: .38em; font-size: .82rem; }
-.meta > .muted { display: inline-flex; gap: .38em; align-items: center; }
-.meta > .muted::before { content: ""; width: .8em; height: .8em; border-radius: 50%; border: 1.5px dashed currentColor; flex: none; }
+.tile-value, .tile-copy .period-tile {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .75em; margin-top: .35em;
+  font-size: .92rem; line-height: 1.45; font-variant-numeric: tabular-nums;
+}
+.tile-copy .period-tile { color: var(--nt-text); }
+.tile-left { font-size: .91em; color: var(--nt-text-variant); }
+.tile-progress { display: flex; align-items: center; gap: var(--half); margin-top: .35em; font-size: .82rem; }
+.tile-progress .track { flex: 1; margin-top: 0; }
 .date { gap: .25em; }
 .date nt-icon { transform: scale(.85); }
 .detail { max-width: 42rem; margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
@@ -118,7 +140,6 @@ dd { text-align: end; }
 /* One visual language for the goal, its results and frozen snapshots. */
 .percentage, .basis, .snapshot { font-variant-numeric: tabular-nums; }
 .percentage { font-weight: 600; color: var(--nt-primary); }
-.meta .percentage { margin-inline-start: auto; }
 .track, .fill { display: block; height: 6px; border-radius: 10px; }
 .track { background: var(--nt-surface-high); margin-top: .6rem; }
 .fill { background: var(--nt-primary); }
@@ -139,9 +160,9 @@ dd { text-align: end; }
 .entry .kind { display: inline-block; margin-top: var(--half); }
 .entry .actions { justify-content: flex-end; }
 .score-panel strong { font-size: 1.35rem; }
-.period-tile, .period-summary { display: block; margin-top: var(--half); font-size: .9rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.period-summary { display: block; margin-top: var(--half); font-size: .9rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .period-summary { padding: var(--half) var(--gap); border-inline-start: 3px solid var(--nt-primary); background: var(--nt-surface-container); }
-.period-tile, .period-range, .period-source { font-size: .83rem; color: var(--nt-text-variant); }
+.period-range, .period-source { font-size: .83rem; color: var(--nt-text-variant); }
 .health-summary, .health, .health-flag, .remaining {
   display: block; margin-top: var(--half); line-height: 1.5; font-size: .9rem; font-variant-numeric: tabular-nums;
 }

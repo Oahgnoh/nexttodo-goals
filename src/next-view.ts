@@ -8,16 +8,18 @@ export function reasonText(t: Labels, reason: ReturnType<typeof blocked>) {
   return "detail" in reason && reason.detail ? `${t[reason.key]} · ${reason.detail}` : t[reason.key];
 }
 
-export function actionButton(t: Labels, action: Action, open: () => void, panel = false) {
+export function actionButton(t: Labels, action: Action, open: () => void, place: "panel" | "detail" | "overview" | "focus") {
   const { goal, task, band } = action;
-  const when = [t[band], band === "today" ? null : task.due, task.dueTime].filter(Boolean).join(" ");
+  const owner = place === "panel" || place === "overview" ? goal.name : t.nextStep;
+  const when = band === "noDue" && (place === "overview" || place === "focus") ? "" :
+    [t[band], band === "today" ? null : task.due, task.dueTime].filter(Boolean).join(" ");
   const title = el("span", "step-title", task.title);
-  const meta = el("span", "step-meta", el("span", "step-owner", panel ? goal.name : t.nextStep),
-    el("span", "step-date", when));
+  const meta = el("span", "step-meta", el("span", "step-owner", owner));
+  if (when) meta.append(el("span", "step-date", when));
   const button = el("button", "step", el("span", "step-copy", meta, title), icon("chevron-right"));
   button.id = `step-${task.id}`;
   button.title = `${t.openTask} · ${task.title}`;
-  button.setAttribute("aria-label", `${panel ? goal.name : t.nextStep} · ${task.title} · ${when} · ${t.openTask}`);
+  button.setAttribute("aria-label", [owner, task.title, when, t.openTask].filter(Boolean).join(" · "));
   button.onclick = open;
   return button;
 }

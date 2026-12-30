@@ -97,7 +97,9 @@ Details show remaining amounts separately by task or unit. An optional even spli
 
 **Next steps**
 
-Each active goal shows one task you can do now, including action-only links. Select it on the goal card or in goal details to open the original task. The panel above Next shows one action per goal for up to three goals. It disappears when nothing is ready and never changes your filters.
+The overview shows your selected focus goal when visible, followed by Next. It uses the first three suggestions from the panel above Next in NextTodo, one per goal, including action-only links. A task on the focus card is not repeated or replaced by a fourth suggestion. Empty sections disappear. Your NextTodo filters stay unchanged. Select a task to open it in NextTodo or a goal card for goal details.
+
+Filter by status beside My goals. The active count includes the focus goal, which appears only once. Cards show actual amounts and what remains, separating the current period from lifetime progress. Composite goals show overall progress. Completed and archived goals retain their snapshots. Paused, completed and archived views omit active suggestions.
 
 NextTodo determines readiness. Overdue tasks come first, followed by tasks due later today, future dates and undated tasks. Each group uses the task’s own deadline (end of day if no time), then task ID. Goals does not infer deadlines from dependent tasks. Tasks assigned only to others, read-only, paused or archived are excluded.
 

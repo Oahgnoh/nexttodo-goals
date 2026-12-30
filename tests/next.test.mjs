@@ -4,6 +4,7 @@ import { actionClock, annotateTasks, blocked, nextAction, topActions, waitingFor
 import { groupLinks, taskView } from "../src/links.ts";
 import { createGoal, goalStore } from "../src/goals.ts";
 import { detailAction } from "../src/detail-action.ts";
+import { overviewPlan } from "../src/overview.ts";
 
 const now = Date.parse("2026-12-29T02:30:00Z");
 const zone = "Asia/Shanghai";
@@ -150,6 +151,55 @@ test("S07 top three use the same winner per goal, sorted globally and independen
   s.goals = ["q", "d", "a", "c", "z"].map(goal);
   for (const order of [s.goals, [...s.goals].reverse()]) {
     assert.deepEqual(topActions({ ...s, goals: order }).map(a => a.task.id), ["a", "c", "d"]);
+  }
+});
+
+function overviewBoard() {
+  const ids = ["e", "a", "b", "c", "d"];
+  const links = ids.map(id => link(id, id === "b" ? "a" : id));
+  const rows = ids.map(id => task(id, "ready", { date, time: "12:00" }));
+  return { ...board(rows, links), goals: ["e", "c", "d", "a"].map(goal), links: new Map(links.map(l => [l.taskId, l])),
+    entries: new Map(), incomplete: new Set(), focus: { version: 1, goalId: "c", language: "zh" } };
+}
+
+test("UX04 remove only the displayed focus winner from the panel's three, never refill or reorder", () => {
+  const source = overviewBoard();
+  const panel = () => topActions(source).map(a => a.task.id);
+  assert.deepEqual(panel(), ["a", "c", "d"]);
+  for (const id of ["c", "e", "missing", undefined]) {
+    source.focus = id && { ...source.focus, goalId: id };
+    const { counts, focus, steps, cards } = overviewPlan(source, "active");
+    assert.equal(counts.active, 4);
+    assert.equal(focus?.goal.id, ["e", "c"].includes(id) ? id : undefined);
+    assert.deepEqual(cards.map(c => c.goal.id), ["e", "c", "d", "a"].filter(g => g !== id));
+    assert.deepEqual(steps.map(a => a.task.id), panel().filter(taskId => taskId !== id));
+  }
+  assert.deepEqual(panel(), ["a", "c", "d"]);
+});
+
+test("UX04 an ineligible focus stays in its own filter; an invisible reference is not deletion or zero", () => {
+  const source = overviewBoard();
+  const active = () => overviewPlan(source, "active");
+  const row = source.tasks.get("c");
+  source.tasks.delete("c");
+  assert.equal(active().focus, undefined);
+  assert.equal(active().cards.find(c => c.goal.id === "c").view.evaluation.score.percent, null);
+  source.deleted.add("c");
+  assert.equal(active().focus, undefined, "the published card also requires every action-only link");
+  source.deleted.clear();
+  source.tasks.set("c", row);
+  source.incomplete.add("c");
+  assert.equal(active().focus, undefined);
+  source.incomplete.clear();
+  assert.equal(active().focus.goal.id, "c");
+  for (const status of ["paused", "completed", "archived"]) {
+    source.goals[1] = { ...goal("c"), ...(status === "archived" ? { archivedAt: now } : { status }) };
+    const other = overviewPlan(source, status);
+    assert.equal(active().focus, undefined);
+    assert.equal(other.focus, undefined);
+    assert.deepEqual(other.steps, []);
+    assert.equal(other.counts.active, 3);
+    assert.deepEqual(other.cards.map(c => c.goal.id), ["c"]);
   }
 });
 
