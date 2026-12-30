@@ -6,8 +6,8 @@ Track goals and subgoals and open ready tasks from Next. Log progress manually o
 
 **Quick start**
 
-1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select New goal and enter “Read 300 pages”. Under “How do you want to track progress?” choose Track a number → Add amounts. Enter 300 as the target and pages as the unit, then save. You can also save just a name and choose Set up progress in goal details later.
-2. **Make progress.** On the overview card, choose Add a first entry, select +20, check the preview and save. Next time, choose Log progress and enter just the pages read since the last entry. For a checklist, choose Task completion instead. Save, then choose Add task to create or link a task and select Counts toward progress.
+1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select New goal and enter “Read 300 pages”. Under “How do you want to track progress?” select the Add amounts card. Enter 300 as the target and pages as the unit, then save. You can also save just a name with the default, Decide later.
+2. **Make progress.** On the overview card, choose Add a first entry, select +20, check the preview and save. You’ll see 20 / 300 pages (7%). Next time, choose Log progress and enter just the pages read since the last entry. For a checklist, choose Task completion instead. Save, then choose Add task to create or link a task and select Counts toward progress.
 3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot. Open More → Goal review in the overview to review your week, month or year.
 
 **Tracking and optional settings**
@@ -16,12 +16,14 @@ The due date is optional. Find notes, the start date and Progress assessment und
 
 Goal details starts with progress, guidance and the action available now. For a number, log it directly, compare the last two recorded days (or see the only day recorded), then check Recent entries. With no links yet, expand Linked tasks to create or link one. For tasks and check-ins, see the next step or why it’s waiting, then filter tasks by status. Composite goals show subgoals first. Expand More info for dates, notes, time calculations and focus card updates.
 
-Under “How do you want to track progress?” choose what you will do:
+Under “How do you want to track progress?” select a card, or Tab to the group and use the arrow keys. Only the selected method’s fields appear. Selecting a card does not save the goal.
 
 - **Task completion**: add or link one-time tasks after saving. Progress follows the share completed.
-- **Track a number**: Add amounts starts at 0 by default. Log only the increase. For a weight goal from 80 to 70 kg, choose Update current value. Log 75 if you weigh 75 kg today.
+- **Add amounts**: start at 0 by default and log just the increase. Read 20 pages today? Log 20.
+- **Update current value**: for a weight goal from 80 to 70 kg, log 75 if you weigh 75 kg today. That’s 50%. Don’t enter the difference.
 - **Repeated check-ins**: count completions or days, set both targets and link a repeating task. For example, run 3 times a week and 100 times in total.
-- **Break into subgoals**: save, select Add subgoal, then Mark manually for a one-time achievement. Subgoals count equally by default: completing one of two gives 50%. Use Manage subgoals to add another, or Manage on a subgoal to edit, move or delete it.
+- **Break into subgoals**: save and select Add subgoal. Use one of the first four methods or Mark manually for a milestone such as submitting a book review. Subgoals can’t be split further. They count equally by default: completing one of two gives 50%. Use Manage subgoals to add another, or Manage on a subgoal to edit, move or delete it.
+- **Decide later**: save just a name. Choose Set up progress in goal details when you’re ready.
 
 Picked the wrong method? Choose Edit → Change method, select another method, save and confirm. Only tracking settings change. Save other edits separately. This is available for active goals verified to have no links, entries (including undone ones), subgoals, weights or pending writes. Existing subgoals and goals with incomplete data cannot switch methods.
 

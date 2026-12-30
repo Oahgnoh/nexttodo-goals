@@ -5,6 +5,45 @@
 }
 #fields select:focus-visible, #whole:focus-visible, #advanced summary:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 .method-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half); margin-top: var(--half); }
+#editor { max-width: min(34rem, 640px); }
+#mode-label { font-weight: 600; }
+#mode {
+  display: grid; gap: var(--half);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
+}
+#fields #mode .method-card { display: grid; position: relative; margin: 0; min-width: 0; }
+/* The native radio is the entire hit target. Its sibling supplies the visible face. */
+#mode .method-card input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0;
+  opacity: 0; cursor: pointer; scroll-margin-block-start: var(--half);
+}
+#mode input:disabled { cursor: default; }
+.method-face {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--half);
+  min-height: 48px; padding: var(--half) .75rem; line-height: 1.35;
+  border-radius: var(--nt-radius-small); border: 1px solid var(--nt-outline-variant); background: var(--nt-group);
+}
+.method-copy { display: grid; gap: .125rem; }
+.method-copy strong { font-size: 1rem; font-weight: 600; }
+.method-copy .example { color: var(--nt-text-variant); font-size: .85rem; font-weight: 400; }
+.method-face::after {
+  content: ""; border-radius: 50%; border: 2px solid var(--nt-outline); width: 1rem; height: 1rem;
+  text-align: center; font-size: .8rem; line-height: 1rem; font-weight: 700;
+}
+#mode input:checked + .method-face {
+  border-color: var(--nt-primary); box-shadow: inset 0 0 0 1px var(--nt-primary);
+  background: var(--nt-primary-container); color: var(--nt-on-primary-container);
+}
+#mode input:checked + .method-face .example { color: inherit; }
+#mode input:checked + .method-face::after {
+  content: "✓"; color: var(--nt-on-primary); background: var(--nt-primary); border-color: var(--nt-primary);
+}
+#mode input:focus-visible + .method-face { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
+#mode input[aria-invalid] + .method-face { outline: 2px solid var(--nt-error); outline-offset: 2px; }
+#mode.locked .method-card { grid-column: 1 / -1; }
+#mode.locked .example { display: none; }
+#error { display: block; }
+#mode #error { margin-top: var(--half); }
 #templates, #change-mode { color: var(--nt-primary); padding-inline: var(--half); border-radius: var(--nt-radius-small); font-size: .9rem; }
 #templates { justify-self: start; background: var(--nt-surface-container); }
 #templates[hidden] + label { margin-top: 0; }
@@ -29,7 +68,7 @@
   border: 2px solid var(--nt-text-variant); border-radius: .25rem;
 }
 #whole:checked::before { content: "✓"; background: var(--nt-primary); border-color: var(--nt-primary); color: var(--nt-on-primary); }
-#measurement, #measurement > div, #counting, #period-fields, #period-fields > div, #number-choice, .settings-body {
+#measurement, #measurement > div, #counting, #period-fields, #period-fields > div, .settings-body {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); align-content: start;
 }
 #measurement { margin-top: var(--half); gap: var(--gap); }

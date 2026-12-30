@@ -53,10 +53,8 @@ async function open(host, id = "create") {
 async function expandEditorSettings(form) {
   if (!await form.locator("#advanced").evaluate(details => details.open)) await form.click("#advanced > summary");
 }
-async function selectNumberKind(form, kind) {
-  await form.selectOption("#mode", "number");
-  await form.selectOption("#number-kind", kind);
-}
+const chooseMethod = (form, kind) => form.check(`#method-${kind || "later"}`);
+const selectedMethod = form => form.inputValue("#mode input:checked");
 async function start(t) {
   const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml);
   host.page.setDefaultTimeout(5000);
@@ -331,10 +329,9 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   let frame = host.frame;
   const form = await open(host);
   await form.fill("#name", "完成阅读计划");
-  assert.deepEqual(await form.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
-    ["", "tasks", "number", "frequency", "results"]);
-  assert.deepEqual(await form.locator("#number-kind option").evaluateAll(opts => opts.map(o => o.value)), ["sum", "latest"]);
-  await form.selectOption("#mode", "results");
+  assert.deepEqual(await form.getByRole("radio").evaluateAll(opts => opts.map(o => o.value)),
+    ["tasks", "sum", "latest", "frequency", "results", ""]);
+  await chooseMethod(form, "results");
   await saveForm(host, form);
   const score = () => frame.innerText(".score-panel .percentage");
   assert.equal(await score(), "待设置");
@@ -342,9 +339,9 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   const owner = Object.values(await snapshot(frame))[0];
   for (const title of ["读完本书", "提交书评"]) {
     const add = await open(host, "addResult");
-    assert.deepEqual(await add.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
-      ["milestone", "tasks", "number", "frequency"]);
-    assert.deepEqual(await add.locator("#number-kind option").evaluateAll(opts => opts.map(o => o.value)), ["sum", "latest"]);
+    assert.deepEqual(await add.getByRole("radio").evaluateAll(opts => opts.map(o => o.value)),
+      ["milestone", "tasks", "sum", "latest", "frequency"]);
+    assert.equal(await selectedMethod(add), "milestone");
     await add.fill("#name", title);
     await add.fill("#due", "2028-02-29");
     await saveForm(host, add);
@@ -359,7 +356,7 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   await act(frame, `moveUp-${b}`);
   assert.deepEqual(await frame.locator(".result h3").allTextContents(), ["提交书评", "读完本书"]);
   const edit = await open(host, `edit-${b}`);
-  assert.equal(await edit.isDisabled("#mode"), true);
+  assert.equal(await edit.isDisabled("#method-milestone"), true);
   await edit.fill("#name", "交稿");
   await saveForm(host, edit);
   await click(frame, "back");
@@ -417,14 +414,18 @@ test("configure each mode, reject invalid measurements, preview and cancel or co
   await seed(frame, [{ ...normal, version: 1 }]);
   await click(frame, "goal-a");
   const form = await open(host, "edit");
-  await selectNumberKind(form, "sum");
+  await chooseMethod(form, "sum");
   await form.fill("#baseline", "80");
   for (const bad of ["", "Infinity", "1e999", "80", "70"]) {
     await form.fill("#target", bad);
     await click(form, "save");
     assert.equal(await focus(form), "target");
   }
-  await form.selectOption("#number-kind", "latest");
+  await chooseMethod(form, "latest");
+  assert.equal(await form.inputValue("#baseline"), "");
+  assert.equal(await form.inputValue("#target"), "");
+  await form.fill("#baseline", "80");
+  await form.fill("#target", "70");
   await click(form, "save");
   assert.equal(await focus(form), "unit");
   await form.fill("#unit", "kg");
@@ -432,7 +433,7 @@ test("configure each mode, reject invalid measurements, preview and cancel or co
   assert.match(await frame.innerText(".score-panel"), /80 \/ 70 kg/);
   assert.equal(await frame.innerText(".percentage"), "0%");
   const change = await open(host, "edit");
-  assert.equal(await change.isDisabled("#mode"), true);
+  assert.equal(await change.isDisabled("#method-latest"), true);
   for (const id of ["unit", "baseline"]) assert.equal(await change.isEditable(`#${id}`), false);
   await change.fill("#target", "65");
   assert.match(await change.innerText("#preview"), /70 kg → 65 kg[\s\S]*0% → 0%/);
@@ -445,18 +446,18 @@ test("configure each mode, reject invalid measurements, preview and cancel or co
   await click(frame, "back");
   const tasks = await open(host);
   await tasks.fill("#name", "等待关联");
-  await tasks.selectOption("#mode", "tasks");
+  await chooseMethod(tasks, "tasks");
   await saveForm(host, tasks);
   assert.equal(await frame.innerText(".percentage"), "待设置");
   assert.equal(await frame.locator("#complete").count(), 0);
   await click(frame, "back");
   const combo = await open(host);
   await combo.fill("#name", "定量结果");
-  await combo.selectOption("#mode", "results");
+  await chooseMethod(combo, "results");
   await saveForm(host, combo);
   const result = await open(host, "addResult");
   await result.fill("#name", "每周阅读");
-  await selectNumberKind(result, "sum");
+  await chooseMethod(result, "sum");
   await result.fill("#baseline", "0");
   await result.fill("#target", "300");
   await result.fill("#unit", "页");
@@ -603,6 +604,28 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 title: main.querySelector("#goal-title").textContent, note: main.querySelector(".notes p")?.innerText,
                 history: main.querySelector("#history-toggle")?.innerText, exposed: main.textContent.includes("Restricted task") };
             }
+            let ui04;
+            if (scene.startsWith("UI04 ")) {
+              const group = main.querySelector("#mode");
+              const radios = [...group.querySelectorAll("input")].filter(r => r.getClientRects().length);
+              const missed = [], invalid = [];
+              for (const node of [...radios, main.querySelector("#save")]) {
+                node.scrollIntoView({ block: "center" });
+                const box = node.getBoundingClientRect();
+                if (!node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) missed.push(node.id);
+              }
+              for (const radio of radios) {
+                const face = radio.nextElementSibling;
+                if (!face.querySelector('nt-icon[aria-hidden=true][name]') || !face.querySelector("strong").innerText ||
+                  (!radio.disabled && !face.querySelector(".example").innerText) || face.scrollWidth > face.clientWidth ||
+                  (radio.checked && !getComputedStyle(face, "::after").content.includes("✓"))) invalid.push(radio.id);
+              }
+              scrollTo(0, 0);
+              ui04 = { missed, invalid, count: radios.length, checked: radios.filter(r => r.checked).map(r => r.value),
+                columns: new Set(radios.map(r => r.getBoundingClientRect().left)).size, width: innerWidth,
+                heading: main.querySelector("#mode-label").innerText, lock: main.querySelector("#mode-lock:not([hidden])")?.innerText,
+                expanded: main.querySelector("#advanced").open, save: main.querySelector("#save").innerText };
+            }
             let ux06;
             if (scene.startsWith("UX06 ")) {
               const more = main.querySelector("#overview-more");
@@ -624,7 +647,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
               scrollTo(0, 0);
             }
             return {
-              ui01, ui02, ui03, ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
+              ui01, ui02, ui03, ui04, ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
               scheme: getComputedStyle(main).colorScheme, tooSmall, clipped, reachable, scrolled,
               overflow: root.scrollWidth - innerWidth,
               transparent: [root, document.body, main].every(node => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)"),
@@ -2391,19 +2414,19 @@ test("S09 from empty: 300 pages and a review through Goals, Next, task details, 
   // No plugin-side goal, result, link, log or summary is seeded in this story.
   const create = await open(host);
   await create.fill("#name", title);
-  await create.selectOption("#mode", "results");
+  await chooseMethod(create, "results");
   await saveForm(host, create);
   const [goal] = Object.values(await snapshot(frame));
   const key = `goal:${goal.id}`;
   for (const [label, kind] of [["累计阅读 300 页", "sum"], ["完成提交书评", "tasks"]]) {
     const add = await open(host, "addResult");
     await add.fill("#name", label);
+    await chooseMethod(add, kind);
     if (kind === "sum") {
-      await selectNumberKind(add, kind);
       await add.fill("#baseline", "0");
       await add.fill("#target", "300");
       await add.fill("#unit", "页");
-    } else await add.selectOption("#mode", kind);
+    }
     await saveForm(host, add);
   }
   const parts = Object.values(await snapshot(frame)).filter(r => r.goalId === goal.id);
@@ -2558,7 +2581,7 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   const form = await open(host);
   assert.equal(await form.inputValue("#pace"), "deadlines");
   await form.fill("#name", "跑步");
-  await selectNumberKind(form, "sum");
+  await chooseMethod(form, "sum");
   await expandEditorSettings(form);
   for (const [id, value] of Object.entries({ ...paceDates, baseline: "0", target: "100", unit: "公里" })) {
     await form.fill(`#${id}`, value);
@@ -2730,10 +2753,10 @@ test("S11 manual 18 + 12 on opposite weeks; backfill, undo, restore, switch peri
   let frame = host.frame;
   const form = await open(host);
   await form.fill("#name", "每周跑步");
-  await selectNumberKind(form, "latest");
+  await chooseMethod(form, "latest");
   await expandEditorSettings(form);
   assert.equal(await form.isVisible("#period"), false);
-  await form.selectOption("#number-kind", "sum");
+  await chooseMethod(form, "sum");
   await expandEditorSettings(form);
   assert.equal(await form.inputValue("#period"), "");
   await form.fill("#baseline", "0");
@@ -2800,7 +2823,7 @@ test("S11 count records from an explicitly linked repeat; corrections, loss of a
   await completions(frame, [...records, records[0], { ...records[1], again: 3, deleted: true }]);
   const form = await open(host);
   await form.fill("#name", "每周练习三次");
-  await form.selectOption("#mode", "frequency");
+  await chooseMethod(form, "frequency");
   assert.equal(await form.inputValue("#count-by"), "times");
   assert.equal(await form.inputValue("#period"), "week");
   assert.equal(await form.isVisible("#unit"), false);
@@ -2955,7 +2978,7 @@ test("S11 distinct days on a result combine tasks; Sunday start, day correction 
   await click(frame, "goal-h");
   const form = await open(host, "addResult");
   await form.fill("#name", "每周三天");
-  await form.selectOption("#mode", "frequency");
+  await chooseMethod(form, "frequency");
   await form.selectOption("#count-by", "days");
   await form.fill("#target", "30");
   await form.fill("#period-target", "8");
@@ -4698,16 +4721,16 @@ test("UX01 name only, optional dates and collapsed settings round trip, 300 page
   const { frame } = host;
   const first = await open(host);
   assert.deepEqual(await first.locator("#fields :is(input,select,textarea):visible").evaluateAll(nodes => nodes.map(n => n.id)),
-    ["name", "due", "mode"]);
-  assert.equal(await first.inputValue("#mode"), "");
+    ["name", "due", "method-tasks", "method-sum", "method-latest", "method-frequency", "method-results", "method-later"]);
+  assert.equal(await selectedMethod(first), "");
   await first.fill("#name", "读完一本书");
   await saveForm(host, first);
   assert.equal(await frame.locator(".score-panel").count(), 0);
   const [key] = Object.keys(await snapshot(frame));
   assert.equal((await snapshot(frame))[key].progress, null);
   const edit = await open(host, "edit");
-  await edit.selectOption("#mode", "number");
-  assert.equal(await edit.inputValue("#number-kind"), "sum");
+  await chooseMethod(edit, "sum");
+  assert.equal(await selectedMethod(edit), "sum");
   assert.equal(await edit.inputValue("#baseline"), "0");
   assert.match(await edit.innerText("#mode-help"), /20 页/);
   await edit.fill("#target", "300");
@@ -4749,7 +4772,7 @@ test("UX01 name only, optional dates and collapsed settings round trip, 300 page
   await waitScore(frame, "50%");
   const locked = await open(host, "edit");
   assert.equal(await locked.isVisible("#change-mode"), false);
-  assert.equal(await locked.isDisabled("#number-kind"), true);
+  assert.equal(await locked.isDisabled("#method-sum"), true);
 });
 
 test("UX01 isolate check-in targets from numeric drafts and save a decreasing current reading", async t => {
@@ -4758,27 +4781,27 @@ test("UX01 isolate check-in targets from numeric drafts and save a decreasing cu
   await form.fill("#name", "体重");
   // Clearing a validation error fires before the mode change. Rendering that
   // intermediate state must not leak the weekly default into the amount draft.
-  await form.selectOption("#mode", "number");
+  await chooseMethod(form, "sum");
   await click(form, "save");
   assert.equal(await focus(form), "target");
-  await form.selectOption("#mode", "frequency");
+  await chooseMethod(form, "frequency");
   assert.equal(await form.inputValue("#period"), "week");
-  await selectNumberKind(form, "latest");
+  await chooseMethod(form, "latest");
   assert.equal(await form.inputValue("#period"), "");
   assert.equal(await form.inputValue("#baseline"), "");
   await form.fill("#baseline", "80");
   await form.fill("#target", "70");
   await form.fill("#unit", "kg");
-  await form.selectOption("#mode", "frequency");
+  await chooseMethod(form, "frequency");
   assert.equal(await form.isVisible("#start"), false);
   assert.equal(await form.isVisible("#period-target"), true);
   assert.equal(await form.inputValue("#period"), "week");
   assert.equal(await form.inputValue("#target"), "");
   await form.fill("#target", "100");
   await form.fill("#period-target", "3");
-  await form.selectOption("#mode", "number");
+  await chooseMethod(form, "latest");
   assert.equal(await form.inputValue("#target"), "70");
-  assert.equal(await form.inputValue("#number-kind"), "latest");
+  assert.equal(await selectedMethod(form), "latest");
   assert.equal(await form.inputValue("#period"), "");
   await saveForm(host, form);
   const entry = await logForm(host);
@@ -4788,7 +4811,7 @@ test("UX01 isolate check-in targets from numeric drafts and save a decreasing cu
   await click(host.frame, "back");
   const repeat = await open(host);
   await repeat.fill("#name", "跑步");
-  await repeat.selectOption("#mode", "frequency");
+  await chooseMethod(repeat, "frequency");
   await repeat.fill("#target", "100");
   await repeat.fill("#period-target", "3");
   await saveForm(host, repeat);
@@ -4808,16 +4831,16 @@ test("UX01 change method explicitly, keep original, cancel confirmation, preserv
   assert.match(await form.innerText("#error"), /先保存/);
   await form.fill("#name", reading.name);
   await click(form, "change-mode");
-  await form.selectOption("#mode", "tasks");
+  await chooseMethod(form, "tasks");
   assert.equal(await form.isEditable("#name"), false);
   await click(form, "change-mode");
   assert.equal(await form.inputValue("#target"), "300");
-  assert.equal(await form.isDisabled("#mode"), true);
+  assert.equal(await form.isDisabled("#method-sum"), true);
   await click(form, "change-mode");
-  await form.selectOption("#mode", "tasks");
+  await chooseMethod(form, "tasks");
   await click(form, "save");
-  assert.match(await form.evaluate(() => mockNt.confirms.at(-1)), /累计数量.*按事项完成/);
-  assert.equal(await focus(form), "mode");
+  assert.match(await form.evaluate(() => mockNt.confirms.at(-1)), /累计数量.*完成事项/);
+  assert.equal(await focus(form), "method-tasks");
   assert.deepEqual(await snapshot(host.frame), { "goal:q": reading });
   await form.evaluate(() => mockNt.confirm(true));
   await saveForm(host, form);
@@ -4833,7 +4856,7 @@ test("UX01 recheck links, revoked entries and permissions between opening and co
   for (const event of ["link", "entry", "permission"]) {
     const form = await open(host, "edit");
     await click(form, "change-mode");
-    await form.selectOption("#mode", "tasks");
+    await chooseMethod(form, "tasks");
     const data = { "goal:q": reading };
     if (event === "link") data["link:a"] = { ...rowLink("a", "action"), goalId: "q" };
     if (event === "entry") data["entry:q:x"] = entry;
@@ -4860,9 +4883,9 @@ test("UX01 packaged editor across languages, themes, small viewports and large d
   const form = await open(host);
   await matrix(host, form, "initial editor", (s, lang, where) => assert.equal(s.text, lang === "zh" ? "目标名称" : "Goal name", where));
   await form.fill("#name", longName);
-  await form.selectOption("#mode", "frequency");
+  await chooseMethod(form, "frequency");
   await matrix(host, form, "required period", (s, _, where) => assert.equal(s.draft, longName, where));
-  await selectNumberKind(form, "sum");
+  await chooseMethod(form, "sum");
   await form.fill("#unit", "公里".repeat(120));
   await form.fill("#target", "300");
   await expandEditorSettings(form);
@@ -4912,11 +4935,11 @@ test("UX02 name-only on a short screen, straight to tracking, amount form and em
   assert.equal(await setup.inputValue("#name"), longName);
   assert.equal(await setup.evaluate(() => {
     return new Promise(resolve => requestAnimationFrame(() => {
-      const box = document.querySelector("#mode").getBoundingClientRect();
+      const box = document.querySelector("#mode input:checked").getBoundingClientRect();
       resolve(innerHeight === 180 && box.top >= 0 && box.bottom <= innerHeight);
     }));
   }), true);
-  await selectNumberKind(setup, "sum");
+  await chooseMethod(setup, "sum");
   await setup.fill("#target", "300");
   await setup.fill("#unit", "页");
   await setup.locator("#save").scrollIntoViewIfNeeded();
@@ -5175,7 +5198,7 @@ test("UX03 name only → link a finished review → cancel or select it in track
   assert.equal(before[`goal:${id}`].progress, null);
   assert.equal(before["link:a"].role, "action");
   const edit = await open(host, "setProgress");
-  await edit.selectOption("#mode", "tasks");
+  await chooseMethod(edit, "tasks");
   assert.match(await edit.innerText(".task-guide"), /可计入 1 项，已完成 1 项[\s\S]*提交书评/);
   await edit.press("#include-a", "Space");
   assert.equal(await focus(edit), "include-a");
@@ -5185,7 +5208,7 @@ test("UX03 name only → link a finished review → cancel or select it in track
   assert.deepEqual(await snapshot(frame), before);
   assert.equal(await writes(frame), 2);
   const form = await open(host, "edit");
-  await form.selectOption("#mode", "tasks");
+  await chooseMethod(form, "tasks");
   await click(form, "include-a");
   await saveForm(host, form);
   await waitScore(frame, "100%");
@@ -5202,7 +5225,7 @@ test("UX03 leave existing links alone, then opt in through Manage link; no numer
   const { frame } = host;
   await native(frame, [a, b]);
   const form = await open(host, "edit");
-  await form.selectOption("#mode", "tasks");
+  await chooseMethod(form, "tasks");
   await click(form, "setup-all");
   await waitText(form, ".setup-estimate", "1/2 · 50%");
   await click(form, "setup-all");
@@ -5260,7 +5283,7 @@ test("UX03 editor failure after parent write retries only links; changed ownersh
   const { frame } = host;
   await native(frame, [a, b]);
   const form = await open(host, "edit");
-  await form.selectOption("#mode", "tasks");
+  await chooseMethod(form, "tasks");
   await click(form, "setup-all");
   await form.evaluate(() => mockNt.failNext("linkWrite"));
   await click(form, "save");
@@ -5340,7 +5363,7 @@ test("UX03 failed automatic link retries the original task, and a stale edit can
   assert.equal(await writes(frame), 2);
   await seedData(frame, beforeSetup);
   const edit = await open(host, "edit");
-  await edit.selectOption("#mode", "tasks");
+  await chooseMethod(edit, "tasks");
   await click(edit, "include-a");
   const updated = { ...bare, name: "另一台设备" };
   await frame.evaluate(goal => mockNt.seed({ "goal:g": goal }), updated);
@@ -5382,7 +5405,7 @@ test("UX03 packaged guide: empty, ordinary, long, 100 links and restricted acros
   await closeLink(host, menu, "link-cancel");
   await seedData(frame, { "goal:g": bare, ...Object.fromEntries(many.map(r => [`link:${r.id}`, rowLink(r.id, "action")])) });
   const edit = await open(host, "edit");
-  await edit.selectOption("#mode", "tasks");
+  await chooseMethod(edit, "tasks");
   await click(edit, "setup-all");
   await matrix(host, edit, "UX03 many links", (s, lang, where) => {
     assert.equal(s.choices, 100, where);
@@ -6431,7 +6454,7 @@ test("UX04 packaged overview: welcome, ordinary, long names, 120 goals and restr
   const form = await open(host);
   await form.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
   await form.fill("#name", "阅读");
-  await selectNumberKind(form, "sum");
+  await chooseMethod(form, "sum");
   await form.fill("#target", "300");
   await form.fill("#unit", "页");
   await form.locator("#save").scrollIntoViewIfNeeded();
@@ -6457,7 +6480,7 @@ test("UX06 ordinary creation stays direct with no templates, templates only, goa
     const form = await open(host);
     assert.equal(await form.isVisible("#templates"), usable);
     assert.equal(await focus(form), "name");
-    assert.equal(await form.inputValue("#mode"), "");
+    assert.equal(await selectedMethod(form), "");
     await form.fill("#name", "直接新建");
     await saveForm(host, form);
     await page.waitForSelector("#setProgress");
@@ -6488,8 +6511,8 @@ test("UX06 bilingual quick start: create a 300-page goal directly, log +20, then
     const form = await open(host);
     assert.ok(await form.isVisible("#templates"));
     await form.fill("#name", name);
-    await selectNumberKind(form, "sum");
-    for (const selector of ["#mode option:checked", "#number-kind option:checked", "#templates"]) {
+    await chooseMethod(form, "sum");
+    for (const selector of ["#mode input:checked + .method-face strong", "#templates"]) {
       assert.ok(guide.includes(await form.innerText(selector)), `${lang}: ${selector}`);
     }
     await form.fill("#target", "300");
@@ -6532,7 +6555,7 @@ test("UX06 preview, cancel, system back and confirmed deletion preserve raw inpu
   await editor.evaluate(() => mockNt.pickLook({ color: "#ee9911", icon: "book" }));
   await click(editor, "look");
   await editor.fill("#due", "2027-0");
-  await selectNumberKind(editor, "sum");
+  await chooseMethod(editor, "sum");
   await editor.fill("#baseline", "10");
   await editor.fill("#target", "300");
   await editor.fill("#unit", "页");
@@ -6543,7 +6566,7 @@ test("UX06 preview, cancel, system back and confirmed deletion preserve raw inpu
   await editor.fill("#description", "草稿说明\n第二行");
   await editor.fill("#start", "2027-01-01");
   await editor.selectOption("#pace", "even");
-  await editor.selectOption("#mode", "frequency");
+  await chooseMethod(editor, "frequency");
   await editor.selectOption("#count-by", "days");
   await editor.fill("#target", "100");
   await editor.fill("#period-target", "3");
@@ -6568,13 +6591,15 @@ test("UX06 preview, cancel, system back and confirmed deletion preserve raw inpu
     assert.equal(await focus(editor), action === "delete" ? "name" : "templates");
     assert.deepEqual(await snapshot(frame), db);
     assert.equal(await writes(frame), action === "delete" ? 1 : 0);
-    assert.deepEqual(await editor.evaluate(() => ["name", "due", "mode", "count-by", "target", "period", "period-target", "start", "description", "pace"].map(id => document.getElementById(id).value)),
-      ["  草稿  ", "2027-0", "frequency", "days", "100", "week", "3", "2027-01-01", "草稿说明\n第二行", "even"]);
+    assert.equal(await selectedMethod(editor), "frequency");
+    assert.deepEqual(await editor.evaluate(() => ["name", "due", "count-by", "target", "period", "period-target", "start", "description", "pace"].map(id => document.getElementById(id).value)),
+      ["  草稿  ", "2027-0", "days", "100", "week", "3", "2027-01-01", "草稿说明\n第二行", "even"]);
     assert.equal(await editor.isVisible("#description"), true);
   }
-  await editor.selectOption("#mode", "number");
-  assert.deepEqual(await editor.evaluate(() => ["number-kind", "baseline", "target", "unit", "period", "period-target"].map(id => document.getElementById(id).value)),
-    ["sum", "10", "300", "页", "month", "25"]);
+  await chooseMethod(editor, "sum");
+  assert.equal(await selectedMethod(editor), "sum");
+  assert.deepEqual(await editor.evaluate(() => ["baseline", "target", "unit", "period", "period-target"].map(id => document.getElementById(id).value)),
+    ["10", "300", "页", "month", "25"]);
   assert.equal(await editor.isChecked("#whole"), true);
   await page.setViewportSize({ width: 320, height: 180 });
   await editor.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
@@ -6625,8 +6650,8 @@ test("UX06 name only → set up tracking → link → task completion → confir
   await create.fill("#name", "交书评");
   await saveForm(host, create);
   const setup = await open(host, "setProgress");
-  await setup.selectOption("#mode", "tasks");
-  assert.equal(await setup.innerText("#mode option:checked"), "按事项完成");
+  await chooseMethod(setup, "tasks");
+  assert.equal(await setup.innerText("#mode input:checked + .method-face strong"), "完成事项");
   await saveForm(host, setup);
   await primaryIs(frame, "addTask");
   await native(frame, [nativeRow("a", "ready")]);
@@ -6727,10 +6752,10 @@ test("UX06 bilingual tracking, role, panel, trend and review labels agree and pr
     await waitText(frame, ".task-row", only);
     const edit = await open(host, "edit");
     assert.equal(await edit.inputValue("#name"), legacy);
-    assert.equal(await edit.innerText('label[for="mode"]'), zh ? "如何跟踪进度？" : "How do you want to track progress?");
-    assert.deepEqual(await edit.locator("#number-kind option").allTextContents(), [add, latest]);
-    assert.equal(await edit.innerText('#mode option[value="tasks"]'), tasks);
-    assert.equal(await edit.innerText('#mode option[value="frequency"]'), zh ? "重复打卡" : "Repeated check-ins");
+    assert.equal(await edit.innerText("#mode-label"), zh ? "如何跟踪进度？" : "How do you want to track progress?");
+    assert.deepEqual(await edit.locator("#method-sum-title,#method-latest-title").allTextContents(), [add, zh ? "更新数值" : latest]);
+    assert.equal(await edit.textContent("#method-tasks-title"), zh ? "完成事项" : tasks);
+    assert.equal(await edit.textContent("#method-frequency-title"), zh ? "重复打卡" : "Repeated check-ins");
     await click(edit, "cancel");
     await idle(frame);
     const detail = await host.openDetail("a");
@@ -6782,7 +6807,7 @@ test("UX06 packaged menus, editor, preview and review: empty, ordinary, long, ma
   await scene(frame, "ordinary", menu);
   const editor = await open(host);
   await editor.fill("#name", longName);
-  await selectNumberKind(editor, "latest");
+  await chooseMethod(editor, "latest");
   await scene(editor, "editor", (s, zh, where) => {
     assert.equal(s.draft, longName, where);
     assert.equal(s.ux06.template, zh ? "从模板创建" : "Create from template", where);
@@ -6806,4 +6831,291 @@ test("UX06 packaged menus, editor, preview and review: empty, ordinary, long, ma
   await scene(review, "denied review", (s, zh, where) => assert.ok(s.ux06.body.includes(zh ? "无法读取宿主数据" : "Host data unavailable"), where));
   assert.equal(await writes(frame), 0);
   t.diagnostic(`7 UX06 scenes × 48 contexts, menu hit tests, host Back, ${page.context().browser().version()}`);
+});
+
+test("UI04 native radio navigation, bilingual names and direct fields; selection and cancel do not write", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await form.fill("#name", "阅读");
+  assert.equal(await form.locator("#number-kind,select#mode").count(), 0);
+  for (const language of ["en", "zh"]) {
+    await form.evaluate(language => mockNt.setContext({ language }), language);
+    const zh = language === "zh";
+    const group = form.getByRole("radiogroup", { name: zh ? "如何跟踪进度？" : "How do you want to track progress?" });
+    const titles = zh ? ["完成事项", "累计数量", "更新数值", "重复打卡", "拆分子目标", "稍后设置"] :
+      ["Task completion", "Add amounts", "Update current value", "Repeated check-ins", "Break into subgoals", "Decide later"];
+    const guide = strFromU8(files[zh ? "README.md" : "README.en.md"]);
+    for (const name of titles) {
+      const radio = group.getByRole("radio", { name, exact: true });
+      assert.ok(guide.includes(name));
+      assert.ok(await radio.evaluate(r => document.getElementById(r.getAttribute("aria-describedby")).innerText.trim()));
+    }
+    assert.match(await group.innerText(), /20.*\n[\s\S]*75 kg/);
+  }
+  await form.press("#clear-due", "Tab");
+  assert.equal(await focus(form), "method-later");
+  for (const [key, kind, fields] of [["ArrowDown", "tasks", []], ["ArrowRight", "sum", ["baseline", "target", "unit"]],
+    ["ArrowDown", "latest", ["baseline", "target", "unit"]], ["ArrowRight", "frequency", ["count-by", "target", "period", "period-target"]],
+    ["ArrowRight", "results", []], ["ArrowLeft", "frequency", ["count-by", "target", "period", "period-target"]]]) {
+    await host.page.keyboard.press(key);
+    assert.equal(await focus(form), `method-${kind}`);
+    assert.equal(await selectedMethod(form), kind);
+    assert.equal(await form.locator("#mode :checked").count(), 1);
+    assert.ok(await form.evaluate(() => getComputedStyle(document.activeElement.nextElementSibling).outlineStyle !== "none"));
+    assert.deepEqual(await form.locator("#counting select:visible,#measurement input:visible,#period-fields :is(input,select):visible")
+      .evaluateAll(nodes => nodes.map(n => n.id)), fields);
+    await host.page.keyboard.press("Enter");
+    assert.equal(await form.isVisible("#error"), false);
+    assert.equal(await focus(form), `method-${kind}`);
+  }
+  await host.page.keyboard.press("Tab");
+  assert.equal(await focus(form), "count-by");
+  await click(form, "cancel");
+  await idle(host.frame);
+  assert.equal(await writes(host.frame), 0);
+  assert.deepEqual(await snapshot(host.frame), {});
+});
+
+test("UI04 compare three widths, recover hidden validation and save with a compressed keyboard viewport", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await form.fill("#name", "读完 300 页");
+  for (const [width, height] of [overviewSizes[0], overviewSizes[1], overviewSizes[3]]) {
+    await host.page.setViewportSize({ width, height });
+    await form.waitForFunction(w => innerWidth === w, width);
+    const bounds = await form.evaluate(async () => {
+      await document.fonts.ready;
+      scrollTo(0, 0);
+      return ["method-sum", "method-latest", "save"].map(id => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return [id, r.x, r.y, r.width, r.height];
+      });
+    });
+    assert.ok(bounds.every(([, , top, w, h]) => w >= 44 && h >= 44 && top >= 0 && top + h <= height));
+    t.diagnostic(`${width} × ${height} [id,x,y,w,h] ${JSON.stringify(bounds)}`);
+  }
+  await chooseMethod(form, "sum");
+  await form.fill("#target", "300");
+  await form.fill("#unit", "页");
+  await expandEditorSettings(form);
+  await form.selectOption("#period", "week");
+  await form.click("#advanced summary");
+  await form.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  assert.equal(await form.locator("#mode").evaluate(n => getComputedStyle(n).gridTemplateColumns.split(" ").length), 1);
+  await host.page.setViewportSize({ width: 320, height: 180 });
+  await click(form, "save");
+  assert.equal(await focus(form), "period-target");
+  assert.ok(await form.isVisible("#advanced[open] #period-target[aria-invalid=true][aria-describedby=error]"));
+  assert.ok(await form.evaluate(() => {
+    const b = document.activeElement.getBoundingClientRect();
+    return b.top >= 0 && b.bottom <= innerHeight && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === document.activeElement;
+  }));
+  await form.fill("#period-target", "20");
+  assert.equal(await form.isVisible("#error"), false);
+  await form.locator("#save").scrollIntoViewIfNeeded();
+  assert.ok(await form.evaluate(() => {
+    const save = document.querySelector("#save"), b = save.getBoundingClientRect();
+    return innerHeight === 180 && document.documentElement.scrollWidth <= innerWidth && b.top >= 0 && b.bottom <= innerHeight &&
+      save.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+  }));
+  await saveForm(host, form);
+  assert.equal(await writes(host.frame), 1);
+  assert.deepEqual(Object.values(await snapshot(host.frame))[0].progress, { ...pageMode, period: { unit: "week", target: 20 } });
+});
+
+test("UI04 a template round trip restores all three drafts even behind a nonnumeric selection", async t => {
+  const host = await start(t);
+  const db = libraryData();
+  await seedData(host.frame, db);
+  let form = await open(host);
+  await form.fill("#name", "草稿");
+  await expandEditorSettings(form);
+  const inputs = ["baseline", "target", "unit", "period", "period-target", "count-by"];
+  const drafts = { sum: ["0", "300", "页", "month", "25", "times"], latest: ["80.", "70", "kg", "", "", "times"],
+    frequency: ["", "100", "", "week", "3", "days"] };
+  for (const [kind, values] of Object.entries(drafts)) {
+    await chooseMethod(form, kind);
+    for (const [index, id] of inputs.entries()) {
+      if (!await form.isVisible(`#${id}`)) continue;
+      if (id === "period" || id === "count-by") await form.selectOption(`#${id}`, values[index]);
+      else await form.fill(`#${id}`, values[index]);
+    }
+    if (kind === "sum") await form.check("#whole");
+  }
+  await chooseMethod(form, "results");
+  await click(form, "templates");
+  const preview = await host.openTemplate();
+  await click(preview, "template-cancel");
+  form = await host.openEditor();
+  await form.waitForSelector("#fields");
+  assert.equal(await focus(form), "templates");
+  assert.equal(await selectedMethod(form), "results");
+  assert.equal(await form.isVisible("#measurement"), false);
+  for (const [kind, values] of Object.entries(drafts)) {
+    await chooseMethod(form, kind);
+    assert.deepEqual(await form.evaluate(ids => ids.map(id => document.getElementById(id).value), inputs), values);
+    assert.equal(await form.isChecked("#whole"), kind === "sum");
+    assert.equal(await form.isVisible("#period"), kind !== "latest");
+  }
+  await click(form, "cancel");
+  await idle(host.frame);
+  assert.equal(await writes(host.frame), 0);
+  assert.deepEqual(await snapshot(host.frame), db);
+});
+
+test("UI04 a live entry arriving during confirmation prevents changing methods and invalidates stale recalculation", async t => {
+  const host = await numericHost(t, "q", { "goal:q": reading });
+  const { frame } = host;
+  const insertDuringConfirm = (form, row) => form.evaluate(row => {
+    const confirm = nt.ui.confirm;
+    nt.ui.confirm = async text => {
+      const accepted = await confirm(text);
+      await mockNt.seed({ [`entry:q:${row.id}`]: row });
+      return accepted;
+    };
+    mockNt.confirm(true);
+  }, row);
+  const form = await open(host, "edit");
+  await click(form, "change-mode");
+  await click(form, "save");
+  assert.equal(await focus(form), "method-sum");
+  assert.match(await form.innerText("#error"), /不同的跟踪方式/);
+  await chooseMethod(form, "tasks");
+  const first = logRow("x", "2026-12-29", 20);
+  await insertDuringConfirm(form, first);
+  await click(form, "save");
+  await waitText(form, "#error", "已更改");
+  assert.equal(await focus(form), "method-tasks");
+  assert.match(await form.getAttribute("#method-tasks", "aria-describedby"), /example error/);
+  await click(form, "cancel");
+  await idle(frame);
+  await waitScore(frame, "7%");
+  const locked = await open(host, "edit");
+  assert.equal(await locked.getByRole("radio").count(), 1);
+  assert.ok(await locked.isDisabled("#method-sum"));
+  assert.ok(!await locked.isVisible("#change-mode"));
+  assert.match(await locked.innerText("#mode-lock"), /不能更换/);
+  await locked.fill("#target", "200");
+  assert.match(await locked.innerText("#preview"), /7% → 10%/);
+  const second = logRow("y", "2026-12-30", 10);
+  await insertDuringConfirm(locked, second);
+  await click(locked, "save");
+  await waitText(locked, "#error", "已更改");
+  assert.match(await locked.evaluate(() => mockNt.confirms.at(-1)), /重新计算.*[\s\S]*7% → 10%/);
+  await click(locked, "cancel");
+  await idle(frame);
+  assert.deepEqual(await snapshot(frame), { "goal:q": reading, "entry:q:x": first, "entry:q:y": second });
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI04 repeated check-ins, composite and completed milestone reopen with only the selected method", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const repeat = await open(host);
+  await repeat.fill("#name", "跑步");
+  await chooseMethod(repeat, "frequency");
+  await repeat.selectOption("#count-by", "days");
+  await repeat.fill("#target", "100");
+  await repeat.fill("#period-target", "3");
+  await saveForm(host, repeat);
+  const count = await open(host, "edit");
+  assert.equal(await selectedMethod(count), "frequency");
+  assert.ok(await count.isDisabled("#count-by"));
+  assert.deepEqual(await count.evaluate(() => ["count-by", "target", "period", "period-target"].map(id => document.getElementById(id).value)),
+    ["days", "100", "week", "3"]);
+  await click(count, "cancel");
+  await idle(frame);
+  await act(frame, "back");
+  const plan = await open(host);
+  await plan.fill("#name", "年度计划");
+  await chooseMethod(plan, "results");
+  await saveForm(host, plan);
+  const sub = await open(host, "addResult");
+  assert.equal(await sub.locator("#method-results,#method-later").count(), 0);
+  await sub.fill("#name", "交书评");
+  await chooseMethod(sub, "latest");
+  await chooseMethod(sub, "milestone");
+  assert.equal(await sub.isVisible("#advanced"), false);
+  await saveForm(host, sub);
+  const [item] = copiesOf(await snapshot(frame), "result:");
+  await act(frame, `toggle-${item.id}`);
+  await waitScore(frame, "100%");
+  const before = await snapshot(frame);
+  const owner = await open(host, "edit");
+  assert.equal(await selectedMethod(owner), "results");
+  assert.ok(await owner.isDisabled("#method-results"));
+  assert.equal(await owner.isVisible("#change-mode"), false);
+  await click(owner, "cancel");
+  await idle(frame);
+  await click(frame, `manage-${item.id}`);
+  const edit = await open(host, `edit-${item.id}`);
+  assert.equal(await selectedMethod(edit), "milestone");
+  assert.ok(await edit.isDisabled("#method-milestone"));
+  assert.match(await edit.innerText("#mode-lock"), /另建子目标/);
+  await edit.fill("#name", "提交书评");
+  await saveForm(host, edit);
+  const key = `result:${item.goalId}:${item.id}`;
+  assert.ok(before[key].progress.doneAt);
+  assert.deepEqual(await snapshot(frame), { ...before, [key]: { ...before[key], title: "提交书评" } });
+});
+
+test("UI04 packaged radio cards: empty, ordinary, long, subgoal, 120 linked tasks and denied read", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const scene = (form, label, kind, count, check) => matrix(host, form, `UI04 ${label}`, (state, lang, where) => {
+    const s = state.ui04;
+    assert.deepEqual(s.missed, [], where);
+    assert.deepEqual(s.invalid, [], where);
+    assert.deepEqual(s.checked, [kind], where);
+    assert.equal(s.count, count, where);
+    assert.equal(s.columns, count > 1 && s.width >= 1100 ? 2 : 1, where);
+    assert.equal(s.heading, lang === "zh" ? "如何跟踪进度？" : "How do you want to track progress?", where);
+    assert.equal(s.save, lang === "zh" ? "保存" : "Save", where);
+    check(state, where);
+  }, overviewSizes);
+  const form = await open(host);
+  await scene(form, "empty", "", 6, (s, w) => assert.equal(s.draft, "", w));
+  await form.fill("#name", "跑步");
+  await chooseMethod(form, "frequency");
+  await scene(form, "ordinary", "frequency", 6, (s, w) => assert.equal(s.ui04.expanded, false, w));
+  await chooseMethod(form, "sum");
+  await form.fill("#name", longName);
+  await form.fill("#unit", "公里".repeat(60));
+  await expandEditorSettings(form);
+  await form.fill("#description", long.description);
+  await scene(form, "long", "sum", 6, (s, w) => {
+    assert.equal(s.draft, longName, w);
+    assert.equal(s.ui04.expanded, true, w);
+  });
+  await click(form, "cancel");
+  await idle(frame);
+  await seed(frame, [combo]);
+  await click(frame, "goal-h");
+  const sub = await open(host, "addResult");
+  await scene(sub, "subgoal", "milestone", 5, (s, w) => assert.equal(s.draft, "", w));
+  await click(sub, "cancel");
+  await idle(frame);
+  await act(frame, "back");
+  const many = Array.from({ length: 120 }, (_, i) => nativeRow(`card-${i}`, i % 2 ? "done" : "ready"));
+  many[0].title = longName;
+  await native(frame, many);
+  await seedData(frame, { "goal:g": bare, ...Object.fromEntries(many.map(r => [`link:${r.id}`, rowLink(r.id, "action")])) });
+  await click(frame, "goal-g");
+  const linked = await open(host, "edit");
+  await chooseMethod(linked, "tasks");
+  await click(linked, "setup-all");
+  await scene(linked, "many", "tasks", 6, (s, w) => {
+    assert.equal(s.choices, 120, w);
+    assert.match(s.guide, /60\/120 · 50%/, w);
+  });
+  await click(linked, "cancel");
+  await idle(frame);
+  await act(frame, "back");
+  await native(frame, [], true);
+  await seed(frame, [reading]);
+  await click(frame, "goal-q");
+  const denied = await open(host, "edit");
+  await scene(denied, "denied", "sum", 1, (s, w) => assert.match(s.ui04.lock, /不能更换|locked/, w));
+  assert.equal(await writes(frame), 0);
+  t.diagnostic(`6 UI04 scenes × 64 contexts · ${host.page.context().browser().version()}`);
 });

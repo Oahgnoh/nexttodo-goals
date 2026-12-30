@@ -21,17 +21,10 @@
           <button id="clear-due" type="button"><nt-icon name="x"></nt-icon></button>
         </div>
         <div class="method-heading">
-          <label for="mode" data-text="modeLabel"></label>
+          <span id="mode-label" data-text="modeLabel"></span>
           <button type="button" id="change-mode" hidden></button>
         </div>
-        <select id="mode" aria-describedby="mode-help mode-lock"></select>
-        <div id="number-choice" hidden>
-          <label for="number-kind" data-text="numberLabel"></label>
-          <select id="number-kind" aria-describedby="mode-help">
-            <option value="sum" data-text="addAmount"></option>
-            <option value="latest" data-text="readValue"></option>
-          </select>
-        </div>
+        <div id="mode" role="radiogroup" aria-labelledby="mode-label" aria-describedby="mode-help mode-lock"></div>
         <p id="mode-help" class="muted" hidden></p>
         <p id="mode-lock" class="muted" hidden></p>
         <div id="counting" hidden>
@@ -99,7 +92,7 @@
         </details>
       </div>
       <footer>
-        <p id="error" role="alert" hidden></p>
+        <span id="error" role="alert" hidden></span>
         <div class="actions">
           <nt-button variant="text" id="cancel" data-text="cancel"></nt-button>
           <nt-button id="save" hidden></nt-button>

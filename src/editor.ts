@@ -7,6 +7,8 @@ import { validPeriod, type Period } from "./periods";
 import { measure, type Input, type Mode, type Result, type ResultMode } from "./progress";
 import { isNumeric as numeric, parseNumber, type Entry } from "./entries";
 import { editorStrings, type EditorKey } from "./editor-strings";
+import { measured, measurementDrafts, methodsFor, symbols, type Method } from "./editor-methods";
+import { el, icon } from "./dom";
 import "./style.css";
 import "./editor.css";
 
@@ -23,8 +25,7 @@ const countBy = document.querySelector<HTMLSelectElement>("#count-by")!;
 const period = document.querySelector<HTMLSelectElement>("#period")!;
 const quota = document.querySelector<HTMLInputElement>("#period-target")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
-const mode = document.querySelector<HTMLSelectElement>("#mode")!;
-const numberKind = document.querySelector<HTMLSelectElement>("#number-kind")!;
+const mode = document.getElementById("mode")!;
 const changeMode = document.querySelector<HTMLButtonElement>("#change-mode")!;
 const advanced = document.querySelector<HTMLDetailsElement>("#advanced")!;
 const periodFields = document.getElementById("period-fields")!;
@@ -67,7 +68,8 @@ function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resu
   if (args == null) return { goalId: newId(), create: true };
   if (creating) {
     if (draft === null) return { goalId: newId(), create: true };
-    return draft && validId(draft.id) && draft.current && draft.manual && draft.repeat && draft.appearance ?
+    return draft && validId(draft.id) && methodsFor(false).includes(draft.mode) && draft.appearance &&
+      draft.measurements?.sum && draft.measurements.latest && draft.measurements.frequency ?
       { goalId: draft.id, create: true } : null;
   }
   if (typeof args === "string" && args.trim()) return { goalId: args, create: false };
@@ -81,8 +83,26 @@ function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resu
 
 const request = requestFor(args);
 const isResult = !!request?.resultId;
-const kinds = isResult ? ["milestone", "tasks", "number", "frequency"] : ["", "tasks", "number", "frequency", "results"];
-for (const kind of kinds) mode.add(new Option("", kind));
+let method: Method = isResult ? "milestone" : "";
+const cards = methodsFor(isResult).map(kind => {
+  const radio = document.createElement("input");
+  radio.type = "radio";
+  radio.name = "method";
+  radio.value = kind;
+  radio.id = `method-${kind || "later"}`;
+  const title = el("strong"), example = el("span", "example");
+  title.id = `${radio.id}-title`;
+  example.id = `${radio.id}-example`;
+  radio.setAttribute("aria-labelledby", title.id);
+  const face = el("span", "method-face", icon(symbols[kind]), el("span", "method-copy", title, example));
+  const label = el("label", "method-card", radio, face);
+  mode.append(label);
+  radio.oninput = () => {
+    if (radio.checked && !configured && !pending && !saved) chooseMethod(kind);
+  };
+  return { kind, label, radio, title, example };
+});
+const selectedRadio = () => cards.find(card => card.kind === method)!.radio;
 if (isResult) {
   look.hidden = true;
   for (const field of fields.querySelectorAll<HTMLElement>("[data-goal-only]")) field.hidden = true;
@@ -108,23 +128,28 @@ let lastAttempt: { draft: string; next: Goal } | undefined;
 let entries: Entry[] = [];
 let counted: Input | undefined;
 
-const selectedKind = () => mode.value === "number" ? numberKind.value : mode.value;
-const methodName = (kind: string) => kind === "sum" ? t.addAmount : kind === "latest" ? t.readValue : t.methods[kind as keyof typeof t.methods];
+const amounts = () => ({ baseline: baseline.value, target: target.value, unit: unit.value, whole: whole.checked,
+  period: period.value, quota: quota.value, countBy: countBy.value });
+let measurements = measurementDrafts(null);
 
-// Count targets and manual amounts share controls, not values or a period.
-const amounts = () => ({ value: target.value, period: period.value, quota: quota.value });
-let manualDraft = amounts();
-let repeatDraft = { value: "", period: "week", quota: "" };
-let showingRepeat = false;
-let baselineEdited = false;
+function showMethod(kind: Method) {
+  method = kind;
+  if (!measured(kind)) return;
+  const values = measurements[kind];
+  baseline.value = values.baseline;
+  target.value = values.target;
+  unit.value = values.unit;
+  whole.checked = values.whole;
+  period.value = values.period;
+  quota.value = values.quota;
+  countBy.value = values.countBy;
+}
 
-// Preserve raw input (including unfinished numbers/dates) and both sets of
-// hidden period fields. Do not turn a preview into a validated storage row.
+// Preserve raw input and hidden card drafts without validating or writing them.
 function captureDraft(id: string) {
+  if (measured(method)) measurements[method] = amounts();
   return { id, name: name.value, description: description.value, start: start.value, due: due.value,
-    pace: pace.value, appearance, mode: mode.value, kind: numberKind.value, baseline: baseline.value,
-    baselineEdited, unit: unit.value, whole: whole.checked, countBy: countBy.value, advanced: advanced.open,
-    current: amounts(), manual: manualDraft, repeat: repeatDraft, attempt: lastAttempt ?? null };
+    pace: pace.value, appearance, mode: method, measurements, advanced: advanced.open, attempt: lastAttempt ?? null };
 }
 
 function restoreDraft(value: ReturnType<typeof captureDraft>) {
@@ -134,20 +159,9 @@ function restoreDraft(value: ReturnType<typeof captureDraft>) {
   due.value = value.due;
   pace.value = value.pace;
   appearance = value.appearance;
-  mode.value = value.mode;
-  numberKind.value = value.kind;
-  baseline.value = value.baseline;
-  baselineEdited = value.baselineEdited;
-  unit.value = value.unit;
-  whole.checked = value.whole;
-  countBy.value = value.countBy;
+  measurements = value.measurements;
+  showMethod(value.mode);
   advanced.open = value.advanced;
-  showingRepeat = mode.value === "frequency";
-  manualDraft = value.manual;
-  repeatDraft = value.repeat;
-  target.value = value.current.value;
-  period.value = value.current.period;
-  quota.value = value.current.quota;
   lastAttempt = value.attempt ?? undefined;
 }
 
@@ -166,46 +180,24 @@ templates.onclick = async () => {
   catch (e) { pending = false; issue = errorKey(e); explain(templates); }
 };
 
-function chooseMethod() {
-  const frequency = mode.value === "frequency";
-  if (frequency !== showingRepeat) {
-    if (frequency) manualDraft = amounts();
-    else repeatDraft = amounts();
-    const draft = frequency ? repeatDraft : manualDraft;
-    target.value = draft.value;
-    period.value = draft.period;
-    quota.value = draft.quota;
-    showingRepeat = frequency;
-  }
-  if (!baselineEdited) baseline.value = numberKind.value === "sum" ? "0" : "";
+function chooseMethod(kind: Method) {
+  if (measured(method)) measurements[method] = amounts();
+  showMethod(kind);
   labels();
 }
 
 function displayProgress(progress: Progress) {
-  const amount = numeric(progress) ? progress : null;
-  mode.value = amount ? "number" : progress?.kind ?? "";
-  numberKind.value = amount?.kind ?? "sum";
-  baseline.value = String(amount?.start ?? 0);
-  baselineEdited = !!amount;
-  unit.value = amount?.unit ?? "";
-  whole.checked = !!amount?.wholeUnits;
-  showingRepeat = progress?.kind === "frequency";
-  countBy.value = progress?.kind === "frequency" ? progress.by : "times";
-  const rule = progress && "period" in progress ? progress.period : undefined;
-  period.value = rule?.unit ?? "";
-  quota.value = rule ? String(rule.target) : "";
-  target.value = progress && "target" in progress ? String(progress.target) : "";
-  manualDraft = { value: "", period: "", quota: "" };
-  repeatDraft = { value: "", period: "week", quota: "" };
+  measurements = measurementDrafts(progress);
+  showMethod(progress?.kind ?? "");
 }
 
 function draftKey() {
-  return JSON.stringify([name.value, description.value, start.value, due.value, pace.value, appearance, amounts(), whole.checked]);
+  return JSON.stringify([name.value, description.value, start.value, due.value, pace.value, appearance, measured(method) && amounts()]);
 }
 
 function settingsSummary() {
   const used = (!isResult && !switching && (description.value.trim() || start.value || pace.value === "even")) ||
-    (mode.value === "number" && (whole.checked || (numberKind.value === "sum" && period.value)));
+    ((method === "sum" || method === "latest") && (whole.checked || (method === "sum" && period.value)));
   settingsHint.textContent = used ? t.settingsUsed : "";
 }
 
@@ -217,7 +209,7 @@ async function frequencyInput(goalId: string, resultId?: string) {
 function readProgress(): { progress: Progress } | { problem: EditorKey; control: HTMLElement } {
   // Preserve saved modes, including the milestone's completion time, even if a control was changed externally.
   if (configured && !numeric(configured) && configured.kind !== "frequency") return { progress: configured };
-  const kind = configured?.kind ?? selectedKind();
+  const kind = configured?.kind ?? method;
   if (kind === "" && !isResult) return { progress: null };
   if (kind === "tasks") return { progress: { kind } };
   if (kind === "results" && !isResult) return { progress: { kind } };
@@ -233,7 +225,7 @@ function readProgress(): { progress: Progress } | { problem: EditorKey; control:
     if (!validPeriod(rule, by)) return { problem: "daysLimit", control: quota };
     return { progress: { kind, by, target: to, period: rule } };
   }
-  if (kind !== "sum" && kind !== "latest") return { problem: "conflict", control: mode };
+  if (kind !== "sum" && kind !== "latest") return { problem: "conflict", control: selectedRadio() };
   const from = numeric(configured) ? configured.start : parseNumber(baseline.value);
   const scale = numeric(configured) ? configured.unit : unit.value.trim();
   if (!Number.isFinite(from)) return { problem: "badNumber", control: baseline };
@@ -285,17 +277,24 @@ function labels() {
   document.querySelector("label[for=name]")!.textContent = isResult ? t.resultName : t.name;
   name.placeholder = isResult ? t.resultPlaceholder : t.placeholder;
   description.placeholder = t.optional;
-  for (const option of mode.options) option.text = methodName(option.value);
-  mode.disabled = numberKind.disabled = !!configured || pending || saved;
+  for (const { kind, label, radio, title, example } of cards) {
+    title.textContent = t.methods[kind];
+    example.textContent = t.examples[kind];
+    radio.checked = kind === method;
+    radio.disabled = !!configured || pending || saved;
+    if (configured) radio.removeAttribute("aria-describedby");
+    else radio.setAttribute("aria-describedby", error.parentElement === label ? `${example.id} ${error.id}` : example.id);
+    label.hidden = !!configured && !radio.checked;
+  }
+  mode.classList.toggle("locked", !!configured);
   changeMode.hidden = !canSwitch;
   changeMode.textContent = switching ? t.keepMode : t.changeMode;
   for (const field of fields.querySelectorAll<HTMLElement>("[data-goal-only]")) field.hidden = isResult || switching;
   pace.disabled = whole.disabled = pending || saved;
-  const kind = selectedKind();
+  const kind = method;
   const frequency = kind === "frequency";
   const periodic = kind === "sum" || frequency;
-  advanced.hidden = (isResult || switching) && mode.value !== "number";
-  document.getElementById("number-choice")!.hidden = mode.value !== "number";
+  advanced.hidden = (isResult || switching) && kind !== "sum" && kind !== "latest";
   document.getElementById("pace-help")!.hidden = isResult || switching || pace.value !== "even";
   const slot = document.getElementById(frequency ? "required-period" : "optional-period")!;
   if (periodFields.parentElement !== slot) slot.append(periodFields);
@@ -311,11 +310,12 @@ function labels() {
   target.inputMode = quota.inputMode = frequency ? "numeric" : "decimal";
   target.labels![0].textContent = frequency || (kind === "sum" && period.value) ? t.lifetimeTarget : t.targetValue;
   document.getElementById("whole-label")!.hidden = measurement.hidden || frequency;
-  help.textContent = t.help[kind as keyof typeof t.help];
+  help.textContent = t.help[kind];
   help.hidden = !!configured;
   lock.textContent = switching ? t.switching : !configured ? "" : isResult ? (numeric(configured) ? t.lockResultScale : t.lockResult)
     : !canSwitch ? t.unavailableMode : numeric(configured) ? t.fixedScale : "";
   lock.hidden = !lock.textContent;
+  mode.setAttribute("aria-describedby", configured ? "mode-lock" : "mode-help mode-lock");
   settingsSummary();
   previewChange();
   look.setAttribute("aria-label", t.look);
@@ -333,8 +333,8 @@ function labels() {
   save.hidden = saved || (fields.hidden && !issue);
   cancel.textContent = saved ? t.close : t.cancel;
   for (const button of [save, cancel]) button.toggleAttribute("disabled", pending);
-  for (const control of fields.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea")) {
-    if (control !== whole) control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit)) ||
+  for (const control of fields.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[type=text],textarea")) {
+    control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit)) ||
       (switching && (control === name || control === due));
   }
   for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved || (switching && button !== changeMode);
@@ -354,8 +354,11 @@ function labels() {
 // On a short screen the footer can be a whole viewport away from the field.
 function explain(control: HTMLElement) {
   if (advanced.contains(control)) advanced.open = true;
-  control.setAttribute("aria-describedby", control === mode ? `mode-help mode-lock ${error.id}` : error.id);
-  (control.closest(".input-line") ?? control).after(error);
+  if (mode.contains(control)) control.parentElement!.append(error);
+  else {
+    control.setAttribute("aria-describedby", error.id);
+    (control.closest(".input-line") ?? control).after(error);
+  }
   labels();
   control.focus({ preventScroll: true });
   control.scrollIntoView({ block: "center" });
@@ -365,9 +368,7 @@ function resetIssue() {
   if (!issue || pending || saved) return;
   fields.querySelector("[aria-invalid]")?.removeAttribute("aria-invalid");
   fields.querySelector("[aria-describedby=error]")?.removeAttribute("aria-describedby");
-  mode.setAttribute("aria-describedby", "mode-help mode-lock");
   period.setAttribute("aria-describedby", "period-help");
-  numberKind.setAttribute("aria-describedby", "mode-help");
   pace.setAttribute("aria-describedby", "pace-help");
   footer.prepend(error);
   issue = null;
@@ -450,9 +451,10 @@ async function load() {
       // The sandbox may block autofocus, and the initial pageshow can reset
       // scrolling after a fast storage read. Position the rendered control once.
       const position = () => requestAnimationFrame(() => {
-        if (document.activeElement !== document.body && document.activeElement !== mode) return;
-        mode.focus({ preventScroll: true });
-        mode.scrollIntoView({ block: "center" });
+        const radio = selectedRadio();
+        if (document.activeElement !== document.body && document.activeElement !== radio) return;
+        radio.focus({ preventScroll: true });
+        radio.scrollIntoView({ block: "center" });
       });
       if (document.readyState === "complete") position();
       else window.addEventListener("pageshow", position, { once: true });
@@ -495,7 +497,7 @@ async function submit() {
   const draft = readProgress();
   if ("problem" in draft) return invalid(draft.problem, draft.control);
   const { progress } = draft;
-  if (switching && progress?.kind === previous?.progress?.kind) return invalid("chooseOther", mode);
+  if (switching && progress?.kind === previous?.progress?.kind) return invalid("chooseOther", selectedRadio());
 
   pending = true;
   labels();
@@ -519,7 +521,7 @@ async function submit() {
       await store.saveResult(result, previousResult, previewEntries);
     } else if (switching) {
       if (!previous?.progress || progress?.kind === "milestone" || !canSwitch) { issue = "conflict"; return; }
-      if (!await ui.confirm(t.confirmMode(methodName(previous.progress.kind), methodName(progress?.kind ?? "")))) return;
+      if (!await ui.confirm(t.confirmMode(t.methods[previous.progress.kind], t.methods[progress?.kind ?? ""]))) return;
       await nt.data(); // Recheck read permission after the prompt, before the storage guard.
       await store.changeMode(previous, progress);
     } else {
@@ -545,12 +547,12 @@ async function submit() {
     pending = false;
     if (guide.partial) { labels(); save.focus({ preventScroll: true }); }
     else if (issue && !saved) {
-      if (previous && !previous.progress && mode.value === "tasks") await refreshLinks();
-      explain(switching ? mode : lastInput);
+      if (previous && !previous.progress && method === "tasks") await refreshLinks();
+      explain(switching ? selectedRadio() : lastInput);
     }
     else {
       labels();
-      if (!saved) (switching ? mode : lastInput === quota || lastInput === period ? lastInput : target).focus();
+      if (!saved) (switching ? selectedRadio() : lastInput === quota || lastInput === period ? lastInput : target).focus();
     }
   }
 }
@@ -564,11 +566,9 @@ changeMode.onclick = () => {
   configured = switching ? null : previous.progress;
   displayProgress(previous.progress);
   labels();
-  (switching ? mode : changeMode).focus();
+  (switching ? selectedRadio() : changeMode).focus();
 };
-mode.onchange = numberKind.onchange = chooseMethod;
 period.onchange = pace.onchange = labels;
-baseline.oninput = () => { baselineEdited = true; };
 target.oninput = quota.oninput = previewChange;
 fields.addEventListener("input", resetIssue);
 fields.addEventListener("input", settingsSummary);
@@ -576,7 +576,7 @@ fields.addEventListener("focusin", ({ target }) => {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) lastInput = target;
 });
 fields.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target !== whole) {
+  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target.type === "text") {
     event.preventDefault();
     void submit();
   }

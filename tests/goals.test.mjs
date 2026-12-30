@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { measurementDrafts, methodsFor, symbols } from "../src/editor-methods.ts";
 import {
   completeGoal, createGoal, editGoal, goalStore, progressOf, reopenGoal, reposition, transition, validate,
 } from "../src/goals.ts";
@@ -28,6 +29,31 @@ function memory(entries = []) {
   };
   return { map, storage, writes, store: goalStore(storage) };
 }
+
+test("UI04 card sets are flat, distinct and use only existing goal or subgoal kinds", () => {
+  const root = methodsFor(false), child = methodsFor(true);
+  assert.deepEqual(root, ["tasks", "sum", "latest", "frequency", "results", ""]);
+  assert.deepEqual(child, ["milestone", "tasks", "sum", "latest", "frequency"]);
+  for (const list of [root, child]) {
+    assert.ok(list.every(kind => !!symbols[kind]));
+    assert.equal(new Set(list.map(kind => symbols[kind])).size, list.length);
+  }
+});
+
+test("UI04 numeric and check-in controls start from independent drafts and restore only their own settings", () => {
+  const blank = measurementDrafts(null);
+  assert.equal(blank.sum.baseline, "0");
+  assert.equal(blank.latest.baseline, "");
+  assert.equal(blank.frequency.period, "week");
+  const sum = measurementDrafts({ ...metric.progress, wholeUnits: true, period: { unit: "month", target: 20 } });
+  assert.deepEqual(sum.sum, { baseline: "0", target: "300", unit: "页", period: "month", quota: "20", whole: true, countBy: "times" });
+  assert.deepEqual(sum.latest, blank.latest);
+  assert.deepEqual(sum.frequency, blank.frequency);
+  const count = measurementDrafts({ kind: "frequency", by: "days", period: { unit: "week", target: 3 }, target: 100 });
+  assert.deepEqual(count.frequency, { ...blank.frequency, countBy: "days", target: "100", quota: "3" });
+  assert.deepEqual(count.sum, blank.sum);
+  assert.deepEqual(measurementDrafts(milestone.progress), blank);
+});
 
 test("trim names and validate optional calendar days without timezone rollover", () => {
   assert.equal(first.name, "读书");
