@@ -12,6 +12,7 @@ export type Health = {
   phase: "upcoming" | "overdue" | "active";
   time?: Time;
   comparison?: Comparison;
+  left?: number;
   near?: number;
   stalled?: { since: string; days: number };
   dueMilestones: Set<string>;
@@ -114,6 +115,7 @@ export function healthOf(goal: Goal, { results, evaluation }: View, source: Sour
   }
   if (phase === "active" && due) {
     const left = days(today, due) + 1;
+    health.left = left;
     if (left <= 3) health.near = left;
   }
   health.stalled = stall(goal, results, source);

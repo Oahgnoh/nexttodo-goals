@@ -1,8 +1,9 @@
 import { focusPlan } from "./focus-card.ts";
 import { progressOf, type Goal } from "./goals.ts";
+import { advice, healthOf } from "./health.ts";
 import type { Board } from "./host.ts";
 import { inputsFor } from "./links.ts";
-import { topActions } from "./next.ts";
+import { blocked, nextAction, topActions } from "./next.ts";
 
 export type Filter = Goal["status"] | "archived";
 export type OverviewCard = { goal: Goal; view: ReturnType<typeof viewOf> };
@@ -10,6 +11,19 @@ export const category = (goal: Goal): Filter => goal.archivedAt !== null ? "arch
 
 export function viewOf(goal: Goal, source: Board) {
   return progressOf(goal, source.results.get(goal.id) ?? [], inputsFor(goal.id, source));
+}
+
+export function focusOutlook({ goal, view }: OverviewCard, board: Board) {
+  const health = healthOf(goal, view, board);
+  const next = nextAction(goal, board);
+  const reason = next ? undefined : blocked(goal, board, view.evaluation);
+  const recovering = board.creates.some(item => item.link.goalId === goal.id);
+  // A ready task or a concrete blocker takes precedence. Only a cumulative
+  // amount can be split into work for today, never a latest reading.
+  const mode = goal.progress;
+  const split = !recovering && reason?.key === "needsValue" && mode?.kind === "sum" && health?.left
+    ? advice(mode, view.evaluation.score, board.clock.day, goal.due) : undefined;
+  return { health, next, reason, recovering, split };
 }
 
 export function overviewPlan(board: Board, filter: Filter) {

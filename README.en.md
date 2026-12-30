@@ -103,9 +103,11 @@ Details show remaining amounts separately by task or unit. An optional even spli
 
 **Next steps**
 
-The overview shows your selected focus goal when visible, followed by Next. It uses the first three suggestions from the panel above Next in NextTodo, one per goal, including tasks marked Linked only. A task on the focus card is not repeated or replaced by a fourth suggestion. Empty sections disappear. Your NextTodo filters stay unchanged. Select a task to open it in NextTodo or a goal card for goal details.
+The overview starts with your selected focus goal when visible. Select the card for goal details, a task to open it in NextTodo, or the log button for the entry form. Ready tasks take priority. For an additive goal with a deadline and a known amount left, the card can suggest a daily amount. At 120 / 300 pages with six days left including today, that’s 30 pages a day. Current-value goals show the reading and target without a daily prescription.
 
-Filter by status beside My goals. The active count includes the focus goal, which appears only once. Cards show actual amounts and what remains, separating the current period from lifetime progress. Composite goals show overall progress. Completed and archived goals retain their snapshots. Paused, completed and archived views omit active suggestions.
+Next sits beside the focus goal on wide screens. On phones it shows one or two suggestions by default. Expand to see the rest. It uses the first three suggestions from the panel above Next in NextTodo, one per goal, including tasks marked Linked only. A task on the focus card is not repeated or replaced by a fourth suggestion. Empty sections disappear. Your NextTodo filters stay unchanged.
+
+Use the status selector to switch lists. The active count includes the focus goal, which appears only once. When it’s the only active goal, the selector stays below it. Cards show actual amounts and what remains, separating the current period from lifetime progress. Composite goals show overall progress. Completed and archived goals retain their snapshots. Paused, completed and archived views omit active suggestions.
 
 NextTodo determines readiness. Overdue tasks come first, followed by tasks due later today, future dates and undated tasks. Each group uses the task’s own deadline (end of day if no time), then task ID. Goals does not infer deadlines from dependent tasks. Tasks assigned only to others, read-only, paused or archived are excluded.
 

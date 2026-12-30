@@ -11,6 +11,7 @@ const zh = {
   ahead: "领先", behind: "落后", onTrack: "正常", points: "个百分点",
   milestones: (n: number) => `${n} 个子目标到期未完成`, due: "今日到期，尚未完成", late: "已逾期，尚未完成",
   days: (n: number) => `含今天还剩 ${n} 天`,
+  today: "今天截止",
   idle: (date: string, n: number) => `最近进展 ${date}，已连续 ${n} 个完整自然日无进展。`,
   tasks: (_n: number) => "项", times: "次", daysUnit: "天", remaining: "还剩", decrease: "还需减少", rounded: "向上取整",
   daily: (v: string) => `若均分，建议每天 ${v}`,
@@ -23,6 +24,7 @@ const en: typeof zh = {
   ahead: "Ahead", behind: "Behind", onTrack: "On track", points: "percentage points",
   milestones: n => `${n} unfinished subgoal${n === 1 ? "" : "s"} due`, due: "Incomplete · deadline is today", late: "Overdue and incomplete",
   days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
+  today: "Due today",
   idle: (date, n) => `Last progress: ${date}. No progress for ${n} full calendar days.`,
   tasks: n => n === 1 ? "task" : "tasks", times: "times", daysUnit: "days", remaining: "Remaining:", decrease: "Decrease needed:", rounded: "rounded up",
   daily: v => `Even split: ${v} per day`,
@@ -64,18 +66,24 @@ export function showHealth(t: Labels, panel: HTMLElement, goal: Goal, health: He
   if (section.childElementCount) panel.append(section);
 }
 
+export function dailyLabel(t: Labels, split: NonNullable<ReturnType<typeof advice>>, unit: string | null) {
+  const { amount, daily, left, whole } = split;
+  if (!daily || !left) return "";
+  const value = whole || Number.isInteger(daily) ? daily : Number(daily.toPrecision(4));
+  const rounded = whole && daily !== amount / left ? ` (${t.rounded})` : "";
+  return t.daily(`${value !== daily ? "≈" : ""}${value} ${unit ?? t.tasks(value)}`) + rounded;
+}
+
 export function showAdvice(t: Labels, container: HTMLElement, mode: Mode | ResultMode, score: Score,
     today: string, due: string | null, childDue?: string | null) {
   const split = advice(mode, score, today, due, childDue);
   if (!split) return;
-  const { amount, left, daily, whole, decrease } = split;
+  const { amount, left, daily, decrease } = split;
   const unit = mode.kind === "frequency" ? (mode.by === "times" ? t.times : t.daysUnit) : "unit" in mode ? mode.unit : null;
   const quantity = (value: number) => `${value} ${unit ?? t.tasks(value)}`;
   const line = el("p", "remaining", `${decrease ? t.decrease : t.remaining} ${quantity(amount)}`);
   if (daily && left) {
-    const value = whole || Number.isInteger(daily) ? daily : Number(daily.toPrecision(4));
-    const rounded = whole && daily !== amount / left ? ` (${t.rounded})` : "";
-    line.append(` · ${t.days(left)}`, el("span", "daily", t.daily(`${value !== daily ? "≈" : ""}${quantity(value)}`) + rounded));
+    line.append(` · ${t.days(left)}`, el("span", "daily", dailyLabel(t, split, unit)));
   }
   container.append(line);
 }

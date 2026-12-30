@@ -4,7 +4,7 @@ import { actionClock, annotateTasks, blocked, nextAction, topActions, waitingFor
 import { groupLinks, taskView } from "../src/links.ts";
 import { createGoal, goalStore } from "../src/goals.ts";
 import { detailAction } from "../src/detail-action.ts";
-import { overviewPlan } from "../src/overview.ts";
+import { focusOutlook, overviewPlan, viewOf } from "../src/overview.ts";
 
 const now = Date.parse("2026-12-29T02:30:00Z");
 const zone = "Asia/Shanghai";
@@ -161,6 +161,36 @@ function overviewBoard() {
   return { ...board(rows, links), goals: ["e", "c", "d", "a"].map(goal), links: new Map(links.map(l => [l.taskId, l])),
     entries: new Map(), incomplete: new Set(), focus: { version: 1, goalId: "c", language: "zh" } };
 }
+
+test("UI01 focus uses inclusive calendar days, real remaining amounts and only actionable sums", () => {
+  const source = { ...overviewBoard(), creates: [], ...actionClock([], zone, Date.parse("2026-12-30T06:32Z")) };
+  const progress = { kind: "sum", start: 0, target: 300, unit: "页" };
+  const goal = { ...root, progress, start: "2026-12-15", due: "2027-01-04", evenPace: true };
+  source.entries.set("g", [100, 20].map((value, i) => ({ id: String(i), resultId: null, value, at: now + i })));
+  function outlook(patch = {}) {
+    const record = { ...goal, ...patch };
+    return focusOutlook({ goal: record, view: viewOf(record, source) }, source);
+  }
+  assert.deepEqual(outlook().split, { amount: 180, left: 6, daily: 30, whole: false, decrease: false });
+  assert.equal(outlook({ due: "2026-12-30" }).health.left, 1);
+  assert.equal(outlook({ start: "2026-12-31" }).health.phase, "upcoming");
+  assert.equal(outlook({ due: date }).health.phase, "overdue");
+  for (const patch of [{ due: null }, { start: "2026-12-31" }, { due: date }, { status: "paused" },
+    { progress: null }, { progress: { ...progress, target: 120 } }, { progress: { ...progress, kind: "latest" } },
+    { progress: { kind: "latest", unit: "kg", start: 80, target: 70 } }]) assert.equal(outlook(patch).split, undefined);
+  source.incomplete.add("g");
+  assert.equal(outlook().split, undefined);
+  source.incomplete.clear();
+  source.creates.push({ link: link("g") });
+  assert.equal(outlook().split, undefined);
+  source.creates.length = 0;
+  source.byGoal.set("g", [link("a")]);
+  assert.equal(outlook().next.task.id, "a");
+  assert.equal(outlook().split, undefined);
+  source.tasks.get("a").status = "waiting";
+  assert.equal(outlook().reason.key, "waiting");
+  assert.equal(outlook().split, undefined);
+});
 
 test("UX04 remove only the displayed focus winner from the panel's three, never refill or reorder", () => {
   const source = overviewBoard();

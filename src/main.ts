@@ -1,13 +1,13 @@
 import { completeGoal, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
 import { remainingAmount, type Mode, type Result, type ResultMode, type Score } from "./progress";
-import { category, overviewPlan, viewOf, type Filter, type OverviewCard } from "./overview";
+import { category, focusOutlook, overviewPlan, viewOf, type Filter, type OverviewCard } from "./overview";
 import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showEntry, showReview, store, ui, type Board } from "./host";
 import { blocked, nextAction, type Action } from "./next";
 import { actionButton, reasonText } from "./next-view";
 import { detailAction } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf, type Health } from "./health";
-import { healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
+import { dailyLabel, healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
 import { historyCard, newHistory } from "./history-view";
 import { periodText, showPeriod } from "./period-view";
 import { contributionLabel, matchesWeights, share } from "./weights";
@@ -30,6 +30,7 @@ let entryLimit = pageSize;
 let historyState = newHistory();
 let managing: string | null = null;
 let filter: Filter = "active";
+let stepsExpanded = false;
 let selected: string | null = null;
 let unregister: (() => void) | undefined;
 let listOffset = 0;
@@ -150,11 +151,20 @@ function tileProgress(copy: HTMLElement, goal: Goal, score: Score) {
   copy.append(progress);
 }
 
-function tile({ goal, view }: OverviewCard, focused = false) {
+function quickEntry(goal: Goal, score: Score) {
+  if (!canAddEntry(goal, goal.progress, score, board.creates)) return;
+  const label = t[entryAction(goal.progress, board.entries.get(goal.id))];
+  const quick = el("button", "quick-entry", icon("plus"), label);
+  quick.id = `quick-${goal.id}`;
+  quick.setAttribute("aria-label", `${label} · ${shortName(goal.name)}`);
+  quick.onclick = () => void run(() => entryDialog(goal.id, null));
+  return quick;
+}
+
+function tile({ goal, view }: OverviewCard) {
   const { evaluation } = view;
   const { score } = evaluation;
   const copy = el("span", "tile-copy", el("span", "goal-name", goal.name));
-  if (focused) copy.prepend(el("span", "focus-tag", icon("star"), t.focused));
   tileProgress(copy, goal, score);
   const meta = el("span", "meta");
   if (goal.summary) meta.append(goal.status === "completed" ? t.completedOn : t.archivedOn);
@@ -167,26 +177,98 @@ function tile({ goal, view }: OverviewCard, focused = false) {
   const button = el("button", "tile", crest(goal), copy, icon("chevron-right"));
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
-  // Keep navigation, logging and the focused task as independent hit targets.
   const stack = el("div", "tile-stack", button);
-  if (canAddEntry(goal, goal.progress, score, board.creates)) {
-    const label = t[entryAction(goal.progress, board.entries.get(goal.id))];
-    const quick = el("button", "quick-entry", icon("plus"), label);
-    quick.id = `quick-${goal.id}`;
-    quick.setAttribute("aria-label", `${label} · ${shortName(goal.name)}`);
-    quick.onclick = () => void run(() => entryDialog(goal.id, null));
-    stack.append(quick);
-  }
-  if (category(goal) === "active") {
-    const next = nextAction(goal, board);
-    if (next && focused) stack.append(stepButton(next, "focus"));
-    else if (!next && !score.achieved) {
-      const reason = blocked(goal, board, evaluation);
-      if (reason.key !== "incomplete") copy.append(el("span", "step-hint", reasonText(t, reason)));
-    }
+  const quick = quickEntry(goal, score);
+  if (quick) stack.append(quick);
+  if (category(goal) === "active" && !score.achieved && !nextAction(goal, board)) {
+    const reason = blocked(goal, board, evaluation);
+    if (reason.key !== "incomplete") copy.append(el("span", "step-hint", reasonText(t, reason)));
   }
   return el("nt-card", "", stack);
 }
+
+function focusProgress(copy: HTMLElement, goal: Goal, score: Score) {
+  const mode = goal.progress;
+  const { current, total, percent, period } = score;
+  if (!mode || percent === null || current === null || total === null) {
+    copy.append(el("span", "muted", mode ? scoreText(score) : t.unconfigured));
+    return;
+  }
+  const amount = el("span", "focus-amount");
+  if (mode.kind === "results") amount.append(t.overall);
+  else if (mode.kind === "tasks") {
+    amount.append(t.tasksDone(current, total));
+    const left = remainingAmount(score);
+    if (left) amount.append(el("span", "tile-left", `${healthText.remaining} ${left} ${healthText.tasks(left)}`));
+  } else if (mode.kind === "latest") {
+    amount.append(`${t.currentValue} ${current} ${mode.unit} · ${t.targetValue} ${total} ${mode.unit}`);
+  } else {
+    const unit = mode.kind === "frequency" ? t[mode.by] : mode.unit;
+    amount.append(`${period ? t.lifetime + " " : ""}${current} / ${total} ${unit}`);
+  }
+  if (period) copy.append(el("span", "focus-period", periodText(t, mode, score, false)));
+  copy.append(el("span", "pair focus-metric", amount, el("span", "percentage", `${percent}%`)), track(percent));
+}
+
+function focusTile(card: OverviewCard) {
+  const { goal, view } = card;
+  const { score } = view.evaluation;
+  const { health, next, reason, recovering, split } = focusOutlook(card, board);
+  const heading = el("span", "pair focus-heading", el("span", "focus-tag", icon("star"), t.focused));
+  if (health && health.phase !== "active") heading.append(healthText[health.phase]);
+  else if (health?.left) heading.append(health.left === 1 ? healthText.today : healthText.days(health.left));
+  else if (goal.due && !score.achieved) heading.append(day(goal.due));
+  const copy = el("span", "tile-copy", heading, el("span", "goal-name", goal.name));
+  focusProgress(copy, goal, score);
+  const quick = quickEntry(goal, score);
+  if (recovering) copy.append(el("span", "step-hint", t.unfinished));
+  else if (score.achieved) copy.append(el("span", "met", t.ready));
+  else if (split && goal.progress?.kind === "sum") {
+    const suggestion = split.left === 1 ? `${healthText.remaining} ${split.amount} ${goal.progress.unit}` :
+      dailyLabel(healthText, split, goal.progress.unit);
+    copy.append(el("span", "focus-advice", suggestion));
+  } else if (reason && ["notLinked", "noneReady", "needsValue"].includes(reason.key) && !quick &&
+      (score.state === "unset" || goal.progress?.kind === "results")) {
+    const action = detailAction(goal, view.evaluation, view.results, { recovering, restricted: false, hasNext: false });
+    const label = typeof action === "object" ? `${t.locateResult} · ${action.title}` : action === "recover" ? t.checkAgain : t[action];
+    copy.append(el("span", "focus-link", t.inDetails(label), icon("chevron-right")));
+  } else if (reason && reason.key !== "needsValue") {
+    copy.append(el("span", "step-hint", reasonText(t, reason)));
+  }
+  // The face, the native action and the entry dialog are separate tab stops.
+  const face = el("button", "tile", copy);
+  face.id = `goal-${goal.id}`;
+  face.onclick = () => openGoal(goal);
+  const stack = el("div", "tile-stack", face);
+  if (next) stack.append(stepButton(next, "focus"));
+  if (quick) stack.append(quick);
+  return el("div", "focus-goal", el("nt-card", "", stack));
+}
+
+// These queries describe the plugin iframe, not the host window. Only the
+// disclosure changes on resize; never re-read data or tear down a focused menu.
+const wideOverview = matchMedia("(min-width: 54rem)");
+const shortOverview = matchMedia("(max-height: 40rem)");
+function arrangeSteps(section: Element) {
+  const steps = section.querySelectorAll<HTMLElement>(".up-next .step");
+  const toggle = section.querySelector<HTMLElement>("#toggle-steps");
+  section.classList.toggle("split", wideOverview.matches && !!steps.length && !!section.querySelector(".focus-goal"));
+  if (!toggle) return;
+  const limit = wideOverview.matches ? steps.length : shortOverview.matches ? 1 : 2;
+  const active = document.activeElement;
+  toggle.hidden = steps.length <= limit;
+  toggle.setAttribute("aria-expanded", String(stepsExpanded));
+  toggle.textContent = stepsExpanded ? t.fewerSteps : t.moreSteps(steps.length - limit);
+  steps.forEach((step, i) => {
+    step.hidden = !stepsExpanded && i >= limit;
+    if (step.hidden && step === active) toggle.focus();
+  });
+  if (toggle.hidden && toggle === active) steps[0].focus();
+}
+for (const query of [wideOverview, shortOverview]) query.addEventListener("change", () => {
+  const section = main.querySelector(".overview");
+  if (section) arrangeSteps(section);
+});
 
 function overview() {
   const create = action("create", "plus", () => void run(() => edit()), "");
@@ -209,10 +291,23 @@ function overview() {
   const section = el("section", "overview", el("header", "", el("h1", "", t.title), actions));
   attachMenu(section, more, [review]);
   const { counts, focus, steps, cards } = overviewPlan(board, filter);
-  if (focus) section.append(el("div", "focus-goal", tile(focus, true)));
+  if (focus) section.append(focusTile(focus));
   if (steps.length) {
+    const heading = el("div", "pair", el("h2", "", t.upNext));
     const list = el("div", "steps", ...steps.map(step => stepButton(step, "overview")));
-    section.append(el("section", "up-next", el("h2", "", t.upNext), el("nt-card", "", list)));
+    list.id = "overview-steps";
+    if (steps.length > 1) {
+      const toggle = el("button");
+      toggle.id = "toggle-steps";
+      toggle.setAttribute("aria-controls", list.id);
+      toggle.onclick = () => {
+        stepsExpanded = !stepsExpanded;
+        arrangeSteps(section);
+      };
+      heading.append(toggle);
+    }
+    section.append(el("section", "up-next", heading, el("nt-card", "", list)));
+    arrangeSteps(section);
   }
   const status = document.createElement("select");
   status.id = "goal-filter";
@@ -227,7 +322,8 @@ function overview() {
     window.scrollTo(0, 0);
     document.getElementById(status.id)?.scrollIntoView({ block: "nearest" });
   };
-  section.append(el("div", "pair goal-list-heading", el("h2", "", t.overview), status));
+  if (focus && !cards.length) section.append(status);
+  else section.append(el("div", "pair goal-list-heading", el("h2", "", t.overview), status));
   if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
   else if (!counts[filter]) {
     const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };

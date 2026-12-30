@@ -113,8 +113,12 @@ test("ZIP has the Done panel and review dialog; only the review dialog can reque
     else assert.doesNotMatch(page, /\.files\.save\(/);
     assert.doesNotMatch(page, /["'`]completion\.(?:update|delete|restore|undo)["'`]/);
   }
-  for (const bytes of Object.values(files)) {
-    assert.doesNotMatch(strFromU8(bytes), /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
+  for (const [path, bytes] of Object.entries(files)) {
+    // The focus deadline now legitimately matches the sample plugin's name.
+    // Allow only its two localized `today` values, only on the goals page.
+    const text = strFromU8(bytes);
+    const checked = path === "index.html" ? text.replace(/\btoday:["'`]今天截止["'`]/, "").replace(/\btoday:["'`]Due today["'`]/, "") : text;
+    assert.doesNotMatch(checked, /今天截止|Due today|事序|task-order|nexttodo-plugin-template|开发进度|会话提示词|开发文档/i);
   }
 });
 
@@ -463,8 +467,8 @@ test("configure each mode, reject invalid measurements, preview and cancel or co
   assert.deepEqual(await frame.evaluate(() => mockNt.unexpected), []);
 });
 
-async function matrix(host, frame, scene, check) {
-  for (const [width, height, layout] of [[320, 568, "narrow"], [360, 800, "narrow"], [1280, 800, "wide"]]) {
+async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], [360, 800, "narrow"], [1280, 800, "wide"]]) {
+  for (const [width, height, layout] of sizes) {
     await host.page.setViewportSize({ width, height });
     await frame.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
     for (const base of ["default", "plain", "paper", "glass"]) {
@@ -522,6 +526,25 @@ async function matrix(host, frame, scene, check) {
                 when: main.querySelector("#entry-when summary")?.innerText, memo: main.querySelector("#entry-memo summary")?.innerText,
                 save: main.querySelector("#entry-save")?.innerText, control: main.querySelector("#entry-value")?.value };
             }
+            let ui01;
+            if (scene.startsWith("UI01 ")) {
+              const visible = node => node.getClientRects().length;
+              const targets = controls.filter(node => visible(node) && node.matches(
+                "#create,#retry,.focus-goal button,.up-next button,#goal-filter,.grid nt-card:first-child button"));
+              const missed = targets.filter(node => {
+                node.scrollIntoView({ block: "center" });
+                const r = node.getBoundingClientRect();
+                return !node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+              }).map(node => node.id);
+              scrollTo(0, 0);
+              const card = main.querySelector(".focus-goal");
+              const next = main.querySelector(".up-next");
+              ui01 = { missed, width: innerWidth, copy: card?.innerText, toggle: next?.querySelector("#toggle-steps:not([hidden])")?.innerText,
+                visible: [...main.querySelectorAll(".up-next .step")].filter(visible).length,
+                advice: card?.querySelector(".focus-advice")?.innerText, denied: !!main.querySelector("#retry"),
+                quick: card?.querySelector(".quick-entry")?.getAttribute("aria-label"),
+                step: next?.querySelector(".step")?.getAttribute("aria-label") };
+            }
             let ux06;
             if (scene.startsWith("UX06 ")) {
               const more = main.querySelector("#overview-more");
@@ -543,7 +566,7 @@ async function matrix(host, frame, scene, check) {
               scrollTo(0, 0);
             }
             return {
-              ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
+              ui01, ux06, title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
               scheme: getComputedStyle(main).colorScheme, tooSmall, clipped, reachable, scrolled,
               overflow: root.scrollWidth - innerWidth,
               transparent: [root, document.body, main].every(node => getComputedStyle(node).backgroundColor === "rgba(0, 0, 0, 0)"),
@@ -569,7 +592,7 @@ async function matrix(host, frame, scene, check) {
                 focus: main.querySelector(".focus-tag")?.textContent,
                 count: main.querySelectorAll(".grid .tile").length,
                 copy: main.querySelector(".tile-copy")?.innerText,
-                collisions: [...main.querySelectorAll(".tile,.step,#goal-filter")].filter(node => {
+                collisions: [...main.querySelectorAll(".tile,.step:not([hidden]),#goal-filter")].filter(node => {
                   const box = node.getBoundingClientRect();
                   const y = box.top + box.height / 2;
                   return y < innerHeight && !node.contains(document.elementFromPoint(box.left + box.width / 2, y));
@@ -5362,6 +5385,245 @@ test("UX03 new task recovers both the original journal and selected links withou
   assert.deepEqual((await snapshot(frame))["link:b"], beforeSetup["link:b"]);
 });
 
+const overviewSizes = [[320, 568, "narrow"], [390, 844, "narrow"], [1100, 800, "wide"], [1280, 800, "wide"]];
+
+async function sceneA(host) {
+  const { page, frame } = host;
+  await page.clock.setFixedTime(new Date("2026-12-30T14:32:00+08:00"));
+  await frame.evaluate(() => mockNt.setContext({ language: "zh", theme: { base: "default", dark: false } }));
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  const records = {
+    "goal:q": { ...reading, description: "", start: "2026-12-15", due: "2027-01-04", evenPace: true },
+    "focus:card": { ...pin, goalId: "q" },
+    "entry:q:x": logRow("x", "2026-12-20", 100), "entry:q:y": logRow("y", "2026-12-29", 20),
+    "goal:run": { ...reading, id: "run", name: "跑步", progress: weekKm },
+    "entry:run:a": logRow("a", "2026-12-22", 18, { goalId: "run" }),
+    "entry:run:b": logRow("b", "2026-12-29", 12, { goalId: "run" }),
+    "goal:w": { ...reading, id: "w", name: "体重", progress: scale },
+    "entry:w:w": logRow("w", "2026-12-29", 75, { goalId: "w", kind: "latest" }),
+    "goal:plan": { ...normal, id: "plan", name: "新年计划", due: null },
+    "goal:book": { ...reading, id: "book", name: "阅读挑战", updatedAt: 500 },
+    "entry:book:all": logRow("all", "2026-12-29", 300, { goalId: "book" }),
+  };
+  const rows = ["整理项目截图", "写书评", "预约场地"].map((title, i) => {
+    const id = `s${i}`;
+    records[`goal:${id}`] = { ...simple, id, name: ["项目展示", "阅读分享", "周末活动"][i], due: null };
+    records[`link:${id}`] = { ...rowLink(id), goalId: id };
+    return { ...nativeRow(id, "ready", null, { date: `2026-12-${29 + i}` }), title };
+  });
+  await native(frame, rows);
+  await seedData(frame, records);
+  await waitText(frame, ".focus-goal .percentage", "40%");
+  await waitSteps(frame, ["s0", "s1", "s2"]);
+  assert.equal(await frame.innerText("#goal-filter option:checked"), "进行中 · 8");
+  assert.match(await frame.innerText("#goal-run"), /本周 12 \/ 20 公里.*长期 30 \/ 100 公里/s);
+  assert.match(await frame.innerText("#goal-w"), /75 kg.*70 kg/s);
+  assert.match(await frame.innerText(".grid .tile >> nth=0"), /阅读挑战.*300 \/ 300 页.*100%/s);
+  return { records, rows };
+}
+
+test("UI01 scene A: measure first regular goal from the plugin viewport", async t => {
+  const host = await start(t);
+  const { page, frame } = host;
+  await sceneA(host);
+  for (const [width, height, layout] of overviewSizes) {
+    await page.setViewportSize({ width, height });
+    await frame.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height]);
+    const box = await frame.evaluate(async layout => {
+      mockNt.setContext({ layout, language: "zh", theme: { base: "default", dark: false } });
+      scrollTo(0, 0);
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const rect = s => document.querySelector(s).getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".up-next .step")].filter(b => b.offsetHeight);
+      return { scrollY, size: getComputedStyle(document.documentElement).fontSize, scale: visualViewport.scale,
+        top: rect(".grid nt-card").top, nameBottom: rect(".grid .goal-name").bottom,
+        focus: rect(".focus-goal").width, next: rect(".up-next").width,
+        aligned: rect(".focus-goal").top === rect(".up-next").top && rect(".focus-goal").right < rect(".up-next").left,
+        complete: rows.every((b, i) => b.getBoundingClientRect().bottom <= innerHeight &&
+          (!i || rows[i - 1].getBoundingClientRect().bottom <= b.getBoundingClientRect().top) &&
+          b.querySelector(".step-title").scrollWidth <= b.querySelector(".step-title").clientWidth),
+        steps: rows.map(b => b.id) };
+    }, layout);
+    t.diagnostic(`${manifest.version} ${width}×${height}: ${JSON.stringify(box)}`);
+    assert.deepEqual([box.scrollY, box.size, box.scale], [0, "16px", 1]);
+    assert.ok(box.top <= (width === 320 ? 520 : width === 390 ? 470 : 400));
+    assert.ok(box.nameBottom <= height && box.complete);
+    assert.equal(box.aligned, layout === "wide");
+    if (box.aligned) assert.ok(Math.abs(box.focus / box.next - 1.5) < .01);
+    assert.deepEqual(box.steps, ["step-s0", "step-s1", "step-s2"].slice(0, width === 320 ? 1 : width === 390 ? 2 : 3));
+    assert.equal(await frame.isVisible("#toggle-steps"), layout !== "wide");
+    assert.match(await frame.innerText(".focus-goal"), /含今天还剩 6 天.*读完 300 页.*120 \/ 300 页.*40%.*每天 30 页.*记录进度/s);
+    assert.doesNotMatch(await frame.innerText(".focus-goal"), /手动记录|百分点/);
+    assert.equal(await frame.locator(".focus-goal .fill").evaluate(b => b.style.width), "40%");
+  }
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI01 disclosure survives refresh, entry, detail, resize and scope changes without storage writes", async t => {
+  const host = await start(t);
+  const { page, frame } = host;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const { records, rows } = await sceneA(host);
+  const visible = () => frame.locator(".up-next .step:visible").evaluateAll(nodes => nodes.map(b => b.id));
+  const all = ["step-s0", "step-s1", "step-s2"];
+  const toggle = frame.locator("#toggle-steps");
+  assert.equal(await toggle.innerText(), "展开其余 2 条");
+  await toggle.press("Enter");
+  assert.deepEqual(await visible(), all);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(await toggle.innerText(), "收起");
+  await native(frame, rows.map((row, i) => i === 2 ? { ...row, title: "订场" } : row));
+  await waitText(frame, "#step-s2", "订场");
+  assert.equal(await focus(frame), "toggle-steps");
+  assert.deepEqual(await visible(), all);
+  await click(frame, "step-s2");
+  await idle(frame);
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["s2"]);
+  assert.equal(await frame.locator(".detail").count(), 0);
+  assert.equal(await focus(frame), "step-s2");
+  await frame.locator(".focus-goal .focus-amount").click();
+  assert.equal(await frame.innerText(".detail h1"), reading.name);
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "goal-q");
+  assert.deepEqual(await visible(), all);
+  const form = await logForm(host, "quick-q");
+  assert.equal(await frame.locator(".detail").count(), 0);
+  assert.match(await form.innerText("#entry-current"), /120 \/ 300 页 · 40%/);
+  await form.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.equal(await focus(frame), "quick-q");
+  assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["s2"]);
+  assert.deepEqual(await visible(), all);
+  const offset = await frame.evaluate(() => {
+    const button = document.querySelector("#goal-book");
+    button.scrollIntoView({ block: "center" });
+    button.focus({ preventScroll: true });
+    return scrollY;
+  });
+  assert.ok(offset > 0);
+  await page.keyboard.press("Enter");
+  await frame.waitForSelector(".detail");
+  await frame.evaluate(() => mockNt.back());
+  assert.equal(await focus(frame), "goal-book");
+  assert.equal(await frame.evaluate(() => scrollY), offset);
+  assert.deepEqual(await visible(), all);
+  await native(frame, rows.slice(0, 1));
+  await waitSteps(frame, ["s0"]);
+  assert.equal(await toggle.count(), 0);
+  assert.doesNotMatch(await frame.textContent("main"), /写书评|订场/);
+  await native(frame, [], true);
+  await frame.waitForSelector("#retry");
+  assert.equal(await frame.locator(".up-next").count(), 0);
+  assert.doesNotMatch(await frame.textContent("main"), /整理项目截图|写书评|订场/);
+  await native(frame, rows);
+  await waitSteps(frame, ["s0", "s1", "s2"]);
+  assert.deepEqual(await visible(), all);
+  await toggle.press("Space");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(await visible(), [all[0]]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await waitText(frame, "#toggle-steps", "展开其余 1 条");
+  assert.deepEqual(await visible(), all.slice(0, 2));
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await toggle.waitFor({ state: "hidden" });
+  assert.deepEqual(await visible(), all);
+  assert.equal(await focus(frame), "step-s0");
+  assert.deepEqual(await snapshot(frame), records);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI01 only focus keeps status switching; schedule, reading, setup and weighted alternatives never fake a pace", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 1100, height: 800 });
+  const { records, rows } = await sceneA(host);
+  const only = { "goal:q": records["goal:q"], "focus:card": records["focus:card"],
+    "entry:q:x": records["entry:q:x"], "entry:q:y": records["entry:q:y"] };
+  await seedData(frame, only);
+  await frame.waitForSelector(".overview > #goal-filter");
+  assert.equal(await frame.locator(".grid,.goal-list-heading,.up-next,nt-empty").count(), 0);
+  assert.equal(await frame.innerText("#goal-filter option:checked"), "进行中 · 1");
+  assert.equal(await frame.evaluate(() => document.querySelector(".focus-goal").offsetWidth === document.querySelector(".overview").clientWidth), true);
+  await frame.focus("#goal-filter");
+  for (const state of ["paused", "completed", "archived", "active"]) {
+    await page.keyboard.press(state === "active" ? "Home" : "ArrowDown");
+    assert.equal(await frame.inputValue("#goal-filter"), state);
+    assert.equal(await frame.locator(".focus-goal").count(), Number(state === "active"));
+    assert.equal(await focus(frame), "goal-filter");
+  }
+  for (const [patch, text] of [[{ due: null }, "120 / 300 页"], [{ due: "2026-12-30" }, "今天截止"],
+    [{ due: "2026-12-28" }, "已逾期"], [{ start: "2026-12-31" }, "尚未开始"]]) {
+    await seedData(frame, { ...only, "goal:q": { ...only["goal:q"], ...patch, name: text } });
+    await waitText(frame, ".focus-goal .goal-name", text);
+    if (patch.due === null) assert.equal(await frame.innerText(".focus-heading"), "重点目标");
+    else assert.match(await frame.innerText(".focus-heading"), new RegExp(text));
+    assert.doesNotMatch(await frame.innerText(".focus-goal"), /每天|手动记录/);
+  }
+  await seedData(frame, { "goal:w": { ...records["goal:w"], due: "2027-01-04" }, "entry:w:w": records["entry:w:w"],
+    "focus:card": { ...pin, goalId: "w" } });
+  await frame.waitForSelector(".focus-goal #quick-w");
+  assert.match(await frame.innerText(".focus-goal"), /当前 75 kg · 目标 70 kg.*50%.*更新当前数值/s);
+  assert.doesNotMatch(await frame.innerText(".focus-goal"), /每天|减少|手动记录/);
+  await seedData(frame, { "goal:plan": records["goal:plan"], "focus:card": { ...pin, goalId: "plan" } });
+  await waitText(frame, "#goal-plan", "设置进度");
+  assert.equal(await frame.locator(".percentage,.track,.quick-entry").count(), 0);
+  await click(frame, "goal-plan");
+  assert.equal(await frame.isVisible("#setProgress"), true);
+  await frame.evaluate(() => mockNt.back());
+  await seedData(frame, { ...weightData({ a: 40, b: 20, c: 40 }), "focus:card": { ...pin, goalId: "h" },
+    "link:s1": actionLink("s1", "h") });
+  await frame.waitForSelector(".focus-goal #step-s1");
+  assert.match(await frame.innerText("#goal-h"), /整体进度.*60%/s);
+  assert.doesNotMatch(await frame.innerText("#goal-h"), /0 \/ 3|每天/);
+  assert.equal(await frame.locator(".up-next").count(), 0);
+  const { ["focus:card"]: unused, ...unpinned } = records;
+  await seedData(frame, unpinned);
+  await waitSteps(frame, rows.map(row => row.id));
+  assert.equal(await frame.locator(".focus-goal").count(), 0);
+  assert.equal(await frame.evaluate(() => document.querySelector(".up-next").offsetWidth === document.querySelector(".overview").clientWidth), true);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI01 packaged overview: empty, scene A, long content, 120 goals and denied access", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const scene = (name, count, check) => matrix(host, frame, `UI01 ${name}`, (s, lang, where) => {
+    assert.equal(s.rows, count, where);
+    assert.deepEqual(s.ui01.missed, [], where);
+    check(s.ui01, lang === "zh", where);
+  }, overviewSizes);
+  await scene("empty", 0, ({ copy, visible }) => assert.deepEqual([copy, visible], [undefined, 0]));
+  const { records, rows } = await sceneA(host);
+  const check = ({ width, visible, toggle, copy, quick, step, advice }, zh, where) => {
+    const limit = width === 320 ? 1 : width === 390 ? 2 : 3;
+    assert.equal(visible, limit, where);
+    assert.equal(toggle, limit === 3 ? undefined : zh ? `展开其余 ${3 - limit} 条` : `Show ${3 - limit} more`, where);
+    assert.match(copy, zh ? /重点目标.*含今天还剩 6 天/s : /Focus goal.*6 days left including today/s, where);
+    assert.match(advice, zh ? /每天 30 页/ : /30 页 per day/, where);
+    assert.match(quick, zh ? /^记录进度 · 读完/ : /^Log progress · 读完/, where);
+    assert.match(step, zh ? /整理项目截图.*打开原生详情/ : /整理项目截图.*Open/s, where);
+    assert.doesNotMatch(copy, /手动记录|logged manually/, where);
+  };
+  await scene("regular", 8, check);
+  const longRecords = { ...records, "goal:q": { ...records["goal:q"], name: longName, progress: { ...pageMode, unit: "页" + "pages".repeat(14) } } };
+  await native(frame, rows.map(r => ({ ...r, title: r.title + longName })));
+  await seedData(frame, longRecords);
+  await waitText(frame, "#goal-q", longName);
+  await scene("long", 8, (view, zh, where) => check({ ...view, advice: view.advice.replaceAll("pages", "") }, zh, where));
+  for (let i = 0; i < 112; i++) longRecords[`goal:m${i}`] = { ...reading, id: `m${i}`, name: longName };
+  await seedData(frame, longRecords);
+  await frame.waitForSelector("#goal-m111");
+  await scene("many", 120, ({ quick, copy }) => { assert.ok(quick && copy.includes("pages".repeat(14))); });
+  await seedData(frame, { ...longRecords, "focus:card": { ...pin, goalId: "s0" } });
+  await frame.waitForSelector(".focus-goal #step-s0");
+  await native(frame, [], true);
+  await frame.waitForSelector("#retry");
+  await scene("denied", 120, ({ denied, copy, visible }) => assert.deepEqual([denied, copy, visible], [true, undefined, 0]));
+  assert.equal(await writes(frame), 0);
+  t.diagnostic(`5 UI01 scenes × 64 contexts; Edge ${page.context().browser().version()}`);
+});
+
 test("UX04 one goal, explicit focus only, no ready action, pause, archive and restore without replacement", async t => {
   const { frame, page } = await start(t);
   assert.equal(await frame.locator(".welcome #create").count(), 1);
@@ -5433,6 +5695,9 @@ test("UX04 panel order, same-day winner, focus deduplication, separate task and 
   await host.closeEditor();
   await click(frame, "step-a");
   await idle(frame);
+  assert.equal(await frame.isVisible("#step-c"), false); // Short window: second suggestion starts folded.
+  await frame.press("#toggle-steps", "Enter");
+  assert.equal(await frame.isVisible("#step-c"), true);
   await frame.press("#step-c", "Space");
   await idle(frame);
   assert.deepEqual(await frame.evaluate(() => mockNt.opened), ["a", "c"]);
