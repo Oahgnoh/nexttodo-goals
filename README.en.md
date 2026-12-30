@@ -113,7 +113,9 @@ Task badges show up to 8 characters. After a rename, relink, unlink, archive or 
 
 **Log values**
 
-Choose Log progress (amounts) or Update value (readings) on a goal or subgoal. Set the effective date and time and optionally add a short note. Log as often as needed, even without a goal deadline. Checking off a task never logs a number; logging never completes a task.
+On an active goal with one numeric measure, choose Log progress or Update value directly on its overview card. Enter a number, check After saving, then select Save. For example, at 120 / 300 pages, +20 previews 140 / 300 pages (47%). Presets for selected accumulation units only fill in the amount. You can change it before saving. Reaching the target still requires confirmation.
+
+Goal details, numeric subgoals and linked tasks use the same form. For a composite goal, choose a specific subgoal. New entries use the time of saving. Expand Change time to backdate, or Add note for a short note. Editing opens the original timestamp and note. Log as often as needed, even without a goal deadline. Checking off a task never logs a number; logging never completes a task.
 
 - **Accumulate**: enter only the positive amount added. For a 300-page book, log 60 and then 90 to reach 50%. Do not enter 150 for the second amount.
 - **Latest value**: enter the current reading. For a target of 80 down to 70 kg, a reading of 75 means 50%. Backfilling an earlier 78 does not replace 75. The latest effective time wins, with stable entry IDs breaking ties.

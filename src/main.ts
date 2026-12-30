@@ -13,7 +13,7 @@ import { periodText, showPeriod } from "./period-view";
 import { contributionLabel, matchesWeights, share } from "./weights";
 import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
-import { isNumeric, type Entry } from "./entries";
+import { canAddEntry, isNumeric, type Entry } from "./entries";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, icon } from "./dom";
 import { strings, type TextKey } from "./strings";
@@ -167,9 +167,16 @@ function tile({ goal, view }: OverviewCard, focused = false) {
   const button = el("button", "tile", crest(goal), copy, icon("chevron-right"));
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
-  // The host clips its card slot. Give the two independent buttons their
-  // own grid so the goal button cannot consume the action's height.
+  // Keep navigation, logging and the focused task as independent hit targets.
   const stack = el("div", "tile-stack", button);
+  if (canAddEntry(goal, goal.progress, score, board.creates)) {
+    const label = goal.progress.kind === "sum" ? t.recordProgress : t.updateValue;
+    const quick = el("button", "quick-entry", icon("plus"), label);
+    quick.id = `quick-${goal.id}`;
+    quick.setAttribute("aria-label", `${label} · ${shortName(goal.name)}`);
+    quick.onclick = () => void run(() => entryDialog(goal.id, null));
+    stack.append(quick);
+  }
   if (category(goal) === "active") {
     const next = nextAction(goal, board);
     if (next && focused) stack.append(stepButton(next, "focus"));
@@ -255,12 +262,27 @@ async function weightDialog(goalId: string, removeId?: string) {
 }
 
 async function entryDialog(goalId: string, resultId: string | null, entryId?: string) {
-  const saved = await showEntry(entryId ? t.editEntry : t.logEntry, goalId, resultId, entryId);
+  const origin = selected;
+  const offset = window.scrollY;
+  const opener = !origin ? `quick-${goalId}` : entryId ? `editEntry-${entryId}` : resultId ? `logEntry-${resultId}` : "logEntry";
+  await showEntry(entryId ? t.editEntry : t.logEntry, goalId, resultId, entryId);
   await refresh();
-  if (saved && !entryId) {
-    const anchor = resultId ? document.getElementById(`result-${resultId}`) : main.querySelector(".score-panel");
-    anchor?.scrollIntoView({ block: "nearest" });
+  if (selected !== origin || loadIssue) return;
+  // Editing can move a row outside the five-entry viewport. Expand the same
+  // recent-record list before choosing a fallback, so focus never jumps to an
+  // unrelated primary action after a successful save.
+  if (entryId && !document.getElementById(opener)) {
+    const index = board.entries.get(goalId)?.findIndex(row => row.id === entryId && !row.revoked) ?? -1;
+    if (index >= entryLimit) {
+      entryLimit = Math.ceil((index + 1) / pageSize) * pageSize;
+      draw();
+    }
   }
+  const target = document.getElementById(opener) ?? document.getElementById(`goal-${goalId}`) ??
+    main.querySelector<HTMLElement>(".primary") ?? main;
+  window.scrollTo(0, offset);
+  target.focus({ preventScroll: true });
+  if (target !== main) target.scrollIntoView({ block: "nearest" });
 }
 
 function recentEntries(goal: Goal, items: Result[], rows: Entry[]) {
@@ -386,7 +408,7 @@ async function openTask(id: string) {
   }
 }
 
-function resultRow(goal: Goal, items: Result[], index: number, score: Score, health?: Health) {
+function resultRow(goal: Goal, items: Result[], index: number, score: Score, total: Score, health?: Health) {
   const item = items[index];
   const { progress, id } = item;
   const row = el("article", "result");
@@ -425,7 +447,7 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, hea
     document.getElementById(row.id)?.scrollIntoView({ block: "nearest" });
   }
   const actions = el("div", "result-actions");
-  if (isNumeric(progress) && goal.status === "active") {
+  if (canAddEntry(goal, progress, total, board.creates)) {
     const log = control("logEntry", () => void run(() => entryDialog(goal.id, id)));
     const label = progress.kind === "sum" ? t.recordProgress : t.updateValue;
     log.textContent = label;
@@ -730,7 +752,7 @@ function details(goal: Goal) {
     }
     const section = el("section", "result-list", bar);
     if (!matchesWeights(mode, items)) section.append(el("p", "alert", t.unmatched));
-    items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index], health)));
+    items.forEach((_, index) => section.append(resultRow(goal, items, index, parts[index], score, health)));
     page.append(el("nt-card", "", section));
   }
   const showChoices = !goal.summary && primary !== "addTask";

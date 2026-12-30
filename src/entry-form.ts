@@ -1,10 +1,11 @@
-import { parseNumber, type Entry } from "./entries";
-import { effectiveTime, localMinute } from "./entry-time";
+import { canAddEntry, increments, isNumeric, parseNumber, previewEntry, type Entry } from "./entries";
+import { effectiveTime, localMinute, nextDayStart } from "./entry-time";
 import { entryStrings, type EntryKey } from "./entry-strings";
-import { validDay } from "./goals";
-import { connect, dialogArgs, entryZone, errorKey, newId, store, ui } from "./host";
-import { validId } from "./links";
-import type { Numeric } from "./progress";
+import { progressOf, same, validDay } from "./goals";
+import { connect, dialogArgs, errorKey, loadBoard, newId, store, ui } from "./host";
+import { inputsFor, validId } from "./links";
+import { measure, type Score } from "./progress";
+import { periodText } from "./period-view";
 import "./style.css";
 import "./entry-form.css";
 
@@ -15,6 +16,11 @@ const amount = document.querySelector<HTMLInputElement>("#entry-value")!;
 const day = document.querySelector<HTMLInputElement>("#entry-day")!;
 const time = document.querySelector<HTMLInputElement>("#entry-time")!;
 const note = document.querySelector<HTMLTextAreaElement>("#entry-note")!;
+const when = document.querySelector<HTMLDetailsElement>("#entry-when")!;
+const memo = document.querySelector<HTMLDetailsElement>("#entry-memo")!;
+const presets = document.getElementById("entry-increments")!;
+const current = document.getElementById("entry-current")!;
+const preview = document.getElementById("entry-preview")!;
 const pickDay = document.querySelector<HTMLButtonElement>("#pick-day")!;
 const pickTime = document.querySelector<HTMLButtonElement>("#pick-time")!;
 const error = document.getElementById("entry-error")!;
@@ -33,7 +39,8 @@ function requestFor(args: ReturnType<typeof dialogArgs>) {
 
 const request = requestFor(dialogArgs());
 let t = entryStrings.zh;
-let mode: Numeric | undefined;
+let target: Awaited<ReturnType<typeof readPosition>> | undefined;
+let draftId: string;
 let previous: Entry | undefined;
 let attempt: Entry | undefined;
 let manual = false;
@@ -42,6 +49,92 @@ let retryLoad = false;
 let saved = false;
 let issue: EntryKey | null = null;
 let lastInput: HTMLInputElement | HTMLTextAreaElement = amount;
+let zoneChanged = false;
+let refreshSequence = 0;
+
+async function readPosition({ goalId, resultId, entryId }: NonNullable<typeof request>) {
+  const board = await loadBoard(undefined, false, goalId);
+  const goal = board.goals.find(g => g.id === goalId);
+  const results = board.results.get(goalId) ?? [];
+  const result = results.find(r => r.id === resultId);
+  const mode = resultId === null ? goal?.progress : result?.progress;
+  if (!goal || goal.summary || !isNumeric(mode) || board.incomplete.has(goalId)) {
+    throw Object.assign(new Error(), { code: "conflict" });
+  }
+  const { score } = progressOf(goal, results, inputsFor(goalId, board)).evaluation;
+  if (!entryId && !canAddEntry(goal, mode, score, board.creates)) {
+    const code = goal.status === "paused" ? "paused" : score.state === "incomplete" ? "unavailable" : "unfinished";
+    throw Object.assign(new Error(), { code });
+  }
+  const entries = (board.entries.get(goalId) ?? []).filter(e => e.resultId === resultId);
+  return { mode, entries, name: goal.name, resultTitle: result?.title, zone: board.zone, calendar: board.calendar };
+}
+
+// Use one ID for tie-breaking in the preview, the write and every retry. An
+// unchanged edit retains the exact instant, including seconds and DST fold.
+function draft(value: number, now: number): Entry | undefined {
+  if (!request || !target) return;
+  const date = day.value.trim(), minute = time.value.trim();
+  if (attempt && attempt.value === value && attempt.day === date && attempt.time === minute && attempt.note === note.value) return attempt;
+  const automatic = !previous && !manual;
+  const retained = previous?.day === date && previous.time === minute ? previous.at : null;
+  const at = retained ?? (automatic ? now : effectiveTime(date, minute, target.zone));
+  if (at === null) return;
+  const stamp = automatic ? localMinute(now, target.zone) : { day: date, time: minute };
+  return { version: 1, id: draftId, goalId: request.goalId, resultId: request.resultId, kind: target.mode.kind,
+    ...stamp, at, value, note: note.value, revoked: false, createdAt: previous?.createdAt ?? now,
+    updatedAt: Math.max(now, previous?.updatedAt ?? 0) };
+}
+
+function updatePreview() {
+  if (!target || fields.hidden) return;
+  const { entries, mode, zone } = target;
+  const now = Date.now();
+  const calendar = { ...target.calendar, today: localMinute(now, zone).day };
+  function label(score: Score) {
+    if (score.state !== "ready" || score.current === null || score.total === null || score.percent === null) return t.incomplete;
+    const period = periodText(t, mode, score, false);
+    const total = `${score.current} / ${score.total} ${mode.unit} · ${score.percent}%`;
+    return period ? `${t.lifetime} ${total}\n${period}` : total;
+  }
+  let before: Score;
+  try { before = measure(mode, { entries }, calendar); }
+  catch { current.textContent = `${t.currentValue} · ${t.incomplete}`; preview.hidden = true; return; }
+  current.textContent = `${t.currentValue} · ${label(before)}`;
+  preview.hidden = true;
+  preview.textContent = "";
+  const value = parseNumber(amount.value);
+  if (!Number.isFinite(value) || (mode.kind === "sum" && value <= 0)) return;
+  const proposed = draft(value, now);
+  if (!proposed) return;
+  try {
+    const { score, superseded } = previewEntry(mode, entries, proposed, calendar);
+    const hint = superseded ? (before.current === score.current ? t.earlier : t.notLatest) :
+      !request?.resultId && score.achieved ? t.ready : "";
+    preview.textContent = [`${t.after} · ${label(score)}`, hint].filter(Boolean).join("\n");
+  } catch { preview.textContent = t.overflow; }
+  preview.hidden = false;
+}
+
+function showPresets() {
+  presets.replaceChildren();
+  if (target && !previous) for (const value of increments(target.mode)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `+${value}`;
+    button.setAttribute("aria-label", `+${value} ${target.mode.unit}`);
+    button.onclick = () => {
+      if (busy || saved) return;
+      amount.value = String(value);
+      clearIssue();
+      updatePreview();
+      amount.focus({ preventScroll: true });
+      amount.select();
+    };
+    presets.append(button);
+  }
+  presets.hidden = !presets.childElementCount;
+}
 
 function render() {
   document.title = request?.entryId ? t.editEntry : t.logEntry;
@@ -51,10 +144,14 @@ function render() {
   }
   if (fields.hidden) destination.textContent = busy === "loading" ? t.loading : "";
   destination.hidden = !destination.textContent;
-  if (mode) {
+  if (target) {
+    const { mode } = target;
     const sum = mode.kind === "sum";
     fields.querySelector("label[for=entry-value]")!.textContent = `${sum ? t.increase : t.reading} · ${mode.unit}`;
+    amount.placeholder = sum ? "" : t.nowValue;
+    memo.querySelector("summary")!.textContent = note.value ? t.editNote : t.addNote;
     document.getElementById("entry-help")!.textContent = sum ? t.increaseHelp : t.readingHelp;
+    updatePreview();
   }
   pickDay.setAttribute("aria-label", t.pickDay);
   pickTime.setAttribute("aria-label", t.pickTime);
@@ -66,7 +163,7 @@ function render() {
   save.toggleAttribute("disabled", !!busy);
   cancel.toggleAttribute("disabled", busy === "saving" || busy === "picking");
   for (const input of [amount, day, time, note]) input.readOnly = !!busy || saved;
-  for (const picker of [pickDay, pickTime]) picker.disabled = !!busy || saved;
+  for (const button of fields.querySelectorAll("button")) button.disabled = !!busy || saved;
 }
 
 function clearIssue() {
@@ -83,6 +180,8 @@ function clearIssue() {
 // Keep the error beside the field even on a short screen with the keyboard open.
 function explain(key: EntryKey, field: typeof lastInput, invalid = false) {
   issue = key;
+  const group = field.closest("details");
+  if (group) group.open = true;
   if (invalid) field.setAttribute("aria-invalid", "true");
   field.setAttribute("aria-describedby", field === amount ? "entry-help entry-error" : "entry-error");
   (field.closest(".input-line") ?? field).after(error);
@@ -104,8 +203,8 @@ async function load() {
   render();
   try {
     if (!request) { issue = "missing"; return; }
-    const { goalId, resultId, entryId } = request;
-    const target = await store.entryTarget(goalId, resultId);
+    const { entryId } = request;
+    target = await readPosition(request);
     if (entryId) {
       previous = target.entries.find(entry => entry.id === entryId);
       if (!previous) { issue = "missing"; return; }
@@ -113,16 +212,18 @@ async function load() {
       amount.value = String(previous.value);
       note.value = previous.note;
       showMinute(previous);
+      when.open = memo.open = true;
     } else {
-      if (target.paused) { issue = "pausedGoal"; return; }
-      const zone = await entryZone();
-      showMinute(localMinute(Date.now(), zone));
+      showMinute(localMinute(Date.now(), target.zone));
     }
-    mode = target.mode;
+    draftId = previous?.id ?? newId();
+    showPresets();
     destination.textContent = target.resultTitle ? `${target.name} · ${target.resultTitle}` : target.name;
+    destination.title = destination.textContent;
     fields.hidden = false;
+    scheduleMidnight();
   } catch (e) {
-    issue = errorKey(e);
+    issue = entryError(e);
     retryLoad = true;
   } finally {
     busy = null;
@@ -157,50 +258,82 @@ async function pick(field: HTMLInputElement) {
   }
 }
 
+function entryError(e: unknown) {
+  return e && typeof e === "object" && "code" in e && e.code === "paused" ? "pausedGoal" : errorKey(e);
+}
+
+async function refreshTarget() {
+  if (!request || !target || document.hidden || fields.hidden || busy || saved) return;
+  const serial = ++refreshSequence;
+  try {
+    const fresh = await readPosition(request);
+    if (serial !== refreshSequence || busy || saved || !target) return;
+    // Never reinterpret a draft as a different unit or kind after a remote edit.
+    if (!same(target.mode, fresh.mode)) return;
+    if (fresh.zone !== target.zone && (previous || manual || attempt)) zoneChanged = true;
+    target = fresh;
+    if (!previous && !manual && !attempt) showMinute(localMinute(Date.now(), fresh.zone));
+    scheduleMidnight();
+    render();
+  } catch {
+    // Keep the user's draft visible. The save-time read still fails closed.
+  }
+}
+
 async function submit() {
   if (busy || saved) return;
   if (retryLoad) return load();
-  if (fields.hidden || !request || !mode) return;
+  if (fields.hidden || !request || !target) return;
   clearIssue();
+  if (zoneChanged) {
+    zoneChanged = false;
+    return explain("zoneChanged", lastInput);
+  }
   const value = parseNumber(amount.value);
   const date = day.value.trim();
   const minute = time.value.trim();
   if (!Number.isFinite(value)) return explain("badNumber", amount, true);
-  if (mode.kind === "sum" && value <= 0) return explain("positive", amount, true);
+  if (target.mode.kind === "sum" && value <= 0) return explain("positive", amount, true);
   if (!validDay(date)) return explain("badDate", day, true);
   if (!clock.test(minute)) return explain("badTime", time, true);
   if (note.value.length > note.maxLength) return explain("longNote", note, true);
 
   busy = "saving";
+  refreshSequence++;
   render();
   try {
-    // A lost reply may mean the write already succeeded. Replay the entire entry,
-    // including its exact timestamps; keep the ID even if the draft changes.
-    if (!attempt || attempt.value !== value || attempt.day !== date || attempt.time !== minute || attempt.note !== note.value) {
-      const retained = previous?.day === date && previous.time === minute ? previous.at : null;
-      const zone = retained === null ? await entryZone() : "";
-      const now = Date.now();
-      const automatic = !previous && !manual;
-      if (automatic) showMinute(localMinute(now, zone));
-      const at = retained ?? (automatic ? now : effectiveTime(date, minute, zone));
-      if (at === null) { issue = "skippedTime"; return; }
-      attempt = {
-        version: 1, id: previous?.id ?? attempt?.id ?? newId(), goalId: request.goalId, resultId: request.resultId,
-        kind: mode.kind, day: automatic ? day.value : date, time: automatic ? time.value : minute,
-        at, value, note: note.value, revoked: false, createdAt: previous?.createdAt ?? now,
-        updatedAt: Math.max(now, previous?.updatedAt ?? 0),
-      };
+    // Recheck scope and the basis the user previewed; a lost acknowledgement
+    // may have added our exact draft already. saveEntry handles that idempotently.
+    const fresh = await readPosition(request);
+    const committed = attempt && same(fresh.entries.find(e => e.id === draftId), attempt);
+    if (!same(target.mode, fresh.mode) || (!committed && !same(target.entries, fresh.entries))) {
+      issue = "conflict"; return;
     }
+    if (fresh.zone !== target.zone) {
+      target = fresh;
+      if (!previous && !manual && !attempt) showMinute(localMinute(Date.now(), fresh.zone));
+      scheduleMidnight();
+      issue = "zoneChanged";
+      return;
+    }
+    target.calendar = fresh.calendar;
+    const proposed = draft(value, Date.now());
+    if (!proposed) { issue = "skippedTime"; return; }
+    try { previewEntry(target.mode, target.entries, proposed, target.calendar); }
+    catch { issue = "overflow"; return; }
+    attempt = proposed;
+    showMinute(attempt);
     // A dialog opened by a task panel inherits the task in the host context.
     await store.saveEntry(attempt, previous, nt.context.task);
     saved = true;
     await ui.close(true);
   } catch (e) {
-    const key = errorKey(e);
+    const key = entryError(e);
     issue = saved ? "saved" : key === "failed" ? "saveFailed" : key;
   } finally {
     busy = null;
     if (issue === "skippedTime") explain(issue, time, true);
+    else if (issue === "overflow") explain(issue, amount, true);
     else if (issue && !saved) explain(issue, lastInput);
     else {
       render();
@@ -209,22 +342,21 @@ async function submit() {
   }
 }
 
-function canRefresh() {
-  return !document.hidden && !fields.hidden && !busy && !previous && !manual && !attempt;
-}
-
-let refreshId = 0;
-async function resume() {
-  if (!canRefresh()) return;
-  const id = ++refreshId;
-  const zone = await entryZone();
-  if (id === refreshId && canRefresh()) showMinute(localMinute(Date.now(), zone));
+let midnight = 0;
+function scheduleMidnight() {
+  window.clearTimeout(midnight);
+  if (!target || document.hidden) return;
+  const now = Date.now();
+  const today = localMinute(now, target.zone).day;
+  midnight = window.setTimeout(refreshTarget, nextDayStart(today, now, target.zone) - now + 50);
 }
 
 fields.addEventListener("input", ({ target }) => {
   if (busy || saved) return;
   if (target === day || target === time) manual = true;
   clearIssue();
+  if (target === note) memo.querySelector("summary")!.textContent = note.value ? t.editNote : t.addNote;
+  else updatePreview();
 });
 fields.addEventListener("focusin", ({ target }) => {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) lastInput = target;
@@ -242,7 +374,9 @@ cancel.onclick = async () => {
   if (busy === "saving" || busy === "picking") return;
   try { await ui.close(saved ? true : null); } catch (e) { issue = saved ? "saved" : errorKey(e); render(); }
 };
-document.addEventListener("visibilitychange", resume);
-window.addEventListener("pageshow", event => { if (event.persisted) void resume(); });
-connect(main, ({ language }) => { t = entryStrings[language]; render(); });
+when.ontoggle = () => {
+  if (when.open && target && !previous && !manual && !attempt) showMinute(localMinute(Date.now(), target.zone));
+};
+window.addEventListener("pagehide", () => window.clearTimeout(midnight));
+connect(main, ({ language }) => { t = entryStrings[language]; render(); }, refreshTarget);
 void load();

@@ -476,7 +476,7 @@ async function matrix(host, frame, scene, check) {
             await Promise.resolve(); // let cached calendar labels render
             const root = document.documentElement;
             const main = document.querySelector("main");
-            const controls = [...main.querySelectorAll("button, nt-button, input, textarea, select, #advanced > summary")];
+            const controls = [...main.querySelectorAll("button, nt-button, input, textarea, select, #advanced > summary, #entry-fields summary")];
             let moreMenu;
             if (scene.startsWith("UX02 ·")) {
               const more = document.getElementById("more");
@@ -504,6 +504,23 @@ async function matrix(host, frame, scene, check) {
             const reachable = end ? end.getBoundingClientRect().bottom <= innerHeight + 1 : ["goal-next", "task-goal", "folder-goals"].includes(main.id);
             const scrolled = scrollY > 0;
             scrollTo(0, 0);
+            let quick;
+            if (scene.startsWith("UX05 ")) {
+              const buttons = [...main.querySelectorAll(".quick-entry")];
+              const targets = [...main.querySelectorAll(".focus-goal .tile,.focus-goal .step,#entry-fields :is(input,button,summary,textarea),#entry-save,#entry-cancel")];
+              if (buttons.length) targets.push(buttons[0], buttons.at(-1));
+              const missed = targets.filter(node => {
+                if (!node.matches("summary") && node.closest("details:not([open])")) return false;
+                node.scrollIntoView({ block: "center" });
+                const b = node.getBoundingClientRect();
+                return !node.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+              }).map(node => node.id || node.parentElement.id);
+              scrollTo(0, 0);
+              quick = { missed, count: buttons.length, label: buttons[0]?.innerText, open: main.querySelectorAll("details[open]").length,
+                current: main.querySelector("#entry-current")?.innerText, preview: main.querySelector("#entry-preview:not([hidden])")?.innerText,
+                when: main.querySelector("#entry-when summary")?.innerText, memo: main.querySelector("#entry-memo summary")?.innerText,
+                save: main.querySelector("#entry-save")?.innerText, control: main.querySelector("#entry-value")?.value };
+            }
             return {
               title: document.title, text, lang: root.lang, layout: main.dataset.layout, theme: main.dataset.theme,
               scheme: getComputedStyle(main).colorScheme, tooSmall, clipped, reachable, scrolled,
@@ -538,7 +555,7 @@ async function matrix(host, frame, scene, check) {
                 }).map(node => node.id),
               },
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
-              moreMenu,
+              moreMenu, quick,
               primary: [...main.querySelectorAll(".detail .primary")].map(node => ({ id: node.id, text: node.textContent,
                 bottom: node.getBoundingClientRect().bottom })),
             };
@@ -553,7 +570,8 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.theme, base, where);
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
-          assert.equal(state.subscriptions, state.editingGoal || (state.draft === null && !state.logging && !state.copying && !state.donePanel) ? 2 : 1, where);
+          // The log form now keeps its preview current via the same read-only data subscription as the board.
+          assert.equal(state.subscriptions, state.editingGoal || (state.draft === null && !state.copying && !state.donePanel) ? 2 : 1, where);
           if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
           else if (state.taskGoal) assert.equal(state.title, language === "zh" ? "事项目标" : "Task goal", where);
           else if (state.folderPanel) assert.equal(state.title, language === "zh" ? "关联目标" : "Linked goals", where);
@@ -1276,8 +1294,10 @@ async function logForm(host, id = "logEntry") {
 }
 async function fillEntry(form, value, day, time, note = "") {
   await form.fill("#entry-value", String(value));
+  if (!await form.isVisible("#entry-day")) await form.click("#entry-when summary");
   await form.fill("#entry-day", day);
   await form.fill("#entry-time", time);
+  if (!await form.isVisible("#entry-note")) await form.click("#entry-memo summary");
   await form.fill("#entry-note", note);
 }
 async function saveEntry(host, form) {
@@ -1310,17 +1330,21 @@ test("S06 sum: same day 60+90, double submit, undo/restore, preview, reload and 
   assert.match(await first.innerText("label[for=entry-value]"), /本次增加.*页/);
   await first.fill("#entry-value", "60");
   await first.evaluate(() => { mockNt.pickDate("2026-12-20"); mockNt.pickTime("00:15"); });
+  await first.click("#entry-when summary");
   await click(first, "pick-day");
   await click(first, "pick-time");
   await click(first, "pick-time"); // cancel keeps the previous selection
   assert.equal(await first.inputValue("#entry-time"), "00:15");
+  await first.click("#entry-memo summary");
   await first.fill("#entry-note", "<img src=private>\n第一章");
   await saveEntry(host, first);
   await waitScore(frame, "20%");
   const second = await logForm(host);
   await fillEntry(second, 90, "2026-12-20", "12:30");
+  assert.match(await second.innerText("#entry-preview"), /150 \/ 300 页 · 50%/);
   await saveEntry(host, second);
   await waitScore(frame, "50%");
+  assert.equal(await focus(frame), "logEntry");
   assert.match(await frame.innerText(".score-panel"), /150 \/ 300 页/);
   assert.equal(await frame.locator(".entry img").count(), 0);
   assert.deepEqual(await frame.locator(".entry-value").allTextContents(), ["+90 页", "+60 页"]);
@@ -1369,13 +1393,17 @@ test("S06 key result: 80 to 70 kg, older reading, edit time, revoke, restore and
   let frame = host.frame;
   const latest = await logForm(host, "logEntry-weigh");
   assert.match(await latest.innerText("label[for=entry-value]"), /当前读数.*kg/);
+  assert.equal(await latest.locator("#entry-increments").isHidden(), true);
   await fillEntry(latest, 75, "2026-12-22", "09:00");
+  assert.match(await latest.textContent("#entry-preview"), /75 \/ 70 kg · 50%/);
   await saveEntry(host, latest);
   await waitScore(frame, "50%");
   const backfill = await logForm(host, "logEntry-weigh");
-  await fillEntry(backfill, 78, "2026-12-19", "10:00");
+  await fillEntry(backfill, 78, "2026-12-19", "10:00", "原始读数");
+  assert.match(await backfill.innerText("#entry-preview"), /75 \/ 70 kg · 50%[\s\S]*最新值不会改变/);
   await saveEntry(host, backfill);
   await waitText(frame, "#result-weigh .basis", "75 / 70 kg");
+  assert.equal(await focus(frame), "logEntry-weigh");
   assert.deepEqual(await frame.locator(".entry-value").allInnerTexts(), ["75 kg", "78 kg"]);
   const [newer, older] = await entryRows(frame);
   await act(frame, `undoEntry-${newer.id}`);
@@ -1383,9 +1411,16 @@ test("S06 key result: 80 to 70 kg, older reading, edit time, revoke, restore and
   await act(frame, `restoreEntry-${newer.id}`);
   await waitScore(frame, "50%");
   const edit = await logForm(host, `editEntry-${older.id}`);
+  assert.equal(await edit.locator("details[open]").count(), 2);
+  assert.deepEqual(await edit.locator("#entry-day,#entry-time,#entry-note").evaluateAll(nodes => nodes.map(n => n.value)),
+    ["2026-12-19", "10:00", "原始读数"]);
   await edit.fill("#entry-day", "2026-12-22");
+  assert.match(await edit.textContent("#entry-preview"), /78 \/ 70 kg · 20%/);
   await saveEntry(host, edit);
   await waitScore(frame, "20%");
+  assert.equal(await focus(frame), `editEntry-${older.id}`);
+  const changed = (await entryRows(frame)).find(e => e.id === older.id);
+  assert.deepEqual([changed.at, changed.note, changed.createdAt], [Date.parse("2026-12-22T02:00Z"), older.note, older.createdAt]);
   await click(frame, "manage-weigh");
   const target = await open(host, "edit-weigh");
   await target.fill("#target", "60");
@@ -1414,7 +1449,8 @@ test("S06 invalid inputs, IME, local fallback, decimals, storage failure, lost r
   await form.fill("#entry-value", "1");
   await form.dispatchEvent("#entry-value", "keydown", { key: "Enter", isComposing: true });
   await form.dispatchEvent("#entry-value", "keydown", { key: "Enter", keyCode: 229 });
-  await form.press("#entry-value", "Tab");
+  await form.press("#entry-when summary", "Enter");
+  await form.press("#entry-when summary", "Tab");
   assert.equal(await focus(form), "entry-day");
   for (const bad of ["", "abc", "1e999", "0", "-0.3"]) {
     await form.fill("#entry-value", bad);
@@ -1423,6 +1459,8 @@ test("S06 invalid inputs, IME, local fallback, decimals, storage failure, lost r
     assert.equal(await form.isVisible("#entry-error"), true);
   }
   await fillEntry(form, 0.1, "2026-02-29", "25:61", "不丢草稿");
+  await form.click("#entry-when summary");
+  assert.equal(await form.isVisible("#entry-day"), false);
   await click(form, "entry-save");
   assert.equal(await focus(form), "entry-day");
   await form.fill("#entry-day", "2026-12-21");
@@ -1494,6 +1532,312 @@ test("S06 visual matrix: numeric detail, blank and long forms, many entries and 
   assert.equal(await edit.inputValue("#entry-value"), "1.5");
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
   t.diagnostic("5 additional S06 scenes × 48 contexts, 80 numeric entries");
+});
+
+test("UX05 overview measures three clicks with a preset and two with typing, then verifies undo and restore", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const clicks = [];
+  await page.exposeFunction("countEntryClick", (id, confirmed) => clicks.push([id, confirmed]));
+  const count = surface => surface.evaluate(() => document.addEventListener("click", e => {
+    if (!e.isTrusted) return;
+    const button = e.target.closest("button, nt-button, summary, input");
+    window.countEntryClick(button?.id || button?.textContent, mockNt.confirms.length);
+  }, true));
+  const latestGoal = createGoal("w", { ...normal, name: "体重", progress: scale }, 100);
+  const base = logRow("base", "2026-12-30", 120);
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  await seedData(frame, { "goal:q": reading, "goal:w": latestGoal, "goal:h": combo, "result:h:weigh": weigh, "entry:q:base": base });
+  await frame.waitForSelector("#quick-q");
+  assert.deepEqual(await frame.locator(".quick-entry").evaluateAll(nodes => nodes.map(node => node.id).sort()), ["quick-q", "quick-w"]);
+  assert.equal(await frame.locator(".tile .quick-entry").count(), 0);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await count(frame);
+  const form = await logForm(host, "quick-q");
+  await count(form);
+  assert.equal(await frame.locator(".detail").count(), 0);
+  assert.equal(await focus(form), "entry-value");
+  assert.equal(await form.locator("details[open]").count(), 0);
+  assert.match(await form.innerText("#entry-current"), /120 \/ 300 页 · 40%/);
+  assert.deepEqual(await form.locator("#entry-increments button").allTextContents(), ["+10", "+20", "+50"]);
+  await form.getByRole("button", { name: "+20 页" }).click();
+  assert.equal(await form.inputValue("#entry-value"), "20");
+  assert.match(await form.innerText("#entry-preview"), /140 \/ 300 页 · 47%/);
+  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
+  await click(form, "entry-save");
+  await idle(frame);
+  assert.deepEqual(clicks.splice(0), [["quick-q", 0], ["+20", 0], ["entry-save", 0]]);
+  await waitText(frame, "#goal-q", "140 / 300 页");
+  assert.equal(await frame.evaluate(() => mockNt.writes), 1);
+  assert.equal(await focus(frame), "quick-q");
+  assert.deepEqual((await snapshot(frame))["entry:q:base"], base);
+  const latest = await logForm(host, "quick-w");
+  await count(latest);
+  assert.equal(await focus(latest), "entry-value");
+  assert.equal(await latest.locator("#entry-increments button").count(), 0);
+  assert.match(await latest.getAttribute("#entry-value", "placeholder"), /现在是多少/);
+  await page.keyboard.type("75");
+  assert.match(await latest.innerText("#entry-preview"), /75 \/ 70 kg · 50%/);
+  await click(latest, "entry-save");
+  await idle(frame);
+  assert.deepEqual(clicks, [["quick-w", 0], ["entry-save", 0]]);
+  assert.equal(await focus(frame), "quick-w");
+  await waitText(frame, "#goal-w", "75 kg");
+  assert.deepEqual(await frame.evaluate(() => mockNt.confirms), []);
+  t.diagnostic("Trusted clicks: quick-q → +20 → save = 3; quick-w → type 75 → save = 2 (typing excluded); no confirmations");
+  await click(frame, "goal-q");
+  await waitScore(frame, "47%");
+  const rows = (await entryRows(frame)).filter(e => e.goalId === "q");
+  assert.equal(rows.length, 2);
+  const added = rows.find(row => row.id !== "base");
+  assert.equal(added.value, 20);
+  await act(frame, `undoEntry-${added.id}`);
+  await waitScore(frame, "40%");
+  await waitText(frame, ".score-panel", "120 / 300 页");
+  assert.equal((await entryRows(frame)).filter(row => row.goalId === "q" && !row.revoked).length, 1);
+  await act(frame, `restoreEntry-${added.id}`);
+  await waitScore(frame, "47%");
+  assert.equal((await entryRows(frame)).filter(row => row.goalId === "q").length, 2);
+});
+
+test("UX05 default timestamp follows the account zone across midnight without manual fields", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install({ time: new Date("2026-12-31T15:59:00Z") });
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  const daily = { ...pageMode, period: { unit: "day", target: 30 } };
+  await seedData(frame, { "goal:q": { ...reading, progress: daily }, "entry:q:y": logRow("y", "2026-12-31", 10) });
+  await frame.waitForSelector("#quick-q");
+  await click(frame, "quick-q");
+  const form = await host.openEntry();
+  await form.fill("#entry-value", "20");
+  assert.equal(await form.inputValue("#entry-day"), "2026-12-31");
+  assert.match(await form.innerText("#entry-preview"), /长期 30 \/ 300 页 · 10%.*今日 30 \/ 30 页/s);
+  await page.clock.fastForward(70_000);
+  await form.waitForFunction(() => document.querySelector("#entry-day").value === "2027-01-01");
+  assert.match(await form.innerText("#entry-preview"), /长期 30 \/ 300 页 · 10%.*今日 20 \/ 30 页/s);
+  await saveEntry(host, form);
+  const entries = (await entryRows(frame)).filter(e => e.id !== "y");
+  assert.equal(entries.length, 1);
+  assert.deepEqual([entries[0].day, entries[0].time], ["2027-01-01", "00:00"]);
+  await waitText(frame, "#goal-q", "今日 20 / 30 页");
+  assert.equal(await writes(frame), 1);
+});
+
+test("UX05 keyboard, back, editable increments, double save and lost reply across midnight never replay an entry", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install({ time: new Date("2026-12-31T15:59:00Z") });
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  await seedData(frame, { "goal:q": reading, "entry:q:y": logRow("y", "2026-12-31", 280), "focus:card": { ...pin, goalId: "q" } });
+  await frame.press(".focus-goal #goal-q", "Tab");
+  assert.equal(await focus(frame), "quick-q");
+  await page.keyboard.press("Enter");
+  const cancel = await host.openEntry();
+  await cancel.press("#entry-value", "Tab");
+  await page.keyboard.press("Space");
+  assert.equal(await cancel.inputValue("#entry-value"), "10");
+  await cancel.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.equal(await focus(frame), "quick-q");
+  assert.equal(await writes(frame), 0);
+  const form = await logForm(host, "quick-q");
+  await form.getByRole("button", { name: "+50 页" }).click();
+  await form.fill("#entry-value", "20");
+  assert.match(await form.innerText("#entry-preview"), /300 \/ 300 页 · 100%.*等待确认/s);
+  await form.evaluate(() => mockNt.failNext("entryReply"));
+  await form.evaluate(() => { const save = document.getElementById("entry-save"); save.click(); save.click(); });
+  await waitText(form, "#entry-error", "输入已保留");
+  const [saved] = (await entryRows(frame)).filter(e => e.id !== "y");
+  assert.deepEqual([saved.value, saved.day, saved.time], [20, "2026-12-31", "23:59"]);
+  await page.clock.fastForward(70_000);
+  await form.evaluate(() => mockNt.notify());
+  await waitText(form, "#entry-current", "300 / 300 页");
+  assert.match(await form.innerText("#entry-preview"), /300 \/ 300 页/);
+  await saveEntry(host, form);
+  assert.equal(await writes(frame), 1);
+  assert.deepEqual((await entryRows(frame)).filter(e => e.id !== "y"), [saved]);
+  await waitText(frame, "#goal-q .met", "等待确认");
+  assert.deepEqual((await snapshot(frame))["goal:q"], reading);
+});
+
+test("UX05 no quick log for tasks, unconfigured, composite, frozen, paused, invalid or scoped-out goals", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const done = completeGoal({ ...reading, id: "done" }, [], 200, { root: { entries: [{ id: "u", value: 300, at: 150 }] } });
+  const records = { ...metrics, "goal:a": normal, "goal:g": simple, "goal:paused": transition({ ...reading, id: "paused" }, "pause", 200),
+    "goal:done": done, "goal:old": transition({ ...reading, id: "old" }, "archive", 300), "link:a": actionLink("a", "q"),
+    "goal:bad": { ...reading, id: "bad" }, "entry:bad:k": { version: 999 } };
+  await seedData(frame, records);
+  await waitText(frame, "#goal-q", "数据不完整");
+  assert.equal(await frame.locator(".quick-entry").count(), 0);
+  for (const [status, id] of [["paused", "paused"], ["completed", "done"], ["archived", "old"]]) {
+    await frame.selectOption("#goal-filter", status);
+    await click(frame, `goal-${id}`);
+    assert.equal(await frame.locator("#logEntry").count(), 0);
+    await click(frame, "back");
+    assert.equal(await frame.locator(".quick-entry").count(), 0);
+  }
+  await frame.selectOption("#goal-filter", "active");
+  await native(frame, [a]);
+  const form = await logForm(host, "quick-q");
+  await form.fill("#entry-value", "20");
+  await native(frame, [], true);
+  await waitText(frame, "#goal-q", "数据不完整");
+  await click(form, "entry-save");
+  await waitText(form, "#entry-error", "读取范围");
+  assert.equal(await form.inputValue("#entry-value"), "20");
+  await click(form, "entry-cancel");
+  await idle(frame);
+  assert.equal(await frame.locator(".quick-entry").count(), 0);
+  await native(frame, [a]);
+  await frame.waitForSelector("#quick-q");
+  await seedData(frame, { ...metrics, "link:a": actionLink("a", "h", "weigh"), "entry:h:bad": { version: 999 } });
+  await waitText(frame, "#goal-h", "数据不完整");
+  await click(frame, "goal-h");
+  await frame.waitForSelector("#retry");
+  assert.equal(await frame.locator("#logEntry-weigh").count(), 0);
+  const detail = await host.openDetail("a");
+  await waitText(detail, ".detail-value", "数据不完整");
+  assert.equal(await detail.locator("#detail-log-entry").count(), 0);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UX05 manual backfill and editing the note preserve the original instant across midnight and retries", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.install({ time: new Date("2026-12-31T15:59:00Z") });
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  const recent = logRow("recent", "2026-12-30", 75, { kind: "latest", note: "原备注", at: Date.parse("2026-12-30T01:00:45.123Z") });
+  await seedData(frame, { "goal:q": { ...reading, name: "体重", progress: scale }, "entry:q:recent": recent });
+  const form = await logForm(host, "quick-q");
+  await fillEntry(form, 78, "2026-12-10", "07:30", "补记");
+  await page.clock.fastForward(70_000);
+  await form.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await form.evaluate(() => mockNt.failNext("set"));
+  await click(form, "entry-save");
+  await waitText(form, "#entry-error", "输入已保留");
+  assert.match(await form.innerText("#entry-preview"), /75 \/ 70 kg · 50%.*最新值不会改变/s);
+  assert.equal(await writes(frame), 0);
+  await saveEntry(host, form);
+  const old = (await entryRows(frame)).find(e => e.id !== "recent");
+  assert.deepEqual([old.at, old.day, old.time, old.note], [Date.parse("2026-12-09T23:30Z"), "2026-12-10", "07:30", "补记"]);
+  await click(frame, "goal-q");
+  await waitScore(frame, "50%");
+  const edit = await logForm(host, "editEntry-recent");
+  assert.equal(await edit.inputValue("#entry-note"), "原备注");
+  await edit.fill("#entry-note", "更正备注");
+  await saveEntry(host, edit);
+  const rows = await entryRows(frame);
+  assert.equal(rows.length, 2);
+  const corrected = rows.find(e => e.id === "recent");
+  assert.ok(corrected.updatedAt >= Date.parse("2026-12-31T16:00Z"));
+  assert.deepEqual(corrected, { ...recent, note: "更正备注", updatedAt: corrected.updatedAt });
+  assert.equal(await writes(frame), 2);
+});
+
+test("UX05 hides every numeric entry path while the same goal has an unfinished native recovery", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const pending = { version: 1, operationId: "op", folderId: "library", step: "verify",
+    link: { version: 1, taskId: "a", goalId: "q", resultId: null, role: "action", linkedAt: 120 } };
+  await native(frame, [a]);
+  await seedData(frame, { "goal:q": reading, "link:a": { ...rowLink("a", "action"), goalId: "q" }, "create:op": pending });
+  await frame.waitForSelector("#goal-q");
+  assert.equal(await frame.locator("#quick-q").count(), 0);
+  await click(frame, "goal-q");
+  await frame.waitForSelector(".recovery");
+  assert.equal(await frame.locator("#logEntry").count(), 0);
+  const detail = await host.openDetail("a");
+  await detail.waitForSelector(".detail-goal");
+  assert.equal(await detail.locator("#detail-log-entry").count(), 0);
+});
+
+test("UX05 packaged card and form: empty, preset, long edit, many goals, denial and keyboard-height save", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const scene = (surface, name, check) => matrix(host, surface, `UX05 ${name}`, (s, lang, where) => {
+    const zh = lang === "zh";
+    assert.deepEqual(s.quick.missed, [], where);
+    if (s.logging) {
+      assert.equal(s.quick.when, zh ? "修改时间" : "Change time", where);
+      assert.equal(s.quick.save, zh ? "保存" : "Save", where);
+    }
+    check(s.quick, zh, where);
+  });
+  await native(frame, [nativeRow("a", "ready")]);
+  const records = { "goal:q": reading, "link:a": actionLink("a", "q"), "focus:card": { ...pin, goalId: "q" },
+    "entry:q:base": logRow("base", "2026-12-29", 120) };
+  await seedData(frame, records);
+  await frame.waitForSelector(".focus-goal #quick-q");
+  await frame.waitForSelector(".focus-goal .step");
+  await scene(frame, "focus with native action", ({ count, label }, zh, where) => {
+    assert.equal(count, 1, where);
+    assert.equal(label.trim(), zh ? "记录进度" : "Log progress", where);
+  });
+  const form = await logForm(host, "quick-q");
+  await scene(form, "empty input", (q, zh, where) => {
+    assert.deepEqual([q.control, q.preview, q.open, q.memo], ["", undefined, 0, zh ? "添加备注" : "Add note"], where);
+    assert.match(q.current, /120 \/ 300 页 · 40%/, where);
+  });
+  await form.getByRole("button", { name: "+20 页" }).click();
+  await scene(form, "preset preview", (q, zh, where) => {
+    assert.equal(q.preview, `${zh ? "保存后" : "After saving"} · 140 / 300 页 · 47%`, where);
+    assert.equal(q.control, "20", where);
+  });
+  await click(form, "entry-cancel");
+  await idle(frame);
+  await native(frame, [], true);
+  await frame.waitForSelector("#retry");
+  await scene(frame, "denied", (q, _, where) => assert.equal(q.count, 0, where));
+  await native(frame, []);
+  const many = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`goal:m${i}`, { ...reading, id: `m${i}`, name: `${i} ${longName}` }]));
+  for (let i = 0; i < 100; i++) many[`entry:m50:x${i}`] = logRow(`x${i}`, "2026-12-29", 1, { goalId: "m50", note: "a".repeat(120) });
+  await seedData(frame, many);
+  await frame.waitForSelector("#quick-m50");
+  await scene(frame, "100 long titles", (q, _, where) => assert.equal(q.count, 100, where));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
+  const y = await frame.evaluate(() => { document.getElementById("quick-m50").scrollIntoView({ block: "center" }); return scrollY; });
+  assert.ok(y > 1000);
+  const cancel = await logForm(host, "quick-m50");
+  await cancel.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.equal(await focus(frame), "quick-m50");
+  assert.equal(await frame.evaluate(() => scrollY), y);
+  const short = await logForm(host, "quick-m50");
+  // Keeping the keyboard up shrinks both frames. The same opener now needs
+  // precisely the extra scroll required to bring its bottom into view.
+  const bottom = await frame.locator("#quick-m50").evaluate(n => n.getBoundingClientRect().bottom);
+  await page.setViewportSize({ width: 320, height: 180 });
+  await short.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await short.fill("#entry-value", "20");
+  assert.match(await short.innerText("#entry-preview"), /120 \/ 300 页 · 40%/);
+  await short.locator("#entry-save").scrollIntoViewIfNeeded();
+  assert.ok(await short.evaluate(() => {
+    const node = document.getElementById("entry-save");
+    const box = node.getBoundingClientRect();
+    return document.documentElement.scrollWidth <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
+      node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  }));
+  await click(short, "entry-save");
+  await idle(frame);
+  assert.equal(await focus(frame), "quick-m50");
+  assert.equal(await frame.evaluate(() => scrollY), y + Math.round(bottom - 180));
+  await waitText(frame, "#goal-m50", "120 / 300 页");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await click(frame, "goal-m50");
+  const edit = await logForm(host, "editEntry-x99");
+  await scene(edit, "long title and note", (q, zh, where) => {
+    assert.deepEqual([q.open, q.memo, q.control], [2, zh ? "修改备注" : "Edit note", "1"], where);
+    assert.match(q.preview, /120 \/ 300 页 · 40%/, where);
+  });
+  await edit.fill("#entry-day", "2026-01-01");
+  await saveEntry(host, edit);
+  assert.equal(await focus(frame), "editEntry-x99");
+  assert.equal((await entryRows(frame)).length, 101);
+  assert.equal(await writes(frame), 2);
+  t.diagnostic(`6 UX05 scenes × 48 contexts; 320 × 180 at 24px; Edge ${page.context().browser().version()}`);
 });
 
 const nextIds = frame => frame.locator(".step").evaluateAll(nodes => nodes.map(n => n.id.slice(5)));
@@ -1704,8 +2048,11 @@ test("S08 detail reuses both numeric modes, opens the exact goal, handles back, 
   const sum = await host.openEntry();
   await waitText(sum, "#entry-destination", reading.name);
   await fillEntry(sum, 60, "2026-12-21", "09:00");
+  assert.match(await sum.innerText("#entry-preview"), /60 \/ 300 页 · 20%/);
   await saveEntry(host, sum);
   await waitText(detail, ".detail-basis", "60 / 300 页");
+  await detail.waitForFunction(() => document.activeElement.id === "detail-log-entry");
+  await waitText(frame, "#goal-q", "60 / 300 页");
   assert.equal(await detail.textContent(".detail-value"), "20%");
   await detail.evaluate(() => mockNt.setContext({ task: "b" }));
   await waitText(detail, ".detail-result", weigh.title);
@@ -1713,8 +2060,11 @@ test("S08 detail reuses both numeric modes, opens the exact goal, handles back, 
   const latest = await host.openEntry();
   await waitText(latest, "#entry-destination", `${combo.name} · ${weigh.title}`);
   await fillEntry(latest, 75, "2026-12-21", "09:30");
+  assert.match(await latest.innerText("#entry-preview"), /75 \/ 70 kg · 50%/);
+  assert.equal(await latest.locator("#entry-increments button").count(), 0);
   await saveEntry(host, latest);
   await waitText(detail, ".detail-basis", "75 / 70 kg · 50%");
+  await detail.waitForFunction(() => document.activeElement.id === "detail-log-entry");
   assert.equal(await detail.textContent(".detail-value"), "25%");
   assert.deepEqual((await entryRows(frame)).map(e => [e.goalId, e.resultId, e.kind, e.value]),
     [["q", null, "sum", 60], ["h", "weigh", "latest", 75]]);

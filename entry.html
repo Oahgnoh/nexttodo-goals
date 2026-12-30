@@ -10,31 +10,40 @@
       <h1></h1>
       <p id="entry-destination" class="muted" role="status"></p>
       <div id="entry-fields" hidden>
+        <p id="entry-current"></p>
         <div class="entry-field">
           <label for="entry-value"></label>
-          <input id="entry-value" type="text" inputmode="decimal" autocomplete="off" aria-describedby="entry-help" required />
+          <input id="entry-value" type="text" inputmode="decimal" autocomplete="off" aria-describedby="entry-help" enterkeyhint="done" required />
+          <div id="entry-increments" hidden></div>
           <p id="entry-help" class="muted"></p>
         </div>
-        <div class="entry-when">
-          <div class="entry-field">
-            <label for="entry-day" data-text="day"></label>
-            <div class="input-line">
-              <input id="entry-day" type="text" placeholder="YYYY-MM-DD" autocomplete="off" required />
-              <button id="pick-day" type="button"><nt-icon name="calendar" aria-hidden="true"></nt-icon></button>
+        <p id="entry-preview" role="status" aria-atomic="true" hidden></p>
+        <details id="entry-when">
+          <summary data-text="changeTime"></summary>
+          <div class="entry-when">
+            <div class="entry-field">
+              <label for="entry-day" data-text="effectiveDay"></label>
+              <div class="input-line">
+                <input id="entry-day" type="text" placeholder="YYYY-MM-DD" autocomplete="off" required />
+                <button id="pick-day" type="button"><nt-icon name="calendar" aria-hidden="true"></nt-icon></button>
+              </div>
+            </div>
+            <div class="entry-field">
+              <label for="entry-time" data-text="time"></label>
+              <div class="input-line">
+                <input id="entry-time" type="text" placeholder="HH:MM" autocomplete="off" required />
+                <button id="pick-time" type="button"><nt-icon name="clock" aria-hidden="true"></nt-icon></button>
+              </div>
             </div>
           </div>
+        </details>
+        <details id="entry-memo">
+          <summary data-text="addNote"></summary>
           <div class="entry-field">
-            <label for="entry-time" data-text="time"></label>
-            <div class="input-line">
-              <input id="entry-time" type="text" placeholder="HH:MM" autocomplete="off" required />
-              <button id="pick-time" type="button"><nt-icon name="clock" aria-hidden="true"></nt-icon></button>
-            </div>
+            <label for="entry-note" data-text="note"></label>
+            <textarea id="entry-note" rows="2" maxlength="120"></textarea>
           </div>
-        </div>
-        <div class="entry-field">
-          <label for="entry-note" data-text="note"></label>
-          <textarea id="entry-note" rows="2" maxlength="120"></textarea>
-        </div>
+        </details>
       </div>
       <p id="entry-error" role="alert" hidden></p>
       <footer class="actions">

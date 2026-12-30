@@ -278,11 +278,11 @@ function resolveAllocation(goal: StagedGoal, child: unknown): Goal | undefined {
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
-  async function list(actionsOnly = false, detailTask?: string, includeFocus = false) {
-    // An unlinked detail costs one lookup. For a linked task we also need its
-    // siblings to score the goal, but never another goal's entries or journals.
+  async function list(actionsOnly = false, detailTask?: string, includeFocus = false, entryGoal?: string) {
+    // An unlinked detail costs one lookup. Entry dialogs and linked panels need
+    // the full goal, but no other goal's history. Journal keys lack the owner ID.
     const position = detailTask && await storage.get(linkPrefix + detailTask);
-    const only = detailTask && isLink(position, detailTask) ? position.goalId : undefined;
+    const only = entryGoal ?? (detailTask && isLink(position, detailTask) ? position.goalId : undefined);
     const allKeys = detailTask !== undefined && !only ? [] : await storage.keys();
     const choice = includeFocus && allKeys.includes(focusKey) ? await storage.get(focusKey) : undefined;
     const focus = isFocus(choice) ? choice : undefined;
@@ -290,7 +290,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     const hasTemplates = allKeys.some(key => key.startsWith("template:"));
     const copies = new Map<string, string>();
     const keys = allKeys.filter(key => only
-      ? key === prefix + only || key.startsWith(resultPrefix(only)) || key.startsWith(entryPrefix(only)) || key.startsWith(linkPrefix)
+      ? key === prefix + only || key.startsWith(resultPrefix(only)) || key.startsWith(entryPrefix(only)) || key.startsWith(linkPrefix) ||
+        key.startsWith(createPrefix)
       : key.startsWith(prefix) || key.startsWith("result:") || key.startsWith(linkPrefix) ||
         (focusedEntries && key.startsWith(focusedEntries)) ||
         (!actionsOnly && (key.startsWith(createPrefix) || key.startsWith("entry:"))));
@@ -309,8 +310,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (record === undefined) return; // Deleted between keys() and get().
       const key = keys[i];
       if (key.startsWith(createPrefix)) {
-        if (isPending(record, key.slice(createPrefix.length))) creates.push(record);
-        else invalid++;
+        if (!isPending(record, key.slice(createPrefix.length))) invalid++;
+        else if (!only || record.link.goalId === only) creates.push(record);
         return;
       }
       if (key.startsWith(linkPrefix)) {

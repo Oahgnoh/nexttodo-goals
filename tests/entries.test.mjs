@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createGoal, goalStore, progressOf, transition, completeGoal, reopenGoal } from "../src/goals.ts";
 import { groupLinks, inputsFor } from "../src/links.ts";
-import { parseNumber } from "../src/entries.ts";
+import { canAddEntry, increments, parseNumber, previewEntry } from "../src/entries.ts";
 
 const now = Date.parse("2026-12-20T08:00:00Z");
 const pages = { kind: "sum", start: 0, target: 300, unit: "页" };
@@ -15,6 +15,57 @@ const row = (id, value, target = book, hour = 8) => ({ version: 1, id, goalId: t
   resultId: target.goalId ? target.id : null, kind: target.progress.kind, day: "2026-12-20", time: `${String(hour).padStart(2, "0")}:00`,
   at: now + (hour - 8) * 3600000, value, note: "private note", revoked: false, createdAt: now, updatedAt: now });
 const conflict = { code: "conflict" };
+
+test("UX05 increments are for known accumulation units only, independent of the name or language", () => {
+  for (const unit of ["页", "Page", " pages "]) assert.deepEqual(increments({ ...pages, unit }), [10, 20, 50]);
+  assert.deepEqual(increments({ ...pages, unit: "分钟" }), [5, 15, 30]);
+  assert.deepEqual(increments({ ...pages, unit: "KM" }), [1, 3, 5]);
+  for (const mode of [weight, { ...weight, unit: "页" }, { ...pages, unit: "barrels" }]) assert.deepEqual(increments(mode), []);
+});
+
+test("UX05 only an active, complete numeric position accepts new entries; never infer a result", () => {
+  const ready = { state: "ready", achieved: true };
+  const allowed = (g, mode = g.progress) => canAddEntry(g, mode, ready, []);
+  assert.ok(allowed(book));
+  assert.ok(allowed(group, weight));
+  for (const g of [group, goal("tasks", { kind: "tasks" }), { ...book, progress: null }, transition(book, "pause", now),
+    transition(book, "archive", now), { ...book, status: "completed" }]) assert.equal(allowed(g), false);
+  assert.equal(canAddEntry(book, pages, { state: "incomplete" }, []), false);
+  assert.equal(canAddEntry(book, pages, ready, [{ link: { goalId: book.id } }]), false);
+  const link = { goalId: group.id, resultId: null, taskId: "lost", role: "action" };
+  const board = { byGoal: groupLinks([link]), tasks: new Map(), entries: new Map(), incomplete: new Set(), deleted: new Set() };
+  const allowedPart = () => {
+    const { score, parts } = progressOf(group, [weigh], inputsFor(group.id, board)).evaluation;
+    assert.equal(parts[0].state, "ready");
+    return canAddEntry(group, weight, score, []);
+  };
+  assert.equal(allowedPart(), false);
+  board.deleted.add("lost");
+  assert.equal(allowedPart(), true);
+  board.incomplete.add(group.id);
+  assert.equal(allowedPart(), false);
+});
+
+test("UX05 preview replaces an edited ID once, uses exact decimals and keeps the position's period separate", () => {
+  const calendar = { today: "2026-12-20", weekStart: "monday" };
+  const entries = [row("a", 120), { ...row("b", 30), revoked: true }];
+  const { score } = previewEntry(pages, entries, row("c", 20), calendar);
+  assert.deepEqual([score.current, score.percent, entries.length], [140, 47, 2]);
+  assert.equal(previewEntry(pages, entries, row("a", 90), calendar).score.current, 90);
+  const mode = { ...pages, target: 0.3, period: { unit: "day", target: 0.2 } };
+  const updated = previewEntry(mode, [{ ...row("a", 0.1), day: "2026-12-19" }], row("c", 0.2), calendar).score;
+  assert.deepEqual([updated.current, updated.percent, updated.period.current, updated.period.achieved], [0.3, 100, 0.2, true]);
+  assert.throws(() => previewEntry(pages, [row("a", Number.MAX_VALUE)], row("b", Number.MAX_VALUE), calendar));
+});
+
+test("UX05 preview of descending readings respects backdating, corrections, revocation and stable ID ties", () => {
+  const entries = [row("m", 75, weigh, 10), { ...row("r", 71, weigh, 12), revoked: true }];
+  for (const [id, hour, expected, superseded] of [["z", 9, 75, true], ["a", 10, 75, true], ["z", 10, 78, false], ["m", 8, 78, false]]) {
+    const proposal = previewEntry(weight, entries, row(id, 78, weigh, hour), { today: "2026-12-20", weekStart: "monday" });
+    assert.deepEqual([proposal.score.current, proposal.score.percent, proposal.superseded], [expected, expected === 75 ? 50 : 20, superseded]);
+  }
+  assert.equal(entries[0].value, 75);
+});
 
 function setup() {
   const data = new Map([["goal:book", book], ["goal:group", group], ["result:group:read", read], ["result:group:weigh", weigh]]);

@@ -1,6 +1,5 @@
 import type { Context, Nt } from "@nexttodo/plugin";
 import { goalStore } from "./goals";
-import { calendarZone } from "./entry-time";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 import { actionClock, annotateTasks, nextAction, type Action } from "./next";
@@ -28,12 +27,6 @@ export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;
 export const formatDate = (value: string) => nt.format.date(value).catch(() => value);
 
-// prefs.time_zone is the last device's zone for server notifications, not a user override.
-export async function entryZone() {
-  const fixed = await nt.data().then(data => data.prefs?.fixed_time_zone, () => undefined);
-  return calendarZone(fixed);
-}
-
 export function linkRequest(): { taskId: string; goalId?: string; resultId?: string | null } | undefined {
   const { place, task, args } = nt.context;
   if (place === "menu") return validId(task) ? { taskId: task } : undefined;
@@ -56,9 +49,9 @@ const observedDeletes = new Map<string, number>();
 let sequence = 0;
 export type Board = Awaited<ReturnType<typeof loadBoard>>;
 const periodic = (mode: Mode | ResultMode | null) => mode && "period" in mode && !!mode.period;
-export async function loadBoard(taskId?: string, actionsOnly = false) {
+export async function loadBoard(taskId?: string, actionsOnly = false, entryGoal?: string) {
   const detailTask = nt.context.place === "panel" && nt.context.id === "task-goal" ? nt.context.task ?? "" : undefined;
-  const snapshot = await store.list(actionsOnly, detailTask, nt.context.place === "page");
+  const snapshot = await store.list(actionsOnly, detailTask, nt.context.place === "page", entryGoal);
   const tasks = new Map<string, TaskView>();
   const deleted = new Set<string>();
   // A link dialog also previews the other direct links of an unconfigured goal.
@@ -75,7 +68,7 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
   const review = nt.context.place === "dialog" && nt.context.id === "review";
   const history = nt.context.place === "page" || review;
   // Even an empty review needs the user's week start, time zone and next midnight.
-  const daily = periods || review || history && snapshot.goals.some(g => g.progress && (g.start || g.due ||
+  const daily = !!entryGoal || periods || review || history && snapshot.goals.some(g => g.progress && (g.start || g.due ||
     snapshot.entries.has(g.id) || snapshot.results.has(g.id) || g.progress.kind === "tasks"));
   if (watched.size || daily) {
     const started = ++sequence;

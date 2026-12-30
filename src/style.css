@@ -55,6 +55,11 @@ header, .alert { justify-content: space-between; flex-wrap: wrap; }
 .focus-goal nt-card, .up-next nt-card { display: block; }
 .focus-goal nt-card { border-inline-start: 3px solid var(--nt-primary); }
 .focus-goal .step { border-top: 1px solid var(--nt-outline-variant); }
+.quick-entry {
+  width: 100%; min-height: 44px; padding: .45rem var(--gap); color: var(--nt-primary);
+  font-weight: 600; font-size: .9rem; border-top: 1px solid var(--nt-outline-variant);
+  border-radius: var(--nt-radius-small);
+}
 .focus-goal .step-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .overview .step-meta { flex-wrap: wrap; }
 .overview .step-owner { flex-basis: 5em; }

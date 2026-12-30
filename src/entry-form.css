@@ -3,8 +3,27 @@
 }
 #entry-form { max-width: 34rem; padding: var(--gap); line-height: 1.5; }
 #entry-form h1 { font-size: 1.35rem; }
-#entry-destination { margin-top: calc(-1 * var(--half)); }
+#entry-destination {
+  margin-top: calc(-1 * var(--half)); display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; overflow: hidden;
+}
 #entry-destination, #entry-help { font-size: .88rem; }
+#entry-fields { gap: var(--half); }
+#entry-current, #entry-preview { white-space: pre-line; font-size: .92rem; font-variant-numeric: tabular-nums; }
+#entry-current { font-weight: 500; }
+#entry-preview {
+  border-radius: var(--nt-radius-small); padding: var(--half) var(--gap); font-weight: 600;
+  color: var(--nt-on-primary-container); background: var(--nt-primary-container);
+}
+#entry-fields #entry-value { font-size: 1.25rem; }
+#entry-increments { display: flex; gap: var(--half); flex-wrap: wrap; }
+#entry-increments button {
+  flex: 1 1 3.5em; font-weight: 600; background-color: var(--nt-surface-container); border-radius: var(--nt-radius-button);
+}
+#entry-increments button:active { background-color: var(--nt-press); }
+#entry-fields details { border-top: 1px solid var(--nt-outline-variant); }
+#entry-fields summary { min-height: 44px; padding-block: .65em; color: var(--nt-primary); cursor: pointer; font-size: .9rem; }
+#entry-fields :is(summary, input, textarea):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 .entry-field { gap: var(--half); }
 #entry-fields :is(input, textarea) {
   width: 100%; min-width: 0; min-height: 46px; font: inherit; color: var(--nt-text);
@@ -20,5 +39,5 @@
 }
 @media (min-height: 360px) {
   #entry-form footer { position: sticky; bottom: 0; padding-block: var(--half); background: var(--nt-surface); }
-  #entry-fields :is(input, textarea, button), #entry-error { scroll-margin-bottom: 5rem; }
+  #entry-fields :is(input, textarea, button, summary), #entry-error { scroll-margin-bottom: 5rem; }
 }

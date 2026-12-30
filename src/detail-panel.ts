@@ -1,7 +1,7 @@
 import { progressOf } from "./goals";
 import { canCount, inputsFor, samePosition, type Link } from "./links";
 import { boardReader, connect, errorKey, showEntry, type Board } from "./host";
-import { isNumeric } from "./entries";
+import { canAddEntry, isNumeric } from "./entries";
 import { periodText } from "./period-view";
 import type { Score } from "./progress";
 import { strings } from "./strings";
@@ -30,7 +30,7 @@ function position() {
   const result = results[index];
   const mode = link.resultId === null ? goal.progress : result?.progress;
   const score = result ? evaluation.parts[index] : evaluation.score;
-  const canLog = isNumeric(mode) && goal.status === "active" && !goal.summary && !board.incomplete.has(goal.id);
+  const canLog = canAddEntry(goal, mode, evaluation.score, board.creates);
   return { task, link, goal, result, mode, score, total: evaluation.score, canLog };
 }
 
@@ -48,6 +48,10 @@ async function open(link: Link, log: boolean) {
     if (log) {
       await showEntry(t.logEntry, link.goalId, link.resultId);
       await refresh();
+      const after = position();
+      if (after && after.task.id === link.taskId && samePosition(after.link, link)) {
+        document.getElementById("detail-log-entry")?.focus({ preventScroll: true });
+      }
     } else await nt.ui.go("page", { id: "goals", item: link.goalId });
   } catch (error) {
     await nt.ui.toast(t[errorKey(error)]).catch(() => {});
