@@ -1,7 +1,7 @@
 import { progressOf } from "./goals";
 import { canCount, inputsFor, samePosition, type Link } from "./links";
 import { boardReader, connect, errorKey, showEntry, type Board } from "./host";
-import { canAddEntry, isNumeric } from "./entries";
+import { canAddEntry, entryAction, isNumeric } from "./entries";
 import { periodText } from "./period-view";
 import type { Score } from "./progress";
 import { strings } from "./strings";
@@ -30,8 +30,8 @@ function position() {
   const result = results[index];
   const mode = link.resultId === null ? goal.progress : result?.progress;
   const score = result ? evaluation.parts[index] : evaluation.score;
-  const canLog = canAddEntry(goal, mode, evaluation.score, board.creates);
-  return { task, link, goal, result, mode, score, total: evaluation.score, canLog };
+  const logLabel = canAddEntry(goal, mode, evaluation.score, board.creates) ? t[entryAction(mode, board.entries.get(goal.id), link.resultId)] : null;
+  return { task, link, goal, result, mode, score, total: evaluation.score, logLabel };
 }
 
 async function open(link: Link, log: boolean) {
@@ -41,12 +41,12 @@ async function open(link: Link, log: boolean) {
     // Never retarget a click after the task, link or scope changed.
     await refresh();
     const current = position();
-    if (!current || !samePosition(current.link, link) || (log && !current.canLog)) {
+    if (!current || !samePosition(current.link, link) || (log && !current.logLabel)) {
       await nt.ui.toast(t.unavailable);
       return;
     }
     if (log) {
-      await showEntry(t.logEntry, link.goalId, link.resultId);
+      await showEntry(current.logLabel!, link.goalId, link.resultId);
       await refresh();
       const after = position();
       if (after && after.task.id === link.taskId && samePosition(after.link, link)) {
@@ -65,7 +65,7 @@ function draw() {
     main.replaceChildren();
     return;
   }
-  const { task, link, goal, result, mode, score, total, canLog } = current;
+  const { task, link, goal, result, mode, score, total, logLabel } = current;
   const state = goal.archivedAt !== null ? t.archived : t[goal.status];
   const progress = goal.summary?.legacy?.result ?? (goal.progress || total.state === "incomplete" ? scoreText(total) : t.unconfigured);
   const heading = el("div", "detail-heading", icon("target"), el("h1", "detail-goal", goal.name));
@@ -83,8 +83,8 @@ function draw() {
   view.id = "view-goal";
   view.onclick = () => void open(link, false);
   const actions = el("div", "detail-actions", view);
-  if (canLog) {
-    const record = el("button", "detail-button", icon("plus"), t.logEntry);
+  if (logLabel) {
+    const record = el("button", "detail-button", icon("plus"), logLabel);
     record.id = "detail-log-entry";
     record.onclick = () => void open(link, true);
     actions.append(record);

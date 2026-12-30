@@ -100,6 +100,15 @@ const goalKey = (id: string) => `goal:${id}`;
 const resultKey = (row: Result) => `result:${row.goalId}:${row.id}`;
 const staged = (plan: Plan) => ({ ...plan, copying: true });
 
+// The normal editor only needs to know whether to offer the library. Leave
+// loading, sorting and previewing the entire collection to the template form.
+export async function hasUsableTemplate(storage: Pick<Nt["storage"], "keys" | "get">) {
+  for (const key of await storage.keys()) {
+    if (key.startsWith("template:") && validPlan(await storage.get(key), key.slice("template:".length))) return true;
+  }
+  return false;
+}
+
 export function templateStore(storage: Nt["storage"]) {
   const goals = goalStore(storage);
 

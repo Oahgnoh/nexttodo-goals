@@ -5,11 +5,11 @@ import type { Mode, ResultMode, Score } from "./progress";
 
 const zh = {
   time: (n: number, total: number) => `时间进度 · 已过 ${n} / ${total} 天`,
-  rule: "均匀推进：起止日都算在内，只计已过整天。结果与时间相差不超过 10 个百分点为正常。",
-  dates: "均匀推进需要开始和截止日期，暂不比较。", sameDay: "同日目标不比较进度。",
+  rule: "按时间判断进度：起止日都算在内，只计已过整天。实际进度与时间进度相差不超过 10 个百分点为正常。",
+  dates: "按时间判断进度需要开始和截止日期，暂不比较。", sameDay: "同日目标不比较进度。",
   upcoming: "尚未开始", overdue: "已逾期", near: "临近截止", stalled: "停滞",
   ahead: "领先", behind: "落后", onTrack: "正常", points: "个百分点",
-  milestones: (n: number) => `${n} 个里程碑到期未达`, due: "今日到期，尚未达成", late: "已逾期，尚未达成",
+  milestones: (n: number) => `${n} 个子目标到期未完成`, due: "今日到期，尚未完成", late: "已逾期，尚未完成",
   days: (n: number) => `含今天还剩 ${n} 天`,
   idle: (date: string, n: number) => `最近进展 ${date}，已连续 ${n} 个完整自然日无进展。`,
   tasks: (_n: number) => "项", times: "次", daysUnit: "天", remaining: "还剩", decrease: "还需减少", rounded: "向上取整",
@@ -17,11 +17,11 @@ const zh = {
 };
 const en: typeof zh = {
   time: (n, total) => `Time elapsed · ${n} / ${total} days`,
-  rule: "Even pace counts full days elapsed, with both dates in the total. A gap of up to 10 percentage points either way is on track.",
-  dates: "Even pace needs both a start and a due date to compare progress.", sameDay: "No pace comparison for a single-day goal.",
+  rule: "Compare with elapsed time: count full days elapsed and include both dates in the total. A gap of up to 10 percentage points either way is on track.",
+  dates: "Set a start and a due date to compare progress with elapsed time.", sameDay: "No time comparison for a single-day goal.",
   upcoming: "Not started", overdue: "Overdue", near: "Due soon", stalled: "Stalled",
   ahead: "Ahead", behind: "Behind", onTrack: "On track", points: "percentage points",
-  milestones: n => `${n} unmet milestone${n === 1 ? "" : "s"} due`, due: "Not reached · deadline is today", late: "Overdue, not reached",
+  milestones: n => `${n} unfinished subgoal${n === 1 ? "" : "s"} due`, due: "Incomplete · deadline is today", late: "Overdue and incomplete",
   days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
   idle: (date, n) => `Last progress: ${date}. No progress for ${n} full calendar days.`,
   tasks: n => n === 1 ? "task" : "tasks", times: "times", daysUnit: "days", remaining: "Remaining:", decrease: "Decrease needed:", rounded: "rounded up",

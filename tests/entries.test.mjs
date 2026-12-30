@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createGoal, goalStore, progressOf, transition, completeGoal, reopenGoal } from "../src/goals.ts";
 import { groupLinks, inputsFor } from "../src/links.ts";
-import { canAddEntry, increments, parseNumber, previewEntry } from "../src/entries.ts";
+import { canAddEntry, entryAction, increments, parseNumber, previewEntry } from "../src/entries.ts";
+import { strings } from "../src/strings.ts";
 
 const now = Date.parse("2026-12-20T08:00:00Z");
 const pages = { kind: "sum", start: 0, target: 300, unit: "页" };
@@ -15,6 +16,20 @@ const row = (id, value, target = book, hour = 8) => ({ version: 1, id, goalId: t
   resultId: target.goalId ? target.id : null, kind: target.progress.kind, day: "2026-12-20", time: `${String(hour).padStart(2, "0")}:00`,
   at: now + (hour - 8) * 3600000, value, note: "private note", revoked: false, createdAt: now, updatedAt: now });
 const conflict = { code: "conflict" };
+
+test("UX06 first entry is scoped to the position, not the total, other subgoals or revoked amounts", () => {
+  const history = [row("a", 75, weigh)];
+  assert.equal(entryAction(pages, history, read.id), "firstEntry");
+  assert.equal(entryAction(weight), "updateValue");
+  assert.equal(entryAction(weight, history, weigh.id), "updateValue");
+  history.push({ ...row("b", 20, read), revoked: true });
+  assert.equal(entryAction(pages, history, read.id), "recordProgress");
+  for (const t of Object.values(strings)) {
+    assert.equal(t[entryAction(pages, [row("x", 20)])], t.logEntry);
+    assert.notEqual(t[entryAction(pages)], t.logEntry);
+    assert.equal(t[entryAction(weight)], t.latest);
+  }
+});
 
 test("UX05 increments are for known accumulation units only, independent of the name or language", () => {
   for (const unit of ["页", "Page", " pages "]) assert.deepEqual(increments({ ...pages, unit }), [10, 20, 50]);

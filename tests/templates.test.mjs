@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, editGoal, goalStore, progressOf, transition } from "../src/goals.ts";
-import { dateAnchor, makePlan, previewDates, structureOf, templateStore } from "../src/templates.ts";
+import { dateAnchor, hasUsableTemplate, makePlan, previewDates, structureOf, templateStore } from "../src/templates.ts";
 
 const sum = { kind: "sum", start: 10, target: 300, unit: "页", wholeUnits: true, period: { unit: "week", target: 20 } };
 const fields = { name: "读书", start: "2024-02-28", due: "2024-03-04", description: "每晚阅读", icon: "book", color: "green",
@@ -29,6 +29,23 @@ function fixture() {
     set: async (key, v) => change(key, v), remove: async key => change(key) };
   return { db, writes, fail, goals: goalStore(storage), repo: templateStore(storage), reload: () => templateStore(storage) };
 }
+
+test("UX06 new goal offers only usable templates and stops reading at the first valid definition", async () => {
+  const { db } = fixture();
+  const reads = [];
+  const storage = { keys: async () => [...db.keys()], get: async key => { reads.push(key); return structuredClone(db.get(key)); } };
+  assert.equal(await hasUsableTemplate(storage), false);
+  assert.deepEqual(reads, []);
+  db.set("template:old", { version: 999 });
+  db.set("template:other", plan()); // mismatched id
+  assert.equal(await hasUsableTemplate(storage), false);
+  reads.length = 0;
+  db.set("template:new0", plan());
+  db.set("template:later0", plan(source, "later"));
+  assert.equal(await hasUsableTemplate(storage), true);
+  assert.deepEqual(reads, ["template:old", "template:other", "template:new0"]);
+  assert.deepEqual(db.get("template:old"), { version: 999 });
+});
 
 test("S13 copies only the displayed definition, resetting milestones, notes, entries and archived status", async () => {
   const { db, repo, goals } = fixture();

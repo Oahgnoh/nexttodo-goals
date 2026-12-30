@@ -5,7 +5,9 @@
 }
 #fields select:focus-visible, #whole:focus-visible, #advanced summary:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 .method-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half); margin-top: var(--half); }
-#change-mode { color: var(--nt-primary); padding-inline: var(--half); border-radius: var(--nt-radius-small); font-size: .9rem; }
+#templates, #change-mode { color: var(--nt-primary); padding-inline: var(--half); border-radius: var(--nt-radius-small); font-size: .9rem; }
+#templates { justify-self: start; background: var(--nt-surface-container); }
+#templates[hidden] + label { margin-top: 0; }
 #advanced { margin-top: var(--half); border-top: 1px solid var(--nt-outline-variant); min-width: 0; }
 #advanced summary { cursor: pointer; color: var(--nt-primary); min-height: 44px; line-height: 1.5; padding: .75rem 0; }
 #settings-hint { font-size: .84rem; margin-inline-start: var(--half); }

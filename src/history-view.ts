@@ -5,26 +5,26 @@ import { dailyHistory, historyWindow, plot, seriesFor, type DayPoint, type Evide
 import "./history.css";
 
 const zh = {
-  title: "进度趋势与历史", source: "查看结果", range: "时间范围", all: "全部", recent: (n: number) => `近 ${n} 天`,
+  title: "趋势与历史", source: "查看子目标", range: "时间范围", all: "全部", recent: (n: number) => `近 ${n} 天`,
   empty: "无可用记录", incomplete: "部分来源不可用，无法确认的记录不计入。", timeline: "按日明细",
-  sum: "累计量", latest: "当日最新值", frequency: "每日完成次数", days: "完成天数", tasks: "每日完成事项", milestone: "里程碑",
-  sumNote: "从起点累加有效增量，含范围之前的记录。日期按录入时的归属日。",
+  sum: "累计数量", latest: "当日最新值", frequency: "每日打卡次数", days: "打卡天数", tasks: "每日完成事项", milestone: "手动完成",
+  sumNote: "从起点累计有效增量，含范围之前的记录。日期按录入时的归属日。",
   latestNote: "按记录归属日取最后一次有效读数。同一时刻按记录 ID 决定。",
-  frequencyNote: "按当前计分关联的实际完成日计次，含关联前的记录。排期日不决定归属。",
-  daysNote: "按实际完成日去重。当前计分事项同日完成多次也只算一天，含关联前的记录。",
-  tasksNote: "仅统计当前计分、仍为已完成且有完成时间的一次性事项。",
-  milestoneNote: "仅显示当前保留的手动达成时间。",
-  basis: "只标有记录的日期，不按当前目标值或权重推算历史百分比。",
+  frequencyNote: "只统计当前计入进度的事项，含关联前的记录。按实际完成日计次，不按排期日。",
+  daysNote: "按实际完成日去重。计入进度的事项同日完成多次也只算一天，含关联前的记录。",
+  tasksNote: "仅统计当前计入进度、仍为已完成且有完成时间的一次性事项。",
+  milestoneNote: "仅显示当前保留的手动完成时间。",
+  basis: "只标有记录的日期，不按当前目标值或进度占比推算历史百分比。",
   frozen: "以下按现有来源重算，不是当时冻结的摘要。", sparse: "密集日期按列保留最高与最低值，明细列出全部记录。",
   max: "最高", min: "最低", last: "最近记录", total: "范围合计", added: "当日增加", count: "次", day: "天", item: "项",
-  reached: "标记达成", edited: "已更新", picked: "当日最新", due: "排期", occurrence: "序号", entries: (n: number) => `${n} 条来源`,
+  reached: "已手动完成", edited: "已更新", picked: "当日最新", due: "排期", occurrence: "序号", entries: (n: number) => `${n} 条来源`,
   newer: "较新日期", older: "较早日期", before: "上一组来源", after: "下一组来源", detail: "来源明细",
 };
 const en: typeof zh = {
-  title: "Progress & history", source: "Key result", range: "Date range", all: "All", recent: n => `${n} days`,
+  title: "Trends & history", source: "Subgoal", range: "Date range", all: "All", recent: n => `${n} days`,
   empty: "No records available", incomplete: "Some sources are unavailable. Unverified records are excluded.", timeline: "Daily timeline",
-  sum: "Running total", latest: "Last reading each day", frequency: "Completions per day", days: "Days completed",
-  tasks: "Tasks completed per day", milestone: "Milestone",
+  sum: "Running total", latest: "Last reading each day", frequency: "Check-ins per day", days: "Check-in days",
+  tasks: "Tasks completed per day", milestone: "Manual completion",
   sumNote: "Adds valid amounts to the starting value, including earlier days. Uses the day saved on each entry.",
   latestNote: "Last valid reading for each saved day. The entry ID breaks ties at the same instant.",
   frequencyNote: "Actual completion dates for current counted links, including earlier records. Scheduled dates do not count.",
@@ -34,7 +34,7 @@ const en: typeof zh = {
   basis: "Only recorded days are plotted. Current targets and weights never stand in for past percentages.",
   frozen: "Rebuilt from available records, separate from the frozen snapshot.", sparse: "Dense dates show column highs and lows. All records are listed below.",
   max: "High", min: "Low", last: "Last recorded", total: "Range total", added: "Added", count: "times", day: "days", item: "tasks",
-  reached: "Marked reached", edited: "Updated", picked: "Last that day", due: "Scheduled", occurrence: "No.", entries: n => `${n} source${n === 1 ? "" : "s"}`,
+  reached: "Completed manually", edited: "Updated", picked: "Last that day", due: "Scheduled", occurrence: "No.", entries: n => `${n} source${n === 1 ? "" : "s"}`,
   newer: "Newer dates", older: "Older dates", before: "Previous sources", after: "Next sources", detail: "Source details",
 };
 

@@ -14,6 +14,7 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 // Only the creation dialog needs the native writer. Board recovery uses storage only.
 export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTime" | "pickTask" | "pickFolder" | "open"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
+export const showReview = (title: string) => ui.dialog("review", { title });
 export function showEntry(title: string, goalId: string, resultId: string | null, entryId?: string) {
   const args: Record<string, string | null> = { goalId, resultId };
   if (entryId) args.entryId = entryId;

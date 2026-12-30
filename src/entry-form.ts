@@ -1,4 +1,4 @@
-import { canAddEntry, increments, isNumeric, parseNumber, previewEntry, type Entry } from "./entries";
+import { canAddEntry, entryAction, increments, isNumeric, parseNumber, previewEntry, type Entry } from "./entries";
 import { effectiveTime, localMinute, nextDayStart } from "./entry-time";
 import { entryStrings, type EntryKey } from "./entry-strings";
 import { progressOf, same, validDay } from "./goals";
@@ -137,7 +137,7 @@ function showPresets() {
 }
 
 function render() {
-  document.title = request?.entryId ? t.editEntry : t.logEntry;
+  document.title = request?.entryId ? t.editEntry : target ? t[entryAction(target.mode, target.entries, request?.resultId)] : t.logEntry;
   main.querySelector("h1")!.textContent = document.title;
   for (const node of fields.querySelectorAll<HTMLElement>("[data-text]")) {
     node.textContent = t[node.dataset.text as EntryKey];

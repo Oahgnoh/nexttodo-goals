@@ -1,7 +1,8 @@
 import { createGoal, editGoal, same, validDay, validate, type Goal, type GoalFields } from "./goals";
 import { connect, dialogArgs, errorKey, loadBoard, newId, store, ui, type Board } from "./host";
 import { TaskGuide } from "./task-guide";
-import { inputsFor } from "./links";
+import { inputsFor, validId } from "./links";
+import { hasUsableTemplate } from "./templates";
 import { validPeriod, type Period } from "./periods";
 import { measure, type Input, type Mode, type Result, type ResultMode } from "./progress";
 import { isNumeric as numeric, parseNumber, type Entry } from "./entries";
@@ -11,6 +12,7 @@ import "./editor.css";
 
 const main = document.querySelector("main")!;
 const fields = document.querySelector<HTMLElement>("#fields")!;
+const templates = document.querySelector<HTMLButtonElement>("#templates")!;
 const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
 const start = document.querySelector<HTMLInputElement>("#start")!;
@@ -55,9 +57,19 @@ async function refreshLinks() {
   if (read === generation) labels();
 }
 
+const args = dialogArgs();
+const creating = args && typeof args === "object" && !Array.isArray(args) && args.newGoal === true &&
+  typeof args.hasTemplates === "boolean" && args.goalId === undefined ? args : undefined;
+const draft = creating?.draft as ReturnType<typeof captureDraft> | null | undefined;
+
 // Parse once so retries use the same IDs. Malformed dialog arguments must not start a new goal.
 function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resultId?: string; create: boolean; setup?: boolean } | null {
   if (args == null) return { goalId: newId(), create: true };
+  if (creating) {
+    if (draft === null) return { goalId: newId(), create: true };
+    return draft && validId(draft.id) && draft.current && draft.manual && draft.repeat && draft.appearance ?
+      { goalId: draft.id, create: true } : null;
+  }
   if (typeof args === "string" && args.trim()) return { goalId: args, create: false };
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const { goalId, resultId } = args;
@@ -67,7 +79,7 @@ function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resu
   return typeof resultId === "string" && resultId.trim() ? { goalId, resultId, create: false } : null;
 }
 
-const request = requestFor(dialogArgs());
+const request = requestFor(args);
 const isResult = !!request?.resultId;
 const kinds = isResult ? ["milestone", "tasks", "number", "frequency"] : ["", "tasks", "number", "frequency", "results"];
 for (const kind of kinds) mode.add(new Option("", kind));
@@ -105,6 +117,54 @@ let manualDraft = amounts();
 let repeatDraft = { value: "", period: "week", quota: "" };
 let showingRepeat = false;
 let baselineEdited = false;
+
+// Preserve raw input (including unfinished numbers/dates) and both sets of
+// hidden period fields. Do not turn a preview into a validated storage row.
+function captureDraft(id: string) {
+  return { id, name: name.value, description: description.value, start: start.value, due: due.value,
+    pace: pace.value, appearance, mode: mode.value, kind: numberKind.value, baseline: baseline.value,
+    baselineEdited, unit: unit.value, whole: whole.checked, countBy: countBy.value, advanced: advanced.open,
+    current: amounts(), manual: manualDraft, repeat: repeatDraft, attempt: lastAttempt ?? null };
+}
+
+function restoreDraft(value: ReturnType<typeof captureDraft>) {
+  name.value = value.name;
+  description.value = value.description;
+  start.value = value.start;
+  due.value = value.due;
+  pace.value = value.pace;
+  appearance = value.appearance;
+  mode.value = value.mode;
+  numberKind.value = value.kind;
+  baseline.value = value.baseline;
+  baselineEdited = value.baselineEdited;
+  unit.value = value.unit;
+  whole.checked = value.whole;
+  countBy.value = value.countBy;
+  advanced.open = value.advanced;
+  showingRepeat = mode.value === "frequency";
+  manualDraft = value.manual;
+  repeatDraft = value.repeat;
+  target.value = value.current.value;
+  period.value = value.current.period;
+  quota.value = value.current.quota;
+  lastAttempt = value.attempt ?? undefined;
+}
+
+templates.onclick = async () => {
+  if (!request || !creating || pending || saved || templates.hidden) return;
+  const templateDraft = captureDraft(request.goalId);
+  // Both the result and the return arguments must fit the host's 100 KB cap.
+  const returning = { newGoal: true, hasTemplates: false, draft: templateDraft };
+  if (new Blob([JSON.stringify(returning)]).size > 100_000) {
+    issue = "draftTooLarge";
+    return explain(templates);
+  }
+  pending = true;
+  templates.disabled = true;
+  try { await ui.close({ templateDraft }); }
+  catch (e) { pending = false; issue = errorKey(e); explain(templates); }
+};
 
 function chooseMethod() {
   const frequency = mode.value === "frequency";
@@ -319,6 +379,15 @@ async function load() {
   loading = true;
   try {
     if (!request) { issue = "missing"; return; }
+    if (creating) {
+      if (draft) restoreDraft(draft);
+      // Invalid or concurrently removed templates are not a reason to block
+      // ordinary creation, nor should they advertise a usable library.
+      if (creating.hasTemplates) {
+        try { templates.hidden = !await hasUsableTemplate(nt.storage); }
+        catch (e) { issue = errorKey(e); }
+      }
+    }
     if (request.resultId || !request.create) {
       const owner = await store.get(request.goalId);
       if (!owner) { issue = "missing"; return; }
@@ -362,7 +431,16 @@ async function load() {
     if (previous && !configured) await refreshLinks();
     originalDraft = draftKey();
     fields.hidden = false;
-    if (!request.setup || configured) name.focus();
+    if (request.create && !isResult) {
+      // With no templates left, this form can render before the host focuses
+      // its sandbox. Restore the opener (or name) once, without stealing focus.
+      const initial = draft && !templates.hidden ? templates : name;
+      const focusInitial = () => {
+        if (document.activeElement === document.body) initial.focus();
+      };
+      if (document.hasFocus()) focusInitial();
+      else window.addEventListener("focus", focusInitial, { once: true });
+    } else if (!request.setup || configured) name.focus();
   } catch (e) {
     issue = errorKey(e);
   } finally {

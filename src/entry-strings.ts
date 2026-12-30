@@ -14,8 +14,8 @@ const zh = {
   skippedTime: "当前时区无法使用这个日期和时间，请调整后重试。",
   manual: "此设备不支持选择器，请手动输入。",
   pausedGoal: "目标已暂停。请先恢复进行，再添加记录。", revoked: "这条记录已撤销，请先恢复再编辑。",
-  missing: "找不到目标、结果或记录，请返回重新选择。",
-  conflict: "目标、结果或记录已更改，请重新打开查看。未覆盖已有内容。",
+  missing: "找不到目标、子目标或记录，请返回重新选择。",
+  conflict: "目标、子目标或记录已更改，请重新打开查看。未覆盖已有内容。",
 };
 
 const en: typeof zh = {
@@ -32,8 +32,8 @@ const en: typeof zh = {
   skippedTime: "That date and time aren't available in this time zone. Choose another time.",
   manual: "The picker isn't available on this device. Enter the value manually.",
   pausedGoal: "Resume this goal before adding an entry.", revoked: "This entry was undone. Restore it before editing.",
-  missing: "Goal, result or entry not found. Go back and select it again.",
-  conflict: "The goal, result or entry changed. Reopen it to review the changes. Nothing was overwritten.",
+  missing: "Goal, subgoal or entry not found. Go back and select it again.",
+  conflict: "The goal, subgoal or entry changed. Reopen it to review the changes. Nothing was overwritten.",
 };
 
 export const entryStrings = { zh: { ...strings.zh, ...zh }, en: { ...strings.en, ...en } };

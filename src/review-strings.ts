@@ -1,12 +1,14 @@
+import { strings } from "./strings";
+
 const zh = {
-  title: "目标复盘", current: "回到本期", week: "周", month: "月", year: "年", period: "复盘周期",
+  title: strings.zh.goalReview, current: "回到本期", week: "周", month: "月", year: "年", period: "复盘周期",
   prev: "上一期", next: "下一期", date: "选择日期", monday: "周一开始", sunday: "周日开始",
   records: "本期进展", more: "显示更多目标", journal: "本期复盘", note: "简短复盘（最多 400 字）", step: "下一步（最多 200 字）",
   reload: "重新读取", save: "保存复盘", close: "关闭", empty: "本期无可用记录。", partial: "部分来源不可用，仅统计可核实的记录。",
   denied: "无法读取宿主数据，使用设备时区和周一作为周起始日。可重新读取。", unreadable: "复盘格式无法识别，原数据已保留。",
   withRecords: "有记录", completed: "确认达成", stalled: "当前停滞", gap: "期末空档", days: "天", times: "次", tasks: "项",
   recordedDays: (n: number) => `共 ${n} 个记录日`, idle: (n: number) => `${n} 个完整自然日`,
-  sum: "期间新增", latest: "期内末次读数", milestone: "里程碑达成", frequency: "完成", oneOff: "完成事项",
+  sum: "期间新增", latest: "期内末次读数", milestone: "已手动完成", frequency: "打卡", oneOff: "完成事项",
   basis: "按目标计数，展开各项可核对时间线。只统计本期有效记录，读数变化不一定代表进步。达成以保留的确认时间为准。",
   now: "当前停滞沿用目标健康判断：有可靠进展时间，此后至少 7 个完整自然日无进展。",
   past: "期末空档指有过记录、到期末至少 7 个完整自然日没有新记录。没有当时的健康快照，不推断当时是否停滞。",
@@ -20,14 +22,14 @@ const zh = {
   requested: "已请求系统保存，请在设备上确认结果。", notSaved: "保存未确认，可能已取消或未获授权。",
 };
 const en: typeof zh = {
-  title: "Goal review", current: "Current period", week: "Week", month: "Month", year: "Year", period: "Period",
+  title: strings.en.goalReview, current: "Current period", week: "Week", month: "Month", year: "Year", period: "Period",
   prev: "Previous period", next: "Next period", date: "Choose a date", monday: "Weeks start Monday", sunday: "Weeks start Sunday",
   records: "Period activity", more: "Show more goals", journal: "Period notes", note: "Reflection (up to 400 characters)", step: "Next step (up to 200 characters)",
   reload: "Reload", save: "Save review", close: "Close", empty: "No records available for this period.", partial: "Some sources are unavailable. Only verified records are included.",
   denied: "Host data unavailable. Using device time and a Monday start. Reload to retry.", unreadable: "Unrecognized review format. The original was kept.",
   withRecords: "Recorded", completed: "Confirmed", stalled: "Stalled now", gap: "End gaps", days: "days", times: "times", tasks: "tasks",
   recordedDays: n => `${n} recorded day${n === 1 ? "" : "s"}`, idle: n => `${n} full days`,
-  sum: "Added", latest: "Last reading", milestone: "Milestone reached", frequency: "Completed", oneOff: "Tasks done",
+  sum: "Added", latest: "Last reading", milestone: "Completed manually", frequency: "Check-ins", oneOff: "Tasks done",
   basis: "Counts are per goal. Expand a metric to check the daily values. Only valid records in the period count; readings can move either way. Confirmations use retained dates.",
   now: "Stalled now follows goal health: at least seven full days since the last verifiable progress.",
   past: "An end gap means at least seven full days with no new records after a known entry. Past health was not recorded, so a gap does not imply a stall.",

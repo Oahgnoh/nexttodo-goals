@@ -9,19 +9,19 @@ import "./style.css";
 import "./weights.css";
 
 const zh = {
-  ...strings.zh, equalMode: "等权（默认）", customMode: "自定义百分比", total: "权重合计", preview: "预计进度",
-  help: "每项须大于 0，最多两位小数，合计 100%。未开始的结果保留权重，超额贡献按该项权重封顶。",
-  positive: "请填写大于 0 且不超过 100 的百分比，最多两位小数。", sumError: "请将权重合计调整为 100%。", subtotal: "有效权重小计",
+  ...strings.zh, equalMode: "平均分配（默认）", customMode: "自定义占比", total: "占比合计", preview: "预计进度",
+  help: "每项须大于 0，最多两位小数，合计 100%。未开始的子目标保留占比，超额贡献按该项占比封顶。",
+  positive: "请填写大于 0 且不超过 100 的百分比，最多两位小数。", sumError: "请将占比合计调整为 100%。", subtotal: "有效占比小计",
   add: "待添加", removeItem: "待删除", addSave: "确认添加并保存", removeSave: "确认删除并保存",
-  review: "请重新确认分配。取消不会更改结果或进度。", last: "删除后将没有关键结果，恢复默认等权，进度为待设置。",
+  review: "请重新确认分配。取消不会更改子目标或进度。", last: "删除后将没有子目标，占比恢复平均分配，进度为待设置。",
   changed: "预览数据已变化，请核对后再保存。",
 };
 const en: typeof zh = {
   ...strings.en, equalMode: "Equal (default)", customMode: "Custom percentages", total: "Total weight", preview: "Preview",
-  help: "Enter positive percentages with up to two decimals, totaling 100%. Unstarted results keep their share. Each contribution is capped at its weight.",
+  help: "Enter positive percentages with up to two decimals, totaling 100%. Subgoals not yet started keep their share. Each contribution is capped at its weight.",
   positive: "Enter a percentage above 0 and up to 100, with at most two decimals.", sumError: "Adjust the weights to total 100%.", subtotal: "Valid weights so far",
   add: "Adding", removeItem: "Removing", addSave: "Add and save", removeSave: "Delete and save",
-  review: "Review the new allocation. Cancel keeps the current results and progress.", last: "No results will remain. Weights will reset to equal and progress to Setup needed.",
+  review: "Review the new allocation. Cancel keeps the current subgoals and progress.", last: "No subgoals will remain. Weights will reset to equal and progress to Setup needed.",
   changed: "The preview changed. Review it before saving again.",
 };
 type Message = { [K in keyof typeof zh]: typeof zh[K] extends string ? K : never }[keyof typeof zh];

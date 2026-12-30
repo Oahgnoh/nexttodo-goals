@@ -24,6 +24,13 @@ export function isNumeric(mode: Mode | ResultMode | null | undefined): mode is N
   return mode?.kind === "sum" || mode?.kind === "latest";
 }
 
+// This label is only for an enabled control. A revoked entry still exists;
+// neither a zero total nor another subgoal's history implies a first entry.
+export function entryAction(mode: Numeric, entries: readonly Entry[] = [], resultId: string | null = null) {
+  if (mode.kind === "latest") return "updateValue";
+  return entries.some(row => row.resultId === resultId) ? "recordProgress" : "firstEntry";
+}
+
 // Always pass the whole goal's score. inputsFor already distinguishes a hidden
 // link from a known deletion, even when the selected numeric part looks ready.
 export function canAddEntry(goal: Goal, mode: Mode | ResultMode | null | undefined, total: Score,

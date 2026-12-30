@@ -1,4 +1,5 @@
 import { el } from "./dom";
+import { strings } from "./strings";
 import { editGoal, same, type Goal } from "./goals";
 import { errorKey, loadBoard, store, type Board } from "./host";
 import { eligible, type Link, type TaskView } from "./links";
@@ -6,22 +7,22 @@ import { candidates, estimate, taskSetup, type Candidate, type Incoming } from "
 import "./task-guide.css";
 
 const zh = {
-  question: "是否根据事项完成情况计算进度？", action: "仅关联", count: "自动计算进度",
-  help: "自动计算会把目标设为按事项。已完成的事项立即计入，撤销完成也会更新进度。",
+  question: "是否根据事项完成情况计算进度？", action: strings.zh.actionRole, count: strings.zh.countRole,
+  help: "选择更新进度会把目标设为「按事项完成」。已完成的事项立即计入，撤销完成也会更新进度。",
   later: "未选的事项仅关联，不影响进度。以后可在「关联事项 → 管理关联」更改。",
   existing: (n: number, done: number) => n ? `已有事项中可计入 ${n} 项，已完成 ${done} 项。请选择要一起计入的事项。` : "暂无可计入的已有事项。",
   estimate: "预计进度", none: "未选计入项，进度仍为待设置", incomplete: "数据不完整，无法估算总进度",
   all: "全部计入", clear: "全部保持仅关联", done: "已完成", open: "未完成", untitled: "未命名事项",
   dropped: "已放弃，不计入", repeat: "重复事项不计入一次性进度", hidden: "事项不可见，保留原关联", deleted: "事项已删除，不计入",
-  retry: "仅重试未完成项", created: "事项已创建并关联，不会重复创建。", saved: "已设为按事项。", pending: "进度设置尚未确认。",
+  retry: "仅重试未完成项", created: "事项已创建并关联，不会重复创建。", saved: "已设为「按事项完成」。", pending: "进度设置尚未确认。",
   partial: (n: number, total: number) => `已确认计入 ${n} 项，剩余 ${total - n} 项待核对。`,
   slow: "操作太频繁，请稍后重试。", check: "请检查权限和同步状态。如有冲突，请关闭后核对目标和关联。",
   changed: "事项或权限已变化，请重新核对选择。",
   linking: "事项已创建，关联或清理待核对。重试后继续设置进度，不会重复创建。",
 };
 const en: typeof zh = {
-  question: "Use task completion to calculate progress?", action: "Link only", count: "Calculate automatically",
-  help: "Automatic tracking switches this goal to Tasks. Completed tasks count immediately. Undoing completion updates progress too.",
+  question: "Use task completion to calculate progress?", action: strings.en.actionRole, count: strings.en.countRole,
+  help: "Counting this task switches the goal to Task completion. Completed tasks count immediately. Undoing completion updates progress too.",
   later: "Unselected tasks stay linked without affecting progress. Change this later under Linked tasks → Manage link.",
   existing: (n, done) => n ? `Already linked: ${n} eligible, ${done} completed. Choose which to include.` : "No existing links are eligible.",
   estimate: "Expected progress", none: "No tasks selected. Progress will still need setup", incomplete: "Incomplete data. Total progress unavailable",

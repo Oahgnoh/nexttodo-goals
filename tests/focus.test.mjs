@@ -134,7 +134,7 @@ test("S15 title, text and progress stand alone, even for long multilingual input
 
 test("S15 distinguish setup from zero, hide missing data and never export prerequisite names", () => {
   const unset = focusCard({ ...plan(null), language: "en" }, undefined, now);
-  assert.equal(unset.text, "Progress not set · No actions linked");
+  assert.equal(unset.text, "Progress not set · No tasks linked");
   assert.ok(!("value" in unset) && !("progress" in unset));
   const p = { ...plan({ kind: "tasks" }, [link("b")]), language: "en" };
   assert.equal(focusCard(p, native(), now), null);
@@ -250,7 +250,7 @@ test("S15 a host rejecting rich cards gets plain fields once; no card support ne
   db.set("entry:g:e", { ...entry, value: 75 });
   await sync(false);
   assert.equal(tries, 1);
-  assert.deepEqual(shown, [50, 25].map(n => ({ title: "读完一本书", text: "待记录数值", value: `${n}%`, progress: n / 100 })));
+  assert.deepEqual(shown, [50, 25].map(n => ({ title: "读完一本书", text: "进度需手动记录", value: `${n}%`, progress: n / 100 })));
   nt.cards = undefined;
   db.set("goal:g", { ...goal(sum), due: entry.day });
   await sync();

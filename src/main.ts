@@ -1,7 +1,7 @@
 import { completeGoal, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
 import { remainingAmount, type Mode, type Result, type ResultMode, type Score } from "./progress";
 import { category, overviewPlan, viewOf, type Filter, type OverviewCard } from "./overview";
-import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showEntry, store, ui, type Board } from "./host";
+import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showEntry, showReview, store, ui, type Board } from "./host";
 import { blocked, nextAction, type Action } from "./next";
 import { actionButton, reasonText } from "./next-view";
 import { detailAction } from "./detail-action";
@@ -13,7 +13,7 @@ import { periodText, showPeriod } from "./period-view";
 import { contributionLabel, matchesWeights, share } from "./weights";
 import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
-import { canAddEntry, isNumeric, type Entry } from "./entries";
+import { canAddEntry, entryAction, isNumeric, type Entry } from "./entries";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, icon } from "./dom";
 import { strings, type TextKey } from "./strings";
@@ -170,7 +170,7 @@ function tile({ goal, view }: OverviewCard, focused = false) {
   // Keep navigation, logging and the focused task as independent hit targets.
   const stack = el("div", "tile-stack", button);
   if (canAddEntry(goal, goal.progress, score, board.creates)) {
-    const label = goal.progress.kind === "sum" ? t.recordProgress : t.updateValue;
+    const label = t[entryAction(goal.progress, board.entries.get(goal.id))];
     const quick = el("button", "quick-entry", icon("plus"), label);
     quick.id = `quick-${goal.id}`;
     quick.setAttribute("aria-label", `${label} · ${shortName(goal.name)}`);
@@ -190,18 +190,24 @@ function tile({ goal, view }: OverviewCard, focused = false) {
 
 function overview() {
   const create = action("create", "plus", () => void run(() => edit()), "");
-  const templates = action("templates", "files", () => void run(() => templateDialog("templates")));
+  const more = command("more", "ellipsis", undefined, "overview-more");
+  const review = command("goalReview", "calendar", () => void run(async () => {
+    try { await showReview(t.goalReview); }
+    finally { document.getElementById(more.id)?.focus({ preventScroll: true }); }
+  }));
+  const actions = el("div", "actions", create, more);
   if (!board.goals.length) {
     const empty = el("nt-empty", "", el("span", "empty-title", t.empty));
     empty.setAttribute("role", "status");
     const hint = el("span", "hint", t.hint);
     hint.slot = "sub";
     empty.append(hint);
-    const welcome = el("section", "welcome", landscape.content.cloneNode(true), empty, create);
-    if (board.hasTemplates) welcome.append(templates);
+    const welcome = el("section", "welcome", landscape.content.cloneNode(true), empty, actions);
+    attachMenu(welcome, more, [review]);
     return welcome;
   }
-  const section = el("section", "overview", el("header", "", el("h1", "", t.title), el("div", "actions", create, templates)));
+  const section = el("section", "overview", el("header", "", el("h1", "", t.title), actions));
+  attachMenu(section, more, [review]);
   const { counts, focus, steps, cards } = overviewPlan(board, filter);
   if (focus) section.append(el("div", "focus-goal", tile(focus, true)));
   if (steps.length) {
@@ -235,7 +241,7 @@ function shortName(name: string) {
   return chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : name;
 }
 
-async function templateDialog(action: "copyGoal" | "saveTemplate" | "templates" | "resumeCopy", id: string | null = null) {
+async function templateDialog(action: "copyGoal" | "saveTemplate" | "resumeCopy", id: string) {
   const result = await ui.dialog("template", { title: t[action], args: { action, id } });
   await refresh();
   if (typeof result !== "string" || loadIssue) return;
@@ -265,7 +271,9 @@ async function entryDialog(goalId: string, resultId: string | null, entryId?: st
   const origin = selected;
   const offset = window.scrollY;
   const opener = !origin ? `quick-${goalId}` : entryId ? `editEntry-${entryId}` : resultId ? `logEntry-${resultId}` : "logEntry";
-  await showEntry(entryId ? t.editEntry : t.logEntry, goalId, resultId, entryId);
+  const mode = resultId ? board.results.get(goalId)?.find(r => r.id === resultId)?.progress : board.goals.find(g => g.id === goalId)?.progress;
+  const title = entryId ? t.editEntry : isNumeric(mode) ? t[entryAction(mode, board.entries.get(goalId), resultId)] : t.logEntry;
+  await showEntry(title, goalId, resultId, entryId);
   await refresh();
   if (selected !== origin || loadIssue) return;
   // Editing can move a row outside the five-entry viewport. Expand the same
@@ -449,7 +457,7 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, tot
   const actions = el("div", "result-actions");
   if (canAddEntry(goal, progress, total, board.creates)) {
     const log = control("logEntry", () => void run(() => entryDialog(goal.id, id)));
-    const label = progress.kind === "sum" ? t.recordProgress : t.updateValue;
+    const label = t[entryAction(progress, board.entries.get(goal.id), id)];
     log.textContent = label;
     log.setAttribute("aria-label", `${label} · ${shortName(item.title)}`);
     actions.append(log);
@@ -613,7 +621,7 @@ function details(goal: Goal) {
     }));
   }
   const add = () => command("addResult", "plus", () => void run(() => resultDialog(goal.id)));
-  const log = () => command(mode?.kind === "latest" ? "updateValue" : "recordProgress", "plus",
+  const log = () => command(isNumeric(mode) ? entryAction(mode, entries) : "recordProgress", "plus",
     () => void run(() => entryDialog(goal.id, null)), "logEntry");
   const create = () => command("createTask", "plus", () => void run(() => newTask(goal.id)));
   const link = () => command("linkTask", "link", () => void run(() => linkDialog(goal.id)));
@@ -889,9 +897,28 @@ const refresh = boardReader((snapshot, error) => {
   }
 });
 
+// The host allows one open dialog. Keep the unsaved form only in this call,
+// never in plugin storage or in the template's arguments.
+async function newGoal() {
+  let draft = null;
+  for (;;) {
+    const answer = await ui.dialog("editor", { title: t.create,
+      args: board.hasTemplates || draft ? { newGoal: true, hasTemplates: board.hasTemplates, draft } : null });
+    if (!answer || typeof answer !== "object" || Array.isArray(answer) || !answer.templateDraft) return answer;
+    draft = answer.templateDraft;
+    try {
+      const id = await ui.dialog("template", { title: t.fromTemplate, args: { action: "templates", id: null } });
+      if (typeof id === "string") return id;
+    } catch (e) { await nt.ui.toast(t[errorKey(e)]).catch(() => {}); }
+    // Cancel, native back, or confirmed template deletion: the library may
+    // have changed, but none of these should discard the ordinary draft.
+    await refresh();
+  }
+}
+
 async function edit(goal?: Goal, setup = false) {
-  const id = await ui.dialog("editor", { title: setup ? t.setProgress : goal ? t.editTitle : t.create,
-    args: setup && goal ? { goalId: goal.id, setup: true } : goal?.id ?? null });
+  const id = goal ? await ui.dialog("editor", { title: setup ? t.setProgress : t.editTitle,
+    args: setup ? { goalId: goal.id, setup: true } : goal.id }) : await newGoal();
   if (typeof id !== "string") return;
   await refresh();
   const saved = board?.goals.find((g) => g.id === id);

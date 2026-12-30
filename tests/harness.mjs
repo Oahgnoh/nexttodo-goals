@@ -109,8 +109,8 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         editor = mount(sourceHtml, { ...context, place: "dialog", id: first, args: second.args, task: fromDetail ? detail.task : undefined });
         editor.frame.title = second.title;
         // NextTodo v1.8.1491 plugins/host.tsx focuses a newly drawn dialog's
-        // sandbox, not a field. Leave the choice of input to the entry page.
-        if (first === "entry") editor.frame.addEventListener("load", event => {
+        // sandbox, not a field. Each form chooses its own initial control.
+        if (first === "entry" || first === "editor") editor.frame.addEventListener("load", event => {
           event.currentTarget.focus({ preventScroll: true });
         }, { once: true });
         return;
