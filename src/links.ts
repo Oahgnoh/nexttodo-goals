@@ -69,6 +69,17 @@ export function canCount(goal: Goal, result: Result | undefined, task: Pick<Task
   return task.repeating ? mode?.kind === "frequency" : mode?.kind === "tasks";
 }
 
+export function eligible(task?: TaskView): task is TaskView {
+  return !!task && !task.repeating && task.status !== "dropped";
+}
+
+// Compare only what the user approved. Never persist the native projection.
+export function linkState(task?: TaskView) {
+  if (!task) return;
+  const { id, title, folderId, status, repeating } = task;
+  return { id, title, folderId, status, repeating };
+}
+
 export function taskView(task: Data["tasks"][number]): TaskView {
   return { id: task.id, folderId: task.folder_id, title: task.title, status: task.status, repeating: !!task.due?.repeat,
     ...(task.status === "done" && task.done_at != null ? { doneAt: task.done_at } : {}),

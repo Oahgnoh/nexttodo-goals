@@ -1,5 +1,5 @@
 import type { FolderColor, FolderIcon, Nt } from "@nexttodo/plugin";
-import { canCount, createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate, type TaskView } from "./links.ts";
+import { canCount, createPrefix, isLink, isPending, linkState, samePosition, validId, type Link, type PendingCreate, type TaskView } from "./links.ts";
 import { evaluate, measure, validMode, validResultMode, type Evaluation, type Inputs, type Mode, type Result, type ResultMode, type Score } from "./progress.ts";
 import { groupEntries, isNumeric, newestFirst, type Entry } from "./entries.ts";
 import { validDay } from "./periods.ts";
@@ -717,17 +717,19 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     return { parent, result };
   }
 
-  function saveLink(next: Link, previous?: Link) {
+  function saveLink(next: Link, previous?: Link, expected?: { parent: Goal; result?: Result; task: TaskView }) {
     return write(async () => {
       if (!isLink(next, next.taskId) || (previous && !isLink(previous, next.taskId))) fail("invalid");
       const { taskId, goalId, resultId } = next;
-      const { parent, result } = await linkTarget(goalId, resultId);
       const task = await readTask?.(taskId);
       if (!task || task.id !== taskId) fail("unavailable");
+      const { parent, result } = await linkTarget(goalId, resultId);
+      if (expected && (!same(parent, expected.parent) || !same(result, expected.result) ||
+          !same(linkState(task), linkState(expected.task)))) fail("conflict");
       if (next.role === "count" && !canCount(parent, result, task)) fail("conflict");
       const key = linkPrefix + taskId;
       const current = await storage.get(key);
-      if (isLink(current, taskId) && samePosition(current, next)) return;
+      if (isLink(current, taskId) && samePosition(current, next) && (!expected || same(current, next))) return;
       if (!same(current, previous)) fail("conflict");
       // Changing goals replaces a single position, never an unlink followed by a link.
       await storage.set(key, next);

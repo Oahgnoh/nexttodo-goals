@@ -405,9 +405,10 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, hea
     log.setAttribute("aria-label", `${label} · ${shortName(item.title)}`);
     actions.append(log);
   }
+  if (progress.kind === "frequency") actions.append(control("linkRepeat", () => void run(() => linkDialog(goal.id, id))));
   if (canCreate(goal)) actions.append(control("createTask", () => void run(() => newTask(goal.id, id))));
   const acceptsCount = progress.kind === "tasks" || progress.kind === "frequency";
-  if (acceptsCount) actions.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
+  if (progress.kind === "tasks") actions.append(control("linkHere", () => void run(() => linkDialog(goal.id, id))));
   if (progress.kind === "milestone" && goal.status === "active") {
     const reached = progress.doneAt !== null;
     const toggle = control(reached ? "unmark" : "mark", () => void run(() => update({ ...item,
@@ -710,14 +711,16 @@ function details(goal: Goal) {
     const bar = el("div", "pair", el("h2", "", t.taskList, ` · ${links.length}`));
     if (showChoices) {
       const choices = el("div", "actions");
+      if (mode?.kind === "frequency") choices.append(link());
       if (canCreate(goal)) choices.append(create());
-      choices.append(link());
+      if (mode?.kind !== "frequency") choices.append(link());
       bar.append(choices);
     }
     const section = el("section", "linked-tasks", bar);
     section.id = "linked-tasks";
     section.tabIndex = -1;
     if (goal.summary) section.append(el("p", "basis", t.liveLinks));
+    else if (mode?.kind === "tasks" && links.some(l => l.role === "action")) section.append(el("p", "basis", t.manageHint));
     if (links.length) section.append(taskList(t, board, links, items, mode, taskFilter, {
       filter: key => { taskFilter = key; draw(); },
       open: id => void run(() => openTask(id)),

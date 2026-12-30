@@ -61,7 +61,9 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
   const snapshot = await store.list(actionsOnly, detailTask, nt.context.place === "page");
   const tasks = new Map<string, TaskView>();
   const deleted = new Set<string>();
-  watched = taskId ? new Set([taskId]) : new Set(snapshot.links.keys());
+  // A link dialog also previews the other direct links of an unconfigured goal.
+  watched = new Set(snapshot.links.keys());
+  if (taskId) watched.add(taskId);
   if (!taskId) for (const item of snapshot.creates) watched.add(item.link.taskId);
   for (const id of observedDeletes.keys()) if (!watched.has(id)) observedDeletes.delete(id);
   let readError = false;

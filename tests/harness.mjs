@@ -90,6 +90,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     if (method === "apply") attempts.push(first);
     if (failAt(method)) return;
     if (method === "set" && first.startsWith("link:") && failAt("linkWrite")) return;
+    if (method === "set" && first.startsWith("link:") && second.role === "count" && failAt("countWrite")) return;
     const copyWrite = method === "set" && fromDialog && editor.frame.name === "template";
     if (copyWrite && first.startsWith("result:") && failAt("copyChild")) return;
     const committing = copyWrite && first.startsWith("goal:") && second.version === 2;

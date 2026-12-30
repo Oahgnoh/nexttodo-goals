@@ -68,16 +68,20 @@ Choose New task under a goal or key result. Enter a title and select a writable,
 
 If interrupted, return to Goals or goal details and choose Finish linking or Finish cleanup instead of creating another task. Recovery checks the original ID, never the title, and never creates or deletes a task. If missing, check sync and folder access. If you undid creation or no longer want the link, Dismiss recovery removes only the recovery record.
 
-Choose Link existing task in goal details or Link to goal in a task’s More menu. Pick a destination and role, then save. Each task has one link. Selecting it again never counts it twice. Use Manage link to change or remove a link. Move or unlink tasks before deleting their result. Linking across folders does not move or rename tasks or change dependencies.
+**Will completing a task change progress?**
 
-For a goal or result tracked by Tasks, choose Count toward progress to score one-off tasks. Waiting and paused tasks remain in the total. Dropped and known deleted tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Action only never scores. Repeating tasks count only under Completion frequency. Pausing a goal does not stop its tasks from updating progress.
+Link a task under a goal or subgoal, or choose Link to goal in a task’s More menu. For a goal without tracking, choose Link only or Calculate automatically when linking or creating a one-time task. Automatic tracking switches to Tasks and counts completed tasks immediately. If you set up tracking later, select which existing links to include and check the preview. Including a completed “Submit review” gives 1/1 (100%); confirm completion separately. Unselected links stay unchanged. Cancel before saving to discard the changes.
+
+Update progress on completion uses the share of completed one-time tasks. Waiting and paused tasks remain in the total. Dropped, known deleted, repeating and link-only tasks are excluded. With no eligible tasks, progress shows “Setup needed” and contributes zero to a group average. Checking tasks does not add amounts, mark milestones or score a group directly. Pausing a goal does not stop its tasks from updating progress.
+
+Each task has one destination. Under Linked tasks → Manage link, change how a task counts, confirm a move or unlink it. Linking leaves titles, folders, repetition and dependencies intact. If interrupted, check the saved count and retry the remaining changes in the same window. Do not create the task again. If already closed, finish any pending links, then review tracking and Manage link.
 
 **Period targets and frequency**
 
 For Amount to add, use More settings to add an optional daily, weekly or monthly target. Repeated check-ins always require both period and lifetime targets. Only lifetime progress determines the main percentage and eligibility to confirm completion. Meeting a period target does not finish the goal. Changing the period keeps your history.
 
 - **Accumulate** uses manual entries only. You can add a period target under Edit. For a 100 km goal starting at zero with a weekly target of 20 km, 18 km last week and 12 this week gives 12 / 20 this week and 30 / 100 lifetime. The baseline counts only toward the lifetime total. Latest value never resets.
-- **Completion frequency** uses NextTodo completion records only. Choose completions or distinct days, save, then link a repeating task and select Count toward progress. Two completions on one date count as two times but one day, even across multiple counted tasks in the same goal or result. The counting method is locked after saving. Manual logging is not available in this mode.
+- **Completion frequency** uses NextTodo completion records only. Choose completions or distinct days, save, then link an existing repeating task and select Update progress on completion. New tasks are links only. Set up repetition in NextTodo first, then enable counting under Manage link. Two completions on one date count as two times but one day, even across multiple counted tasks in the same goal or result. The counting method is locked after saving. Manual logging is not available in this mode.
 
 Set schedules and reminders in NextTodo. Records count on the actual completion day, not the scheduled occurrence. Valid records of currently linked tasks include history before linking. Skipping or ending a repeat adds nothing by itself. Corrections, backfills, undo, deletion and restoration recalculate from records, never from task counters or summed period totals. Goal dates do not truncate history. Completed and archived goals keep their snapshot.
 

@@ -22,7 +22,7 @@ const zh = {
   unavailableMode: "目标已有数据、已暂停或无法确认是否为空，不能更换跟踪方式。",
   fixedScale: "起点和单位已锁定，目标值仍可调整。",
   help: {
-    "": "只填名称就能保存，以后可以在「编辑」中设置。", tasks: "例如装修清单。保存后关联一次性事项，按完成比例计算。",
+    "": "只填名称就能保存，以后可以在「编辑」中设置。", tasks: "按选中的一次性事项计算完成比例，已完成的立即计入。保存后也可继续关联。",
     sum: "例如读完 300 页，今天读了 20 页就记 20。每次记录都会加到总量里。",
     frequency: "例如每周跑步 3 次，累计 100 次。保存后关联重复事项，关联前的有效记录也会计入。",
     latest: "例如体重从 80 降到 70 kg，今天称重 75 kg 就记 75。以时间最新的一笔为准。",
@@ -60,7 +60,7 @@ const en: typeof zh = {
   unavailableMode: "Tracking is locked because the goal has data, is paused or could not be verified as empty.",
   fixedScale: "The start value and unit are locked. You can still adjust the target.",
   help: {
-    "": "A name is enough. Set up tracking later under Edit.", tasks: "For a renovation checklist, link one-off tasks after saving. Progress follows the share completed.",
+    "": "A name is enough. Set up tracking later under Edit.", tasks: "Track the share of selected one-time tasks completed. Finished tasks count immediately. You can link more after saving.",
     sum: "Reading 300 pages? Log 20 if you read 20 today. Each entry adds to your total.",
     frequency: "Run 3 times a week, 100 times in total. Link repeating tasks after saving. Past completions count too.",
     latest: "Going from 80 to 70 kg? Enter 75 if you weigh 75 kg today. The most recent reading counts.",

@@ -513,6 +513,8 @@ async function matrix(host, frame, scene, check) {
               rows: main.querySelectorAll(".tile").length,
               subscriptions: mockNt.subscriptions, unexpected: mockNt.unexpected,
               draft: document.getElementById("name")?.value ?? null,
+              editingGoal: main.id === "editor" && (typeof nt.context.args === "string" || nt.context.args?.setup === true),
+              guide: main.querySelector(".task-guide")?.innerText, choices: main.querySelectorAll(".task-guide [role=checkbox]").length,
               percentage: document.querySelector(".percentage")?.textContent,
               parts: main.querySelectorAll(".result").length,
               taskRows: main.querySelectorAll(".task-row").length, linking: main.id === "link-form", creating: main.id === "create-task",
@@ -539,7 +541,7 @@ async function matrix(host, frame, scene, check) {
           assert.equal(state.theme, base, where);
           assert.equal(state.scheme, dark ? "dark" : "light", where);
           assert.equal(state.transparent, true, where);
-          assert.equal(state.subscriptions, state.draft === null && !state.logging && !state.copying && !state.donePanel ? 2 : 1, where);
+          assert.equal(state.subscriptions, state.editingGoal || (state.draft === null && !state.logging && !state.copying && !state.donePanel) ? 2 : 1, where);
           if (state.panel) assert.equal(state.title, language === "zh" ? "目标下一步" : "Next steps for goals", where);
           else if (state.taskGoal) assert.equal(state.title, language === "zh" ? "事项目标" : "Task goal", where);
           else if (state.folderPanel) assert.equal(state.title, language === "zh" ? "关联目标" : "Linked goals", where);
@@ -745,6 +747,8 @@ test("S04 link from either end, move between folders and goals, change role, ret
   await move.selectOption("#link-goal", "h");
   assert.equal(await move.inputValue("#link-role"), "action");
   assert.equal(await move.isDisabled("#link-role"), true);
+  assert.equal(await move.isVisible("#link-role"), false);
+  assert.match(await move.innerText("#link-help"), /组合目标按子目标汇总/);
   await move.selectOption("#link-result", "submit");
   assert.equal(await move.inputValue("#link-role"), "count");
   await click(move, "link-save"); // cancel move
@@ -763,6 +767,7 @@ test("S04 link from either end, move between folders and goals, change role, ret
   const repeat = await pick(host, "r", "linkHere-submit");
   assert.equal(await repeat.inputValue("#link-result"), "submit");
   assert.equal(await repeat.isDisabled("#link-role"), true);
+  assert.equal(await repeat.isVisible("#link-role"), false);
   assert.equal(await repeat.inputValue("#link-role"), "action");
   await closeLink(host, repeat);
   await waitScore(frame, "100%");
@@ -773,7 +778,7 @@ test("S04 link from either end, move between folders and goals, change role, ret
   assert.equal(await frame.innerText("#result-submit .percentage"), "待设置");
   await waitScore(frame, "0%");
   const remove = await host.openMenu("a");
-  await waitText(remove, "#current-link", "仅行动");
+  await waitText(remove, "#current-link", "仅关联，不影响进度");
   await click(remove, "unlink");
   assert.match(await remove.evaluate(() => mockNt.confirms[0]), /不会删除原生事项/);
   assert.ok((await snapshot(frame))["link:a"]);
@@ -1124,7 +1129,7 @@ test("S05 cancellation, keyboard, folder redaction, scope, archive, write refusa
   await form.selectOption("#task-role", "action");
   await form.press("#task-title", "Enter");
   await idle(frame);
-  await waitText(frame, ".task-row", "仅行动");
+  await waitText(frame, ".task-row", "仅关联，不影响进度");
   const after = await stateOf(frame);
   assert.deepEqual([after.tasks.length, after.links.length, after.creates.length], [1, 1, 0]);
   assert.notEqual(after.tasks[0].id, denied.attempts[0][0].id);
@@ -1213,6 +1218,8 @@ test("S05 visual matrix: blank form, long destination, scope error and recovery 
   const { frame } = host;
   const form = await openCreate(host);
   assert.equal(await form.isDisabled("#task-role"), true);
+  assert.equal(await form.isVisible("#task-role"), false);
+  assert.match(await form.innerText("#role-help"), /组合目标按子目标汇总/);
   assert.equal(await form.inputValue("#task-role"), "action");
   const check = (s, lang, where) => assert.equal(s.text, lang === "zh" ? "新建事项" : "New task", where);
   await matrix(host, form, "empty creation form", check);
@@ -1283,7 +1290,7 @@ test("S06 sum: same day 60+90, double submit, undo/restore, preview, reload and 
   let frame = host.frame;
   await native(frame, [a]);
   await frame.evaluate(link => mockNt.seed({ "link:a": link }), { ...rowLink("a", "action"), goalId: "q" });
-  await waitText(frame, ".task-row", "仅行动");
+  await waitText(frame, ".task-row", "仅关联，不影响进度");
   await waitScore(frame, "0%");
   await waitText(frame, ".score-panel", "暂无记录");
   assert.equal(await frame.locator(".entries").count(), 0);
@@ -1768,7 +1775,7 @@ test("S08 stale clicks, in-form rebind and permission loss cannot redirect a val
   await waitText(detail, ".detail-result", "原结果不可用");
   assert.equal(await detail.locator("#detail-log-entry").count(), 0);
   await seedData(frame, { ...goals, "link:a": rowLink("a") });
-  await waitText(detail, ".detail-basis", "计入结果");
+  await waitText(detail, ".detail-basis", "完成后更新进度");
   assert.equal(await detail.textContent(".detail-value"), "100%");
   await native(frame, [{ ...a, status: "ready" }]);
   await waitText(detail, ".detail-value", "0%");
@@ -2015,7 +2022,7 @@ test("S09 from empty: 300 pages and a review through Goals, Next, task details, 
   await addPages(150, "14:00");
   await verifyProgress("100%", "0%", "50%", ["b"]);
   const review = await host.openDetail("b");
-  await waitText(review, ".detail-basis", "计入结果 · 0%");
+  await waitText(review, ".detail-basis", "完成后更新进度 · 0%");
   const finalTasks = [doneA, doneB, groceries];
   await native(frame, finalTasks);
   await verifyProgress("100%", "100%", "100%", [], true);
@@ -2482,7 +2489,7 @@ test("S11 distinct days on a result combine tasks; Sunday start, day correction 
   await saveForm(host, form);
   const result = Object.values(await snapshot(frame)).find(v => v.goalId === "h");
   for (const id of ["r", "s", "a"]) {
-    const link = await pick(host, id, `linkHere-${result.id}`);
+    const link = await pick(host, id, `linkRepeat-${result.id}`);
     assert.equal(await link.inputValue("#link-role"), id === "a" ? "action" : "count");
     await closeLink(host, link);
   }
@@ -4639,4 +4646,307 @@ test("UX02 packaged detail order and first-screen action across 5 data states ×
   await scene("denied", "retry", "重试", "Retry");
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
   t.diagnostic(`5 UX02 scenes × 48 contexts; ${host.page.context().browser().version()}`);
+});
+
+const bare = { ...simple, name: "交书评", progress: null, due: null };
+const beforeSetup = { "goal:g": bare, "link:a": rowLink("a", "action"), "link:b": rowLink("b", "action") };
+const writes = frame => frame.evaluate(() => mockNt.writes);
+
+test("UX03 name only → link a finished review → cancel or select it in tracking → 1/1 → undo", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const create = await open(host);
+  await create.fill("#name", "交书评");
+  await saveForm(host, create);
+  const task = { ...a, title: "提交书评" };
+  await native(frame, [task]);
+  const first = await pick(host, "a");
+  assert.match(await first.innerText(".task-guide"), /是否根据事项完成情况计算进度.*[\s\S]*立即计入/);
+  assert.equal(await first.isVisible("#link-save"), false);
+  assert.equal(await first.locator("[aria-pressed=true]").count(), 0);
+  await first.press("#setup-count", "Enter");
+  await waitText(first, ".setup-estimate", "1/1 · 100%");
+  await closeLink(host, first, "link-cancel");
+  assert.equal(await writes(frame), 1);
+  const link = await pick(host, "a");
+  await click(link, "setup-action");
+  await closeLink(host, link);
+  const before = await snapshot(frame), id = before["link:a"].goalId;
+  assert.equal(before[`goal:${id}`].progress, null);
+  assert.equal(before["link:a"].role, "action");
+  const edit = await open(host, "setProgress");
+  await edit.selectOption("#mode", "tasks");
+  assert.match(await edit.innerText(".task-guide"), /可计入 1 项，已完成 1 项[\s\S]*提交书评/);
+  await edit.press("#include-a", "Space");
+  assert.equal(await focus(edit), "include-a");
+  await waitText(edit, ".setup-estimate", "1/1 · 100%");
+  await edit.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.deepEqual(await snapshot(frame), before);
+  assert.equal(await writes(frame), 2);
+  const form = await open(host, "edit");
+  await form.selectOption("#mode", "tasks");
+  await click(form, "include-a");
+  await saveForm(host, form);
+  await waitScore(frame, "100%");
+  assert.match(await frame.innerText(".score-panel"), /1 \/ 1/);
+  await primaryIs(frame, "complete");
+  assert.deepEqual((await snapshot(frame))["link:a"], { ...before["link:a"], role: "count" });
+  await native(frame, [{ ...task, status: "ready" }]);
+  await waitScore(frame, "0%");
+  assert.equal(await writes(frame), 4);
+});
+
+test("UX03 leave existing links alone, then opt in through Manage link; no numeric contribution", async t => {
+  const host = await prepareCreate(t, "g", beforeSetup);
+  const { frame } = host;
+  await native(frame, [a, b]);
+  const form = await open(host, "edit");
+  await form.selectOption("#mode", "tasks");
+  await click(form, "setup-all");
+  await waitText(form, ".setup-estimate", "1/2 · 50%");
+  await click(form, "setup-all");
+  await waitText(form, ".setup-estimate", "待设置");
+  await saveForm(host, form);
+  await waitScore(frame, "待设置");
+  assert.match(await frame.innerText(".linked-tasks"), /仅关联.*不影响进度.*管理关联/);
+  assert.equal(await writes(frame), 1);
+  await click(frame, "manage-link-a");
+  const change = await host.openLink();
+  await change.selectOption("#link-role", "count");
+  await closeLink(host, change, "link-save", true);
+  await waitScore(frame, "100%");
+  await seedData(frame, { "goal:g": { ...reading, id: "g" } });
+  const amount = await pick(host, "a");
+  assert.equal(await amount.isVisible("#link-role"), false);
+  assert.match(await amount.innerText("#link-help"), /手动记录/);
+  await closeLink(host, amount);
+  await waitScore(frame, "0%");
+  assert.match(await frame.innerText(".score-panel"), /0 \/ 300 页/);
+});
+
+test("UX03 native menu includes selected older tasks only, excludes dropped and repeats, and confirms moves", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const d = nativeRow("d", "dropped"), c = nativeRow("c", "paused");
+  await native(frame, [a, b, c, d, repeated]);
+  await seedData(frame, { ...goals, ...beforeSetup, "link:d": rowLink("d", "action"), "link:r": rowLink("r", "action"),
+    "link:c": { ...rowLink("c"), goalId: "h", resultId: "submit" } });
+  await click(frame, "goal-g");
+  const menu = await host.openMenu("c");
+  await menu.selectOption("#link-goal", "g");
+  await click(menu, "setup-count");
+  assert.match(await menu.innerText(".task-guide"), /可计入 2 项，已完成 1 项/);
+  assert.match(await menu.innerText(".task-guide"), /已放弃/);
+  assert.match(await menu.innerText(".task-guide"), /重复事项不计入/);
+  await click(menu, "include-a");
+  await waitText(menu, ".setup-estimate", "1/2 · 50%");
+  await click(menu, "link-save");
+  assert.equal(await writes(frame), 0);
+  await closeLink(host, menu, "link-save", true);
+  await waitScore(frame, "50%");
+  const saved = await snapshot(frame);
+  for (const id of ["b", "d", "r"]) assert.deepEqual(saved[`link:${id}`], rowLink(id, "action"));
+  assert.equal(saved["link:c"].goalId, "g");
+  await native(frame, [{ ...a, status: "ready" }, b, c, d, repeated]);
+  await waitScore(frame, "0%");
+  await frame.evaluate(() => mockNt.deleted("c"));
+  await waitText(frame, ".score-panel", "0 / 1");
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+});
+
+test("UX03 editor failure after parent write retries only links; changed ownership stops retry", async t => {
+  const host = await prepareCreate(t, "g", beforeSetup);
+  const { frame } = host;
+  await native(frame, [a, b]);
+  const form = await open(host, "edit");
+  await form.selectOption("#mode", "tasks");
+  await click(form, "setup-all");
+  await form.evaluate(() => mockNt.failNext("linkWrite"));
+  await click(form, "save");
+  await waitText(form, ".setup-notice", "剩余 2 项");
+  assert.equal(await writes(frame), 1);
+  const afterParent = await snapshot(frame);
+  assert.deepEqual(afterParent["goal:g"].progress, { kind: "tasks" });
+  assert.equal(afterParent["link:a"].role, "action");
+  const moved = { ...afterParent["link:b"], goalId: "h" };
+  await frame.evaluate(l => mockNt.seed({ "link:b": l }), moved);
+  await click(form, "save");
+  await waitText(form, "#save", "仅重试");
+  assert.equal(await writes(frame), 1);
+  assert.deepEqual((await snapshot(frame))["link:b"], moved);
+  await seedData(frame, afterParent);
+  await saveForm(host, form);
+  assert.equal(await writes(frame), 3);
+  await waitScore(frame, "50%");
+});
+
+test("UX03 create once, retry only counting, then enable check-ins on an ordinary task", async t => {
+  const host = await prepareCreate(t, "g", { "goal:g": bare });
+  const { frame } = host;
+  const form = await openCreate(host);
+  await fillTask(form);
+  await form.press("#task-title", "Enter");
+  assert.equal(await focus(form), "setup-action");
+  await click(form, "setup-count");
+  await form.evaluate(() => mockNt.failNext("countWrite"));
+  await doubleSubmit(form);
+  await waitText(form, ".setup-notice", "不会重复创建");
+  const count = await writes(frame);
+  assert.equal((await stateOf(frame)).links[0].role, "action");
+  await doubleSubmit(form);
+  await idle(frame);
+  await waitScore(frame, "0%");
+  await assertOne(frame);
+  assert.equal(await writes(frame), count + 1);
+  await seedData(frame, { "goal:g": { ...bare, progress: weekCount } });
+  await primaryIs(frame, "linkRepeat");
+  const ordinary = await openCreate(host);
+  assert.equal(await ordinary.isVisible("#task-role"), false);
+  assert.match(await ordinary.innerText("#role-help"), /普通事项.*不会自动打卡.*NextTodo 设置重复.*管理关联/);
+  await fillTask(ordinary, "散步");
+  await doubleSubmit(ordinary);
+  await idle(frame);
+  const { links, attempts, tasks } = await stateOf(frame);
+  assert.equal(attempts.length, 2);
+  assert.equal(links[0].role, "action");
+  assert.equal(tasks[1].due, null);
+  const id = links[0].taskId;
+  await native(frame, [{ ...tasks[1], due: repeated.due }]);
+  await completions(frame, [completedOn("2026-12-30", 0, id), completedOn("2026-12-30", 1, id)]);
+  await click(frame, `manage-link-${id}`);
+  const enable = await host.openLink();
+  await enable.selectOption("#link-role", "count");
+  assert.match(await enable.innerText("#link-help"), /含关联前的历史/);
+  await closeLink(host, enable, "link-save", true);
+  await waitText(frame, ".score-panel", "长期 2 / 30 次");
+  await frame.evaluate(goal => mockNt.seed({ "goal:g": goal }), { ...bare, progress: { ...weekCount, by: "days" } });
+  await waitText(frame, ".score-panel", "长期 1 / 30 天");
+  assert.equal((await stateOf(frame)).attempts.length, 2);
+});
+
+test("UX03 failed automatic link retries the original task, and a stale edit cannot change a newer goal", async t => {
+  const host = await prepareCreate(t, "g", { "goal:g": bare });
+  const { frame } = host;
+  await native(frame, [a, b]);
+  const form = await pick(host, "a");
+  await click(form, "setup-count");
+  await form.evaluate(() => mockNt.failNext("linkWrite"));
+  await click(form, "link-save");
+  await waitText(form, ".setup-notice", "剩余 1 项");
+  assert.equal(await writes(frame), 1);
+  await closeLink(host, form);
+  await waitScore(frame, "100%");
+  assert.equal(await writes(frame), 2);
+  await seedData(frame, beforeSetup);
+  const edit = await open(host, "edit");
+  await edit.selectOption("#mode", "tasks");
+  await click(edit, "include-a");
+  const updated = { ...bare, name: "另一台设备" };
+  await frame.evaluate(goal => mockNt.seed({ "goal:g": goal }), updated);
+  await click(edit, "save");
+  await edit.waitForSelector("#error");
+  assert.equal(await writes(frame), 2);
+  assert.deepEqual(await snapshot(frame), { ...beforeSetup, "goal:g": updated });
+});
+
+test("UX03 packaged guide: empty, ordinary, long, 100 links and restricted across 48 contexts", async t => {
+  const host = await prepareCreate(t, "g", { "goal:g": bare });
+  const { frame, page } = host;
+  const question = (s, lang, where) => assert.match(s.guide, lang === "zh" ? /仅关联[\s\S]*自动计算进度/ : /Link only[\s\S]*Calculate automatically/, where);
+  const creation = await openCreate(host);
+  await matrix(host, creation, "UX03 empty creation", question);
+  await click(creation, "create-cancel");
+  await idle(frame);
+  await native(frame, [a, b]);
+  const link = await pick(host, "a");
+  await click(link, "setup-count");
+  await matrix(host, link, "UX03 completed task", (s, lang, where) => {
+    question(s, lang, where);
+    assert.match(s.guide, /1\/1 · 100%/, where);
+  });
+  await closeLink(host, link, "link-cancel");
+  const many = Array.from({ length: 100 }, (_, i) => nativeRow(`many-${i}`, i % 2 ? "done" : "ready"));
+  many[0].title = longName;
+  await native(frame, [a, ...many]);
+  await seedData(frame, { "goal:g": { ...bare, name: longName }, "link:many-0": rowLink("many-0", "action") });
+  const menu = await host.openMenu("a");
+  await menu.selectOption("#link-goal", "g");
+  await click(menu, "setup-count");
+  await click(menu, "include-many-0");
+  await matrix(host, menu, "UX03 long menu", (s, lang, where) => {
+    question(s, lang, where);
+    assert.equal(s.choices, 1, where);
+    assert.match(s.guide, /1\/2 · 50%/, where);
+  });
+  await closeLink(host, menu, "link-cancel");
+  await seedData(frame, { "goal:g": bare, ...Object.fromEntries(many.map(r => [`link:${r.id}`, rowLink(r.id, "action")])) });
+  const edit = await open(host, "edit");
+  await edit.selectOption("#mode", "tasks");
+  await click(edit, "setup-all");
+  await matrix(host, edit, "UX03 many links", (s, lang, where) => {
+    assert.equal(s.choices, 100, where);
+    assert.match(s.guide, lang === "zh" ? /可计入 100 项，已完成 50 项/ : /100 eligible, 50 completed/, where);
+    assert.match(s.guide, /50\/100 · 50%/, where);
+  });
+  await page.setViewportSize({ width: 320, height: 180 });
+  await edit.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await click(edit, "include-many-99");
+  assert.equal(await focus(edit), "include-many-99");
+  assert.ok(await edit.evaluate(() => document.querySelector(".setup-list").scrollTop > 0));
+  await edit.locator("#save").scrollIntoViewIfNeeded();
+  assert.ok(await edit.evaluate(() => {
+    const b = document.querySelector("#save").getBoundingClientRect();
+    return document.documentElement.scrollWidth <= innerWidth && b.top >= 0 && b.bottom <= innerHeight &&
+      document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2).closest("#save");
+  }));
+  await edit.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await native(frame, [], true);
+  await waitText(edit, ".task-guide", "Not visible");
+  await matrix(host, edit, "UX03 lost access", (s, lang, where) => {
+    assert.equal(s.choices, 0, where);
+    assert.match(s.guide, lang === "zh" ? /数据不完整/ : /Incomplete data/, where);
+    assert.doesNotMatch(s.guide, /原生-|读完三百页|%/, where);
+  });
+  await native(frame, many);
+  await edit.waitForSelector("#include-many-0");
+  assert.equal(await edit.locator("[aria-checked=true]").count(), 0);
+  await click(edit, "cancel");
+  await idle(frame);
+  assert.equal(await writes(frame), 0);
+  t.diagnostic(`5 UX03 scenes × 48 contexts; ${page.context().browser().version()}`);
+});
+
+test("UX03 new task recovers both the original journal and selected links without replaying create", async t => {
+  const host = await prepareCreate(t, "g", beforeSetup);
+  const { frame, page } = host;
+  await native(frame, [a, b]);
+  const form = await openCreate(host);
+  await fillTask(form, "寄出副本");
+  await click(form, "setup-count");
+  await click(form, "include-a");
+  await waitText(form, ".setup-estimate", "1/2 · 50%");
+  await form.evaluate(() => mockNt.failNext("linkWrite"));
+  await doubleSubmit(form);
+  await waitText(form, ".setup-notice", "关联或清理待核对");
+  const interrupted = await stateOf(frame);
+  assert.equal(interrupted.attempts.length, 1);
+  assert.equal(interrupted.creates.length, 1);
+  assert.equal((await snapshot(frame))["goal:g"].progress, null);
+  const id = interrupted.creates[0].link.taskId;
+  await form.evaluate(() => mockNt.failNext("pendingRemove"));
+  await doubleSubmit(form);
+  await waitText(form, "#create-submit", "仅重试");
+  const linked = await snapshot(frame);
+  assert.equal(linked[`link:${id}`].role, "action");
+  const before = await writes(frame);
+  await doubleSubmit(form);
+  await page.waitForFunction(() => !window.mockHost.editor);
+  await idle(frame);
+  await waitScore(frame, "50%");
+  const finished = await stateOf(frame);
+  assert.deepEqual([finished.tasks.length, finished.attempts.length, finished.links.length, finished.creates.length], [3, 1, 3, 0]);
+  assert.equal(await writes(frame), before + 4); // cleanup, parent, new link upgrade, selected link upgrade
+  assert.deepEqual((await snapshot(frame))[`link:${id}`], { ...linked[`link:${id}`], role: "count" });
+  assert.deepEqual((await snapshot(frame))["link:b"], beforeSetup["link:b"]);
 });

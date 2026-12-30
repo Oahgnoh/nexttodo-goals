@@ -1,5 +1,6 @@
 import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type Board } from "./host";
-import { canCount, type Link } from "./links";
+import { canCount, eligible, type Link } from "./links";
+import { TaskGuide } from "./task-guide";
 import { linkStrings, type LinkText } from "./link-strings";
 import "./style.css";
 import "./link-form.css";
@@ -13,6 +14,7 @@ const result = document.querySelector<HTMLSelectElement>("#link-result")!;
 const role = document.querySelector<HTMLSelectElement>("#link-role")!;
 const save = node("link-save"), remove = node("unlink"), cancel = node("link-cancel"), retry = node("link-retry");
 const request = linkRequest();
+const guide = new TaskGuide(node("link-help"), render);
 let t = linkStrings.zh;
 let board: Board | undefined;
 let original: Link | undefined;
@@ -74,8 +76,17 @@ function render() {
   text("link-task");
   text("link-notice");
   text("link-error");
+  guide.hide();
   cancel.toggleAttribute("disabled", pending);
   if (saved) return text("link-notice", t.saved);
+  if (guide.partial) {
+    guide.explain();
+    save.hidden = false;
+    save.textContent = pending ? t.saving : guide.retryLabel;
+    save.toggleAttribute("disabled", pending);
+    cancel.textContent = t.close;
+    return;
+  }
   if (!request) return text("link-error", t.invalidRequest);
   if (loadError) {
     retry.hidden = false;
@@ -131,19 +142,27 @@ function render() {
     if (place.goalId && !warning) text("link-error", t.missing);
     return;
   }
-  const frequency = (child?.progress ?? owner.progress)?.kind === "frequency";
+  const kind = (child?.progress ?? owner.progress)?.kind;
+  const frequency = kind === "frequency";
   // Ending a repeat can remove due.repeat. Opening its existing link must not
   // turn off the history that the goal is still counting.
   const ended = frequency && !task.repeating && original?.role === "count" && slot(original) === slot(place);
-  const countable = ended || canCount(owner, child, task);
+  const first = !kind && eligible(task);
+  const countable = ended || (canCount(owner, child, task) && (frequency || task.status !== "dropped" ||
+    (original?.role === "count" && slot(original) === slot(place))));
+  showSelect(role, countable);
   role.replaceChildren(new Option(t.action, "action"));
   if (countable) role.add(new Option(t.count, "count"), 0);
   const selected = countable ? roles.get(slot(place)) ?? "count" : "action";
   role.value = selected;
   role.disabled = pending || !countable;
-  text("link-help", ended ? t.endedRepeat : frequency ? (countable ? t.frequencyHint : t.repeatNeeded) :
-    task.repeating ? t.repeatHelp : countable ? t.countHelp : t.actionHelp);
-  destination = { ...place, role: selected };
+  if (first) {
+    guide.show(owner, data, pending || reading, task);
+    if (!guide.choice) { node("link-preview").hidden = true; return; }
+  } else text("link-help", ended ? t.endedRepeat : frequency ? (countable ? t.frequencyHint : t.repeatNeeded) :
+    kind === "results" ? t.rootHelp : kind === "milestone" ? t.manualHelp : kind === "sum" || kind === "latest" ? t.actionHelp :
+    task.repeating ? t.repeatHelp : task.status === "dropped" ? t.droppedHelp : t.countHelp);
+  destination = { ...place, role: first ? guide.choice! : selected };
   text("next-link", describe(data, destination));
   save.hidden = false;
   save.toggleAttribute("disabled", pending || stale || reading);
@@ -152,10 +171,11 @@ function render() {
 // A data event may arrive while a read, a confirmation or our own write is in
 // flight. Only apply the newest read; never silently replace the editing base.
 async function refresh() {
-  if (!request || saved) return;
+  if (!request || saved || guide.partial) return;
   dirty = true;
   if (reading) return;
   reading = true;
+  guide.hide();
   text("link-task");
   save.toggleAttribute("disabled", true);
   remove.toggleAttribute("disabled", true);
@@ -185,7 +205,16 @@ async function refresh() {
 }
 
 async function submit(unlinking: boolean) {
-  if (!request || !board || pending || reading || saved || (unlinking ? !original : !destination)) return;
+  if (!request || pending || reading || saved) return;
+  if (guide.partial) {
+    pending = true;
+    render();
+    try { await guide.retry(); saved = true; await ui.close(true); }
+    catch (e) { issue = errorKey(e); }
+    finally { pending = false; render(); }
+    return;
+  }
+  if (!board || (unlinking ? !original : !destination)) return;
   const before = original, after = destination;
   const current = board.links.get(request.taskId);
   if (board.invalidLinks.has(request.taskId) || changed(current)) return;
@@ -198,21 +227,29 @@ async function submit(unlinking: boolean) {
       if (!await ui.confirm(t.unlinkPrompt(describe(data, before, true)))) return;
       await unlink(before);
     } else if (after && !same(before, after)) {
+      const { owner, child } = resolve(data, after);
+      const task = data.tasks.get(request.taskId);
+      if (!owner || !task) { issue = "conflict"; return; }
+      const batch = !owner.progress && after.role === "count" ? guide.prepare()({ task, previous: before }) : undefined;
       if (before && !await ui.confirm(t.movePrompt(describe(data, before, true), describe(data, after, true)))) return;
       if (!same(after, destination) || !board || changed(board.links.get(request.taskId))) { issue = "conflict"; return; }
-      await saveLink({ version: 1, taskId: request.taskId, ...after, linkedAt: Date.now() }, before);
+      if (batch) await guide.commit(batch);
+      else await saveLink({ version: 1, taskId: request.taskId, ...after, linkedAt: Date.now() }, before,
+        { parent: owner, result: child, task });
     }
     saved = true;
     await ui.close(true);
   } catch (error) {
     const key = errorKey(error);
     // A permission change may first be detected by the write-time recheck.
-    if (key === "unavailable" || key === "forbidden") board?.tasks.delete(request.taskId);
+    if (key === "unavailable" || key === "forbidden") board?.tasks.clear();
     issue = key === "failed" ? "saveFailed" : key;
+    if (issue === "conflict" && !guide.partial) await refresh();
   } finally {
     pending = false;
     render();
-    if (issue && !saved) {
+    if (guide.partial) save.focus({ preventScroll: true });
+    else if (issue && !saved) {
       lastControl.focus({ preventScroll: true });
       node("link-error").scrollIntoView({ block: "nearest" });
     }
@@ -224,6 +261,7 @@ for (const control of [goal, result, role]) {
   control.onchange = () => {
     if (pending || saved || !place) return;
     lastControl = control;
+    guide.reset();
     if (control === goal) place = { goalId: goal.value, resultId: null };
     if (control === result) place.resultId = result.value || null;
     if (control === role) roles.set(slot(place), role.value === "count" ? "count" : "action");
@@ -237,6 +275,7 @@ retry.onclick = () => {
   if (!request || pending || reading) return;
   if (board && (issue === "conflict" || changed(board.links.get(request.taskId)))) {
     place = undefined;
+    guide.reset();
     roles.clear();
   }
   issue = undefined;
@@ -244,11 +283,12 @@ retry.onclick = () => {
 };
 cancel.onclick = async () => {
   if (pending) return;
-  try { await ui.close(saved ? true : null); }
+  try { await ui.close(saved || guide.partial ? true : null); }
   catch (error) { issue = errorKey(error); render(); }
 };
 window.addEventListener("pagehide", () => {
   board?.tasks.clear();
+  guide.hide();
   text("link-task");
 });
 connect(main, ({ language }) => { t = linkStrings[language]; render(); }, refresh);

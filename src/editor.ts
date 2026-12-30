@@ -1,5 +1,6 @@
 import { createGoal, editGoal, same, validDay, validate, type Goal, type GoalFields } from "./goals";
-import { connect, dialogArgs, errorKey, loadBoard, newId, store, ui } from "./host";
+import { connect, dialogArgs, errorKey, loadBoard, newId, store, ui, type Board } from "./host";
+import { TaskGuide } from "./task-guide";
 import { inputsFor } from "./links";
 import { validPeriod, type Period } from "./periods";
 import { measure, type Input, type Mode, type Result, type ResultMode } from "./progress";
@@ -37,6 +38,22 @@ const save = document.querySelector<HTMLElement>("#save")!;
 const cancel = document.querySelector<HTMLElement>("#cancel")!;
 const error = document.querySelector<HTMLElement>("#error")!;
 const footer = document.querySelector("footer")!;
+const guide = new TaskGuide(help, labels);
+let source: Board | undefined;
+let generation = 0;
+async function refreshLinks() {
+  if (!previous || previous.progress || guide.partial || saved || pending) return;
+  const read = ++generation;
+  source = undefined;
+  guide.hide();
+  try {
+    const board = await loadBoard();
+    if (read === generation) source = board;
+  } catch (e) {
+    if (read === generation) issue = errorKey(e);
+  }
+  if (read === generation) labels();
+}
 
 // Parse once so retries use the same IDs. Malformed dialog arguments must not start a new goal.
 function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resultId?: string; create: boolean; setup?: boolean } | null {
@@ -261,6 +278,17 @@ function labels() {
       (switching && (control === name || control === due));
   }
   for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved || (switching && button !== changeMode);
+  if (guide.partial) {
+    fields.hidden = true;
+    error.hidden = true;
+    guide.explain();
+    save.textContent = pending ? t.saving : guide.retryLabel;
+    save.hidden = false;
+    cancel.textContent = t.close;
+  } else if (previous && !previous.progress && kind === "tasks" && !saved) {
+    if (source) guide.show(previous, source, pending);
+    else save.toggleAttribute("disabled", true);
+  } else guide.hide();
 }
 
 // On a short screen the footer can be a whole viewport away from the field.
@@ -331,6 +359,7 @@ async function load() {
     }
     // A denied native read must not prevent editing a title, only switching modes.
     canSwitch = !!previous && !!configured && await store.canChangeMode(previous) && await nt.data().then(() => true, () => false);
+    if (previous && !configured) await refreshLinks();
     originalDraft = draftKey();
     fields.hidden = false;
     if (!request.setup || configured) name.focus();
@@ -361,6 +390,17 @@ function invalid(key: EditorKey, control: HTMLElement) {
 
 async function submit() {
   if (loading || pending || saved) return;
+  if (guide.partial) {
+    pending = true;
+    labels();
+    try {
+      await guide.retry();
+      saved = true;
+      await ui.close(request!.goalId);
+    } catch (e) { issue = saved ? "saved" : errorKey(e); }
+    finally { pending = false; labels(); }
+    return;
+  }
   resetIssue();
   if (fields.hidden || !request) return load();
   const changes = { name: name.value.trim(), description: description.value,
@@ -413,7 +453,10 @@ async function submit() {
         const next = previous ? editGoal(previous, values, Date.now()) : createGoal(goalId, values, Date.now());
         lastAttempt = { draft: key, next };
       }
-      await store.save(lastAttempt.next, previous, previewEntries);
+      if (previous && !previous.progress && progress?.kind === "tasks") {
+        if (!source) { issue = "conflict"; return; }
+        await guide.commit(guide.prepare(lastAttempt.next)());
+      } else await store.save(lastAttempt.next, previous, previewEntries);
     }
     saved = true;
     await ui.close(goalId);
@@ -422,7 +465,11 @@ async function submit() {
     issue = saved ? "saved" : key === "failed" ? "saveFailed" : key;
   } finally {
     pending = false;
-    if (issue && !saved) explain(switching ? mode : lastInput);
+    if (guide.partial) { labels(); save.focus({ preventScroll: true }); }
+    else if (issue && !saved) {
+      if (previous && !previous.progress && mode.value === "tasks") await refreshLinks();
+      explain(switching ? mode : lastInput);
+    }
     else {
       labels();
       if (!saved) (switching ? mode : lastInput === quota || lastInput === period ? lastInput : target).focus();
@@ -491,5 +538,7 @@ cancel.onclick = async () => {
   try { await ui.close(saved ? request?.goalId : null); } catch (e) { issue = errorKey(e); labels(); }
 };
 save.onclick = submit;
-connect(main, ({ language }) => { t = editorStrings[language]; labels(); });
+window.addEventListener("pagehide", () => { generation++; source = undefined; guide.hide(); });
+connect(main, ({ language }) => { t = editorStrings[language]; labels(); },
+  request && !request.create && !isResult ? refreshLinks : undefined);
 void load();
