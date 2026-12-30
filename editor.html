@@ -13,8 +13,24 @@
           <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
           <input id="name" type="text" autocomplete="off" required />
         </div>
-        <label for="mode" data-text="modeLabel"></label>
+        <label for="due" data-text="optionalDue"></label>
+        <div class="input-line date-line">
+          <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
+          <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
+          <button id="clear-due" type="button"><nt-icon name="x"></nt-icon></button>
+        </div>
+        <div class="method-heading">
+          <label for="mode" data-text="modeLabel"></label>
+          <button type="button" id="change-mode" hidden></button>
+        </div>
         <select id="mode" aria-describedby="mode-help mode-lock"></select>
+        <div id="number-choice" hidden>
+          <label for="number-kind" data-text="numberLabel"></label>
+          <select id="number-kind" aria-describedby="mode-help">
+            <option value="sum" data-text="addAmount"></option>
+            <option value="latest" data-text="readValue"></option>
+          </select>
+        </div>
         <p id="mode-help" class="muted" hidden></p>
         <p id="mode-lock" class="muted" hidden></p>
         <div id="counting" hidden>
@@ -27,7 +43,7 @@
         <div id="measurement" hidden>
           <div>
             <label for="baseline" data-text="baseline"></label>
-            <input id="baseline" type="text" inputmode="decimal" autocomplete="off" required />
+            <input id="baseline" type="text" inputmode="decimal" autocomplete="off" value="0" required />
           </div>
           <div>
             <label for="target" data-text="targetValue"></label>
@@ -38,10 +54,7 @@
             <input id="unit" type="text" autocomplete="off" required />
           </div>
         </div>
-        <label id="whole-label" hidden>
-          <input id="whole" type="checkbox" />
-          <span data-text="wholeUnits"></span>
-        </label>
+        <div id="required-period"></div>
         <div id="period-fields" hidden>
           <div>
             <label for="period" data-text="periodLabel"></label>
@@ -59,26 +72,30 @@
           <p class="muted" id="period-help" data-text="periodHelp"></p>
         </div>
         <p id="preview" role="status" hidden></p>
-        <label for="description" data-text="description" data-goal-only></label>
-        <textarea id="description" rows="3" data-goal-only></textarea>
-        <label for="start" data-text="start" data-goal-only></label>
-        <div class="input-line date-line" data-goal-only>
-          <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
-          <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
-          <button id="clear-start" type="button"><nt-icon name="x"></nt-icon></button>
-        </div>
-        <label for="due" data-text="due"></label>
-        <div class="input-line date-line">
-          <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
-          <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
-          <button id="clear-due" type="button"><nt-icon name="x"></nt-icon></button>
-        </div>
-        <label for="pace" data-text="paceLabel" data-goal-only></label>
-        <select id="pace" aria-describedby="pace-help" data-goal-only>
-          <option value="deadlines" data-text="deadlines"></option>
-          <option value="even" data-text="evenPace"></option>
-        </select>
-        <p id="pace-help" class="muted" data-text="paceHelp" data-goal-only></p>
+        <details id="advanced">
+          <summary><span data-text="moreSettings"></span><span class="muted" id="settings-hint"></span></summary>
+          <div class="settings-body">
+            <div id="optional-period"></div>
+            <label id="whole-label" hidden>
+              <input id="whole" type="checkbox" />
+              <span data-text="wholeUnits"></span>
+            </label>
+            <label for="description" data-text="description" data-goal-only></label>
+            <textarea id="description" rows="3" data-goal-only></textarea>
+            <label for="start" data-text="start" data-goal-only></label>
+            <div class="input-line date-line" data-goal-only>
+              <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
+              <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
+              <button id="clear-start" type="button"><nt-icon name="x"></nt-icon></button>
+            </div>
+            <label for="pace" data-text="paceLabel" data-goal-only></label>
+            <select id="pace" aria-describedby="pace-help" data-goal-only>
+              <option value="deadlines" data-text="deadlines"></option>
+              <option value="even" data-text="evenPace"></option>
+            </select>
+            <p id="pace-help" class="muted" data-text="paceHelp" data-goal-only></p>
+          </div>
+        </details>
       </div>
       <footer>
         <p id="error" role="alert" hidden></p>

@@ -464,11 +464,11 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
   // Serialize this page's writes. The SDK offers no cross-device compare-and-swap.
   let pending = Promise.resolve();
   let retryAt = 0;
-  function write(operation: () => Promise<void>) {
+  function write<T>(operation: () => Promise<T>) {
     const result = pending.then(async () => {
       if (Date.now() < retryAt) fail("too_fast");
       try {
-        await operation();
+        return await operation();
       } catch (error) {
         if (error && typeof error === "object" && "code" in error && error.code === "too_fast") {
           retryAt = Date.now() + 2000;
@@ -476,7 +476,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         throw error;
       }
     });
-    pending = result.catch(() => {});
+    pending = result.then(() => {}, () => {});
     return result;
   }
 
@@ -523,6 +523,53 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (next.summary && !current?.summary && next.progress?.kind === "results" &&
           !same(next.summary.results, await getResults(next.id))) fail("conflict");
       await storage.set(prefix + next.id, next);
+    });
+  }
+
+  // The board omits orphaned children and resolves staged allocations. For a
+  // mode change even a revoked entry, tombstone or unreadable owner must block.
+  async function emptyModeSource(previous: Goal): Promise<Goal | undefined> {
+    const { id, progress } = previous;
+    if (!isGoal(previous, id) || previous.status !== "active" || previous.archivedAt !== null || previous.summary ||
+        !progress || "weights" in progress || "allocationChange" in previous || "deleting" in previous || "copying" in previous) return;
+    const key = prefix + id;
+    const child = (k: string) => (k.startsWith("result:") || k.startsWith("entry:")) && k.split(":", 2)[1] === id;
+    const reference = (k: string) => k.startsWith(linkPrefix) || k.startsWith(createPrefix);
+    const keys = await storage.keys();
+    if (!keys.includes(key) || keys.some(child)) return;
+    // Link and create keys identify tasks/operations, not goals. Never infer
+    // that a missing or malformed record belongs to some other goal.
+    const refs = new Set(keys.filter(reference));
+    const clear = await Promise.all([...refs].map(async k => {
+      const row = await storage.get(k);
+      return k.startsWith(linkPrefix)
+        ? isLink(row, k.slice(linkPrefix.length)) && row.goalId !== id
+        : isPending(row, k.slice(createPrefix.length)) && row.link.goalId !== id;
+    }));
+    if (!clear.every(Boolean)) return;
+    // Catch children and journals added while the references were being read.
+    // Compare the raw parent (including any staging fields) at the write boundary.
+    const [latest, current] = await Promise.all([storage.keys(), storage.get(key)]);
+    if (!latest.includes(key) || latest.some(k => child(k) || (reference(k) && !refs.has(k)))) return;
+    return isGoal(current, id) ? current : undefined;
+  }
+
+  async function canChangeMode(goal: Goal): Promise<boolean> {
+    try { return same(await emptyModeSource(goal), goal); }
+    catch { return false; } // A failed eligibility probe must not unlock the editor.
+  }
+
+  function changeMode(previous: Goal, progress: Mode | null): Promise<Goal> {
+    return write(async () => {
+      if (progress !== null && (!validMode(progress) || "weights" in progress)) fail("invalid");
+      const current = await emptyModeSource(previous) ?? fail("conflict");
+      // Repeating the same request after a lost reply must not write a second
+      // time or accept any unrelated changes to the original goal.
+      if (current.updatedAt >= previous.updatedAt && same(current, { ...previous, progress, updatedAt: current.updatedAt })) return current;
+      if (!same(current, previous) || previous.progress?.kind === progress?.kind) fail("conflict");
+      const next = checked({ ...current, progress, updatedAt: Math.max(current.updatedAt, Date.now()) });
+      await storage.set(prefix + current.id, next);
+      return next;
     });
   }
 
@@ -748,8 +795,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  return { list, get, save, remove, setFocus, getResults, saveResult, removeResult, saveWeights, saveLink, unlink, linkTarget, checkNoCreate,
-    getEntries, entryTarget, saveEntry,
+  return { list, get, save, canChangeMode, changeMode, remove, setFocus, getResults, saveResult, removeResult, saveWeights,
+    saveLink, unlink, linkTarget, checkNoCreate, getEntries, entryTarget, saveEntry,
     retryResultRemoval: (goalId: string, id: string) => write(() => finishResultRemoval(goalId, id)),
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };
 }

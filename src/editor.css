@@ -3,7 +3,16 @@
   font: inherit; color: var(--nt-text); background-color: var(--nt-group);
   border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
 }
-#fields select:focus-visible, #whole:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+#fields select:focus-visible, #whole:focus-visible, #advanced summary:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+.method-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half); margin-top: var(--half); }
+#change-mode { color: var(--nt-primary); padding-inline: var(--half); border-radius: var(--nt-radius-small); font-size: .9rem; }
+#advanced { margin-top: var(--half); border-top: 1px solid var(--nt-outline-variant); min-width: 0; }
+#advanced summary { cursor: pointer; color: var(--nt-primary); min-height: 44px; line-height: 1.5; padding: .75rem 0; }
+#settings-hint { font-size: .84rem; margin-inline-start: var(--half); }
+#optional-period, #required-period { display: contents; }
+#fields #mode-help { color: var(--nt-text-variant); }
+#mode-lock { border-inline-start: 2px solid var(--nt-outline-variant); padding-inline-start: var(--half); }
+#fields input:read-only { color: var(--nt-text-variant); }
 #fields select:disabled, #measurement input:read-only {
   opacity: 1; color: var(--nt-text-variant); background-color: var(--nt-surface-container);
 }
@@ -18,7 +27,7 @@
   border: 2px solid var(--nt-text-variant); border-radius: .25rem;
 }
 #whole:checked::before { content: "✓"; background: var(--nt-primary); border-color: var(--nt-primary); color: var(--nt-on-primary); }
-#measurement, #measurement > div, #counting, #period-fields, #period-fields > div {
+#measurement, #measurement > div, #counting, #period-fields, #period-fields > div, #number-choice, .settings-body {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); align-content: start;
 }
 #measurement { margin-top: var(--half); gap: var(--gap); }
@@ -35,5 +44,5 @@
 }
 @media (min-height: 360px) {
   #editor footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }
-  #fields :is(input, button, select, textarea) { scroll-margin-bottom: 4rem; }
+  #fields :is(input, button, select, textarea, summary) { scroll-margin-bottom: 4rem; }
 }

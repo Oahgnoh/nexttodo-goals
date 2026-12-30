@@ -37,6 +37,13 @@ async function open(host, id = "create") {
   await dialog.waitForSelector("#fields");
   return dialog;
 }
+async function expandEditorSettings(form) {
+  if (!await form.locator("#advanced").evaluate(details => details.open)) await form.click("#advanced > summary");
+}
+async function selectNumberKind(form, kind) {
+  await form.selectOption("#mode", "number");
+  await form.selectOption("#number-kind", kind);
+}
 async function start(t) {
   const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml);
   host.page.setDefaultTimeout(5000);
@@ -115,6 +122,7 @@ test("create from empty, validate dates and IME, edit long text, reload and isol
   await form.fill("#name", "  阅读  ");
   await form.dispatchEvent("#name", "keydown", { key: "Enter", isComposing: true });
   await form.dispatchEvent("#name", "keydown", { key: "Enter", keyCode: 229 });
+  await expandEditorSettings(form);
   await form.fill("#start", "2026-02-29");
   await click(form, "save");
   assert.equal(await focus(form), "start");
@@ -156,6 +164,7 @@ test("create from empty, validate dates and IME, edit long text, reload and isol
   assert.equal(await edit.inputValue("#name"), goal.name);
   await edit.fill("#name", longName);
   const notes = "<img src=not-a-url>\n第二行";
+  await expandEditorSettings(edit);
   await edit.fill("#description", notes);
   await edit.fill("#start", "2027-01-01");
   await edit.fill("#due", "2027-01-01");
@@ -207,6 +216,7 @@ test("recover from read, quota, save and delete errors; prevent duplicate submis
   await click(frame, "retry");
   const form = await open(host);
   await form.fill("#name", "保存测试");
+  await expandEditorSettings(form);
   await form.fill("#description", "不能丢失");
   for (const [code, hint] of [["invalid", /存储/], ["failed", /输入已保留/]]) {
     await form.evaluate(code => mockNt.failNext("set", code), code);
@@ -303,7 +313,8 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   const form = await open(host);
   await form.fill("#name", "完成阅读计划");
   assert.deepEqual(await form.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
-    ["", "tasks", "sum", "latest", "frequency", "results"]);
+    ["", "tasks", "number", "frequency", "results"]);
+  assert.deepEqual(await form.locator("#number-kind option").evaluateAll(opts => opts.map(o => o.value)), ["sum", "latest"]);
   await form.selectOption("#mode", "results");
   await saveForm(host, form);
   const score = () => frame.innerText(".score-panel .percentage");
@@ -313,7 +324,8 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   for (const title of ["读完本书", "提交书评"]) {
     const add = await open(host, "addResult");
     assert.deepEqual(await add.locator("#mode option").evaluateAll(opts => opts.map(o => o.value)),
-      ["milestone", "tasks", "sum", "latest", "frequency"]);
+      ["milestone", "tasks", "number", "frequency"]);
+    assert.deepEqual(await add.locator("#number-kind option").evaluateAll(opts => opts.map(o => o.value)), ["sum", "latest"]);
     await add.fill("#name", title);
     await add.fill("#due", "2028-02-29");
     await saveForm(host, add);
@@ -386,14 +398,14 @@ test("configure each mode, reject invalid measurements, preview and cancel or co
   await seed(frame, [{ ...normal, version: 1 }]);
   await click(frame, "goal-a");
   const form = await open(host, "edit");
-  await form.selectOption("#mode", "sum");
+  await selectNumberKind(form, "sum");
   await form.fill("#baseline", "80");
   for (const bad of ["", "Infinity", "1e999", "80", "70"]) {
     await form.fill("#target", bad);
     await click(form, "save");
     assert.equal(await focus(form), "target");
   }
-  await form.selectOption("#mode", "latest");
+  await form.selectOption("#number-kind", "latest");
   await click(form, "save");
   assert.equal(await focus(form), "unit");
   await form.fill("#unit", "kg");
@@ -425,7 +437,7 @@ test("configure each mode, reject invalid measurements, preview and cancel or co
   await saveForm(host, combo);
   const result = await open(host, "addResult");
   await result.fill("#name", "每周阅读");
-  await result.selectOption("#mode", "sum");
+  await selectNumberKind(result, "sum");
   await result.fill("#baseline", "0");
   await result.fill("#target", "300");
   await result.fill("#unit", "页");
@@ -455,7 +467,7 @@ async function matrix(host, frame, scene, check) {
             await Promise.resolve(); // let cached calendar labels render
             const root = document.documentElement;
             const main = document.querySelector("main");
-            const controls = [...main.querySelectorAll("button, nt-button, input, textarea, select")];
+            const controls = [...main.querySelectorAll("button, nt-button, input, textarea, select, #advanced > summary")];
             const tooSmall = controls.filter(node => {
               const { width, height } = node.getBoundingClientRect();
               return (width || height) && (width < 44 || height < 44);
@@ -546,6 +558,7 @@ test("visual matrix: empty, cards, details, long text, editor and 120 goals acro
     assert.equal(state.scrolled, true, where);
   });
   const form = await open(host, "edit");
+  await expandEditorSettings(form);
   await matrix(host, form, "editor", (state, lang, where) => {
     assert.equal(state.draft, longName, where);
     assert.equal(state.text, lang === "zh" ? "目标名称" : "Goal name", where);
@@ -606,6 +619,7 @@ test("S03 visual matrix: unset, mixed results, measurement, snapshots and goal t
   });
   const form = await open(host, "edit-r2");
   await form.fill("#target", "458.3");
+  await expandEditorSettings(form);
   await matrix(host, form, "measurement", (state, language, where) => {
     assert.equal(state.text, language === "zh" ? "结果名称" : "Result name", where);
     assert.equal(state.draft, "结果 2", where);
@@ -1877,12 +1891,12 @@ test("S09 from empty: 300 pages and a review through Goals, Next, task details, 
   for (const [label, kind] of [["累计阅读 300 页", "sum"], ["完成提交书评", "tasks"]]) {
     const add = await open(host, "addResult");
     await add.fill("#name", label);
-    await add.selectOption("#mode", kind);
     if (kind === "sum") {
+      await selectNumberKind(add, kind);
       await add.fill("#baseline", "0");
       await add.fill("#target", "300");
       await add.fill("#unit", "页");
-    }
+    } else await add.selectOption("#mode", kind);
     await saveForm(host, add);
   }
   const parts = Object.values(await snapshot(frame)).filter(r => r.goalId === goal.id);
@@ -2037,7 +2051,8 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   const form = await open(host);
   assert.equal(await form.inputValue("#pace"), "deadlines");
   await form.fill("#name", "跑步");
-  await form.selectOption("#mode", "sum");
+  await selectNumberKind(form, "sum");
+  await expandEditorSettings(form);
   for (const [id, value] of Object.entries({ ...paceDates, baseline: "0", target: "100", unit: "公里" })) {
     await form.fill(`#${id}`, value);
   }
@@ -2048,6 +2063,7 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   await waitScore(frame, "40%");
   assert.equal(await frame.locator(".health").count(), 0);
   const change = await open(host, "edit");
+  await expandEditorSettings(change);
   await change.focus("#pace");
   await change.selectOption("#pace", "even");
   await change.evaluate(() => mockNt.failNext("set"));
@@ -2080,6 +2096,7 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   assert.equal(await frame.locator(".health,.remaining").count(), 0);
   await act(frame, "restore");
   const edit = await open(host, "edit");
+  await expandEditorSettings(edit);
   assert.equal(await edit.inputValue("#pace"), "even");
   await edit.selectOption("#pace", "deadlines");
   await click(edit, "clear-due");
@@ -2163,6 +2180,7 @@ test("S10 visual matrix: dual progress, long quantities, pace controls, and 120 
   await matrix(host, frame, "pace detail", (s, _, where) => assert.equal(s.percentage, "0%", where));
   assert.match(await frame.innerText(".health"), /Time elapsed[\s\S]*Behind 60 percentage points/);
   const form = await open(host, "edit");
+  await expandEditorSettings(form);
   await form.focus("#whole");
   await form.press("#whole", "Space");
   assert.equal(await form.isChecked("#whole"), true);
@@ -2197,9 +2215,11 @@ test("S11 manual 18 + 12 on opposite weeks; backfill, undo, restore, switch peri
   let frame = host.frame;
   const form = await open(host);
   await form.fill("#name", "每周跑步");
-  await form.selectOption("#mode", "latest");
+  await selectNumberKind(form, "latest");
+  await expandEditorSettings(form);
   assert.equal(await form.isVisible("#period"), false);
-  await form.selectOption("#mode", "sum");
+  await form.selectOption("#number-kind", "sum");
+  await expandEditorSettings(form);
   assert.equal(await form.inputValue("#period"), "");
   await form.fill("#baseline", "0");
   await form.fill("#target", "100");
@@ -2234,6 +2254,7 @@ test("S11 manual 18 + 12 on opposite weeks; backfill, undo, restore, switch peri
   await waitText(frame, ".period-value", "本周 30 / 20 公里 · 本期达标");
   assert.equal(await frame.locator("#complete").count(), 0);
   const edit = await open(host, "edit");
+  await expandEditorSettings(edit);
   assert.equal(await edit.inputValue("#period"), "week");
   await edit.selectOption("#period", "month");
   await waitText(edit, "#preview", "每月 20");
@@ -2343,6 +2364,7 @@ test("S11 add a period to an old sum without rewriting entries, then resume acro
   await click(frame, "goal-q");
   await waitScore(frame, "20%");
   const edit = await open(host, "edit");
+  await expandEditorSettings(edit);
   await edit.selectOption("#period", "week");
   await edit.fill("#period-target", "50");
   await waitText(edit, "#preview", "仅长期 → 每周 50");
@@ -2358,6 +2380,7 @@ test("S11 add a period to an old sum without rewriting entries, then resume acro
   assert.equal(await frame.innerText(".period-value"), "本周 0 / 50 页");
   assert.match(await frame.innerText(".score-panel .basis"), /长期 60 \/ 300 页/);
   const disable = await open(host, "edit");
+  await expandEditorSettings(disable);
   await disable.selectOption("#period", "");
   await disable.evaluate(() => mockNt.confirm(true));
   await saveForm(host, disable);
@@ -2473,6 +2496,7 @@ test("S11 visual matrix: empty period, selector, long units, large repeat histor
   await matrix(host, frame, "empty weekly amount", (s, _, where) => assert.equal(s.entries, 0, where));
   assert.equal(await frame.innerText(".period-value"), "This week 0 / 20 公里");
   const edit = await open(host, "edit");
+  await expandEditorSettings(edit);
   await matrix(host, edit, "period selector", (s, _, where) => assert.equal(s.draft, goal.name, where));
   await click(edit, "cancel");
   await idle(frame);
@@ -4121,4 +4145,197 @@ test("S17 layouts: Done entry, empty review, normal results, long notes and many
   await matrix(host, form, "restricted review", () => {});
   assert.equal(await form.evaluate(() => mockNt.writes), 0);
   t.diagnostic("5 S17 scenes × 48 contexts; Enter, Tab and scrolling at 320 × 180 / 24px");
+});
+
+test("UX01 name only, optional dates and collapsed settings round trip, 300 pages from zero", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const first = await open(host);
+  assert.deepEqual(await first.locator("#fields :is(input,select,textarea):visible").evaluateAll(nodes => nodes.map(n => n.id)),
+    ["name", "due", "mode"]);
+  assert.equal(await first.inputValue("#mode"), "");
+  await first.fill("#name", "读完一本书");
+  await saveForm(host, first);
+  assert.equal(await frame.locator(".score-panel").count(), 0);
+  const [key] = Object.keys(await snapshot(frame));
+  assert.equal((await snapshot(frame))[key].progress, null);
+  const edit = await open(host, "edit");
+  await edit.selectOption("#mode", "number");
+  assert.equal(await edit.inputValue("#number-kind"), "sum");
+  assert.equal(await edit.inputValue("#baseline"), "0");
+  assert.match(await edit.innerText("#mode-help"), /20 页/);
+  await edit.fill("#target", "300");
+  await edit.fill("#unit", "页");
+  await edit.fill("#due", "2027-03-01");
+  await edit.press("#advanced > summary", "Enter");
+  await edit.fill("#description", "每周五阅读");
+  await edit.fill("#start", "2027-02-29");
+  await edit.selectOption("#pace", "even");
+  assert.equal(await edit.isVisible("#pace-help"), true);
+  await edit.check("#whole");
+  await edit.selectOption("#period", "week");
+  await edit.click("#advanced > summary");
+  await click(edit, "save");
+  assert.equal(await focus(edit), "start");
+  assert.equal(await edit.isVisible("#start"), true);
+  await edit.fill("#start", "2027-02-01");
+  await edit.click("#advanced > summary");
+  await click(edit, "save");
+  assert.equal(await focus(edit), "period-target");
+  await edit.fill("#period-target", "60");
+  await edit.click("#advanced > summary");
+  await saveForm(host, edit);
+  const goal = (await snapshot(frame))[key];
+  assert.deepEqual(goal.progress, { ...pageMode, wholeUnits: true, period: { unit: "week", target: 60 } });
+  assert.equal(goal.evenPace, true);
+  const again = await open(host, "edit");
+  assert.equal(await again.isVisible("#description"), false);
+  assert.equal(await again.innerText("#settings-hint"), "已设置");
+  await again.fill("#name", "读完 300 页");
+  await saveForm(host, again);
+  const after = (await snapshot(frame))[key];
+  assert.deepEqual(after, { ...goal, name: "读完 300 页", updatedAt: after.updatedAt });
+  for (const [value, time] of [[60, "08:00"], [90, "12:00"]]) {
+    const entry = await logForm(host);
+    await fillEntry(entry, value, "2026-12-20", time);
+    await saveEntry(host, entry);
+  }
+  await waitScore(frame, "50%");
+  const locked = await open(host, "edit");
+  assert.equal(await locked.isVisible("#change-mode"), false);
+  assert.equal(await locked.isDisabled("#number-kind"), true);
+});
+
+test("UX01 isolate check-in targets from numeric drafts and save a decreasing current reading", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await form.fill("#name", "体重");
+  // Clearing a validation error fires before the mode change. Rendering that
+  // intermediate state must not leak the weekly default into the amount draft.
+  await form.selectOption("#mode", "number");
+  await click(form, "save");
+  assert.equal(await focus(form), "target");
+  await form.selectOption("#mode", "frequency");
+  assert.equal(await form.inputValue("#period"), "week");
+  await selectNumberKind(form, "latest");
+  assert.equal(await form.inputValue("#period"), "");
+  assert.equal(await form.inputValue("#baseline"), "");
+  await form.fill("#baseline", "80");
+  await form.fill("#target", "70");
+  await form.fill("#unit", "kg");
+  await form.selectOption("#mode", "frequency");
+  assert.equal(await form.isVisible("#start"), false);
+  assert.equal(await form.isVisible("#period-target"), true);
+  assert.equal(await form.inputValue("#period"), "week");
+  assert.equal(await form.inputValue("#target"), "");
+  await form.fill("#target", "100");
+  await form.fill("#period-target", "3");
+  await form.selectOption("#mode", "number");
+  assert.equal(await form.inputValue("#target"), "70");
+  assert.equal(await form.inputValue("#number-kind"), "latest");
+  assert.equal(await form.inputValue("#period"), "");
+  await saveForm(host, form);
+  const entry = await logForm(host);
+  await fillEntry(entry, 75, "2026-12-20", "08:00");
+  await saveEntry(host, entry);
+  await waitScore(host.frame, "50%");
+  await click(host.frame, "back");
+  const repeat = await open(host);
+  await repeat.fill("#name", "跑步");
+  await repeat.selectOption("#mode", "frequency");
+  await repeat.fill("#target", "100");
+  await repeat.fill("#period-target", "3");
+  await saveForm(host, repeat);
+  const goal = Object.values(await snapshot(host.frame)).find(row => row.name === "跑步");
+  assert.deepEqual(goal.progress, { ...weekCount, target: 100 });
+  const edit = await open(host, "edit");
+  assert.equal(await edit.inputValue("#target"), "100");
+  assert.equal(await edit.inputValue("#period-target"), "3");
+  assert.equal(await edit.isVisible("#period-target"), true);
+});
+
+test("UX01 change method explicitly, keep original, cancel confirmation, preserve identity and other fields", async t => {
+  const host = await numericHost(t, "q", { "goal:q": reading });
+  const form = await open(host, "edit");
+  await form.fill("#name", "未保存");
+  await click(form, "change-mode");
+  assert.match(await form.innerText("#error"), /先保存/);
+  await form.fill("#name", reading.name);
+  await click(form, "change-mode");
+  await form.selectOption("#mode", "tasks");
+  assert.equal(await form.isEditable("#name"), false);
+  await click(form, "change-mode");
+  assert.equal(await form.inputValue("#target"), "300");
+  assert.equal(await form.isDisabled("#mode"), true);
+  await click(form, "change-mode");
+  await form.selectOption("#mode", "tasks");
+  await click(form, "save");
+  assert.match(await form.evaluate(() => mockNt.confirms.at(-1)), /每次增加多少.*完成一组事项/);
+  assert.equal(await focus(form), "mode");
+  assert.deepEqual(await snapshot(host.frame), { "goal:q": reading });
+  await form.evaluate(() => mockNt.confirm(true));
+  await saveForm(host, form);
+  const data = await snapshot(host.frame);
+  assert.deepEqual(data, { "goal:q": { ...reading, updatedAt: data["goal:q"].updatedAt, progress: { kind: "tasks" } } });
+});
+
+test("UX01 recheck links, revoked entries and permissions between opening and confirming the change", async t => {
+  const host = await numericHost(t, "q", { "goal:q": reading });
+  const { frame } = host;
+  const entry = { version: 1, kind: "sum", id: "x", goalId: "q", resultId: null, at: 15, createdAt: 15, updatedAt: 15,
+    day: "2026-12-29", time: "10:00", value: 50, note: "", revoked: true };
+  for (const event of ["link", "entry", "permission"]) {
+    const form = await open(host, "edit");
+    await click(form, "change-mode");
+    await form.selectOption("#mode", "tasks");
+    const data = { "goal:q": reading };
+    if (event === "link") data["link:a"] = { ...rowLink("a", "action"), goalId: "q" };
+    if (event === "entry") data["entry:q:x"] = entry;
+    if (event === "permission") await native(frame, [], true);
+    else await seedData(frame, data);
+    await form.evaluate(() => mockNt.confirm(true));
+    await click(form, "save");
+    await form.waitForSelector("#error");
+    assert.match(await form.innerText("#error"), event === "permission" ? /权限/ : /已更改/);
+    assert.deepEqual(await snapshot(frame), data);
+    await click(form, "cancel");
+    await idle(frame);
+    const locked = await open(host, "edit");
+    assert.equal(await locked.isVisible("#change-mode"), false);
+    assert.equal(await locked.isEditable("#name"), true);
+    await click(locked, "cancel");
+    await idle(frame);
+    await seedData(frame, { "goal:q": reading });
+  }
+});
+
+test("UX01 packaged editor across languages, themes, small viewports and large data", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await matrix(host, form, "initial editor", (s, lang, where) => assert.equal(s.text, lang === "zh" ? "目标名称" : "Goal name", where));
+  await form.fill("#name", longName);
+  await form.selectOption("#mode", "frequency");
+  await matrix(host, form, "required period", (s, _, where) => assert.equal(s.draft, longName, where));
+  await selectNumberKind(form, "sum");
+  await form.fill("#unit", "公里".repeat(120));
+  await form.fill("#target", "300");
+  await expandEditorSettings(form);
+  await form.fill("#description", long.description);
+  await form.selectOption("#period", "month");
+  await matrix(host, form, "expanded amount", (s, _, where) => assert.equal(s.scrolled, true, where));
+  await host.page.setViewportSize({ width: 320, height: 180 });
+  await form.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await form.locator("#save").scrollIntoViewIfNeeded();
+  assert.equal(await form.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
+    document.querySelector("#save").getBoundingClientRect().bottom <= innerHeight + 1), true);
+  await click(form, "cancel");
+  await idle(host.frame);
+  await native(host.frame, [], true);
+  await seed(host.frame, [reading, ...Array.from({ length: 120 }, (_, i) => ({ ...long, id: `ux-${i}` }))]);
+  await click(host.frame, "goal-q");
+  const restricted = await open(host, "edit");
+  assert.equal(await restricted.isVisible("#change-mode"), false);
+  await matrix(host, restricted, "locked tracking", (s, _, where) => assert.equal(s.draft, reading.name, where));
+  assert.equal(await restricted.evaluate(() => mockNt.writes), 0);
+  t.diagnostic("4 UX01 scenes × 48 contexts, 320 × 180 / 24px save reachability");
 });

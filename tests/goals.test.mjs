@@ -234,6 +234,137 @@ test("S02 records upgrade on explicit save only, including archives and old comp
   assert.equal(editGoal(next, { ...fields, progress: { ...metric.progress, target: 400 } }, 13).progress.target, 400);
 });
 
+const tracking = createGoal("a", { ...fields, description: "保留说明", icon: "book", color: "blue", start: "2026-01-01",
+  due: "2027-01-01", evenPace: true, progress: metric.progress }, 10);
+const action = { version: 1, taskId: "t", goalId: "a", resultId: null, role: "action", linkedAt: 10 };
+const journal = { version: 1, operationId: "op", folderId: "f", step: "verify", link: action };
+const entry = { version: 1, id: "x", goalId: "a", resultId: null, kind: "sum", value: 10, day: "2026-12-20",
+  time: "09:00", at: 12, createdAt: 12, updatedAt: 12, note: "", revoked: false };
+
+test("UX01 only an empty configured goal can switch modes; unrelated data and all other fields survive", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100 });
+  const other = { ...action, goalId: "g" };
+  const untouched = [["goal:g", group], ["result:g:one", marked], ["link:t", other],
+    ["create:op", { ...journal, link: { ...other, taskId: "new" } }], ["entry:ab:x", { ...entry, goalId: "ab" }],
+    ["focus:card", { version: 1, goalId: "a", language: "zh" }]];
+  const { store, writes, map } = memory([...untouched, ["goal:a", tracking]]);
+  assert.equal(await store.canChangeMode(tracking), true);
+  assert.deepEqual(writes, []);
+  let previous = tracking;
+  for (const progress of [{ kind: "tasks" }, { kind: "results" }, { kind: "latest", unit: "kg", start: 80, target: 70 },
+    { kind: "frequency", by: "times", target: 100, period: { unit: "week", target: 3 } }, null]) {
+    const saved = await store.changeMode(previous, progress);
+    assert.deepEqual(saved, { ...tracking, progress, updatedAt: Date.now() });
+    assert.deepEqual(await store.get("a"), saved);
+    assert.deepEqual(await store.changeMode(previous, progress), saved);
+    previous = saved;
+    t.mock.timers.tick(1);
+  }
+  assert.equal(await store.canChangeMode(previous), false);
+  assert.deepEqual([...map], [...untouched, ["goal:a", previous]]);
+  assert.deepEqual(writes, Array(5).fill("goal:a"));
+});
+
+test("UX01 switching cannot bypass ordinary edits, weights or the original initial setup path", async () => {
+  const { store, map, writes } = memory([["goal:a", first], ["link:t", action]]);
+  assert.equal(await store.canChangeMode(first), false);
+  await assert.rejects(store.changeMode(first, metric.progress), conflict);
+  const saved = editGoal(first, { ...fields, progress: metric.progress }, 12);
+  await store.save(saved, first);
+  assert.deepEqual(map.get("link:t"), action);
+  map.delete("link:t");
+  const tasks = { kind: "tasks" };
+  assert.throws(() => editGoal(saved, { ...fields, progress: tasks }, 13), conflict);
+  await assert.rejects(store.save({ ...saved, progress: tasks }, saved), conflict);
+  await assert.rejects(store.changeMode(saved, { ...metric.progress, target: 400 }), conflict);
+  for (const progress of [{ kind: "results", weights: { x: 100 } }, { ...tasks, weights: { x: 100 } },
+    { kind: "milestone", doneAt: null }, { kind: "latest", start: 80, target: 80, unit: "kg" }]) {
+    await assert.rejects(store.changeMode(saved, progress), { code: "invalid" });
+  }
+  assert.deepEqual(writes, ["goal:a"]);
+  assert.deepEqual(await store.get("a"), saved);
+});
+
+test("UX01 block inactive, frozen, weighted, staged, missing and stale parents, even at the same timestamp", async () => {
+  const weighted = { ...group, progress: { kind: "results", weights: { one: 100 } } };
+  const staged = { ...weighted, allocationChange: { id: "one", adding: false, mode: group.progress, at: 10 } };
+  const cases = [transition(group, "pause", 11), transition(group, "archive", 12), completeGoal(group, [marked], 12),
+    { ...group, summary: snapshot }, weighted, staged, { ...group, copying: true }, { ...group, deleting: true }];
+  for (const goal of cases) {
+    const { store, writes } = memory([["goal:g", goal]]);
+    assert.equal(await store.canChangeMode(goal), false);
+    await assert.rejects(store.changeMode(goal, metric.progress), conflict);
+    assert.deepEqual(writes, []);
+  }
+  for (const current of [undefined, { ...group, name: "已改名" }, { ...group, version: 9 }, staged,
+    { id: "g", version: 2, deleting: true }, { id: "g", version: 1, copying: true }]) {
+    const { store, map, writes } = memory([["goal:g", group]]);
+    assert.equal(await store.canChangeMode(group), true);
+    if (current) map.set("goal:g", current); else map.delete("goal:g");
+    if (current === staged) assert.deepEqual(await store.get("g"), group); // resolved view alone isn't sufficient
+    await assert.rejects(store.changeMode(group, metric.progress), conflict);
+    assert.equal(await store.canChangeMode(group), false);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("UX01 recheck children, revoked records, links, creation journals and uncertain data after confirmation", async () => {
+  for (const [key, row] of [["entry:a:x", entry], ["entry:a:x", { ...entry, revoked: true }], ["entry:a:bad", false],
+    ["result:g:one", milestone], ["result:g:one", { id: "one", version: 1, goalId: "g", deleting: true }],
+    ["result:a:orphan", { ...milestone, goalId: "a", id: "orphan" }], ["result:a:bad", {}], ["result:a", {}], ["entry:a", {}],
+    ["link:t", action], ["link:t", { ...action, role: "count" }], ["link:t", { ...action, resultId: "missing" }],
+    ["link:t", { ...action, version: 9 }], ["link:t", {}], ["link:t", undefined], ["create:op", journal],
+    ["create:op", { ...journal, step: "link" }], ["create:op", { ...journal, version: 9 }], ["create:op", {}]]) {
+    const goal = key.startsWith("result:g:") ? group : tracking;
+    const { store, map, writes } = memory([[`goal:${goal.id}`, goal]]);
+    assert.equal(await store.canChangeMode(goal), true);
+    map.set(key, row);
+    await assert.rejects(store.changeMode(goal, { kind: "tasks" }), conflict, key);
+    assert.equal(await store.canChangeMode(goal), false, key);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("UX01 serialized local writes and new data during reference checks do not slip past the guard", async () => {
+  const local = memory([["goal:a", tracking]]);
+  const save = local.store.saveEntry(entry);
+  const switchMode = local.store.changeMode(tracking, { kind: "tasks" });
+  await save;
+  await assert.rejects(switchMode, conflict);
+  assert.deepEqual(local.writes, ["entry:a:x"]);
+  for (const [key, row] of [["entry:a:x", entry], ["create:op", journal], ["link:t", action], ["goal:a", { ...tracking, name: "并发" }]]) {
+    const { store, storage, map, writes } = memory([["goal:a", tracking], ["link:b", { ...action, taskId: "b", goalId: "b" }]]);
+    const { get } = storage;
+    storage.get = async k => {
+      if (k === "link:b") map.set(key, row);
+      return get(k);
+    };
+    await assert.rejects(store.changeMode(tracking, { kind: "tasks" }), conflict, key);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("UX01 read errors fail closed, failed saves retry and lost replies never duplicate a write", async () => {
+  const { store, storage, map, writes } = memory([["goal:a", tracking]]);
+  const { keys, set } = storage;
+  const mode = { kind: "tasks" };
+  storage.keys = async () => { throw new Error("read failed"); };
+  assert.equal(await store.canChangeMode(tracking), false);
+  await assert.rejects(store.changeMode(tracking, mode), /read failed/);
+  storage.keys = keys;
+  storage.set = async () => { throw new Error("full"); };
+  await assert.rejects(store.changeMode(tracking, mode), /full/);
+  assert.deepEqual(map.get("goal:a"), tracking);
+  storage.set = async (...args) => { await set(...args); throw new Error("lost reply"); };
+  await assert.rejects(store.changeMode(tracking, mode), /lost reply/);
+  storage.set = set;
+  const committed = await goalStore(storage).changeMode(tracking, mode);
+  assert.deepEqual(committed, map.get("goal:a"));
+  map.set("goal:a", { ...committed, name: "edited elsewhere" });
+  await assert.rejects(store.changeMode(tracking, mode), conflict);
+  assert.deepEqual(writes, ["goal:a"]);
+});
+
 test("results require a mutable composite parent, keep their order and never change another goal", async () => {
   const { map, store, writes } = memory([["goal:a", first]]);
   await assert.rejects(store.saveResult(milestone), { code: "not_found" });

@@ -21,6 +21,11 @@ const period = document.querySelector<HTMLSelectElement>("#period")!;
 const quota = document.querySelector<HTMLInputElement>("#period-target")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
 const mode = document.querySelector<HTMLSelectElement>("#mode")!;
+const numberKind = document.querySelector<HTMLSelectElement>("#number-kind")!;
+const changeMode = document.querySelector<HTMLButtonElement>("#change-mode")!;
+const advanced = document.querySelector<HTMLDetailsElement>("#advanced")!;
+const periodFields = document.getElementById("period-fields")!;
+const settingsHint = document.getElementById("settings-hint")!;
 const help = document.getElementById("mode-help")!;
 const lock = document.getElementById("mode-lock")!;
 const measurement = document.getElementById("measurement")!;
@@ -46,7 +51,7 @@ function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resu
 
 const request = requestFor(dialogArgs());
 const isResult = !!request?.resultId;
-const kinds = isResult ? ["milestone", "tasks", "sum", "latest", "frequency"] : ["", "tasks", "sum", "latest", "frequency", "results"];
+const kinds = isResult ? ["milestone", "tasks", "number", "frequency"] : ["", "tasks", "number", "frequency", "results"];
 for (const kind of kinds) mode.add(new Option("", kind));
 if (isResult) {
   look.hidden = true;
@@ -58,6 +63,9 @@ let previousResult: Result | undefined;
 let order = 0;
 type Progress = Mode | ResultMode | null;
 let configured: Progress = null;
+let canSwitch = false;
+let switching = false;
+let originalDraft = "";
 let allocateNewResult = false;
 let appearance: Pick<GoalFields, "icon" | "color"> = { icon: null, color: null };
 let t = editorStrings.zh;
@@ -70,6 +78,59 @@ let lastAttempt: { draft: string; next: Goal } | undefined;
 let entries: Entry[] = [];
 let counted: Input | undefined;
 
+const selectedKind = () => mode.value === "number" ? numberKind.value : mode.value;
+const methodName = (kind: string) => kind === "sum" ? t.addAmount : kind === "latest" ? t.readValue : t.methods[kind as keyof typeof t.methods];
+
+// Count targets and manual amounts share controls, not values or a period.
+const amounts = () => ({ value: target.value, period: period.value, quota: quota.value });
+let manualDraft = amounts();
+let repeatDraft = { value: "", period: "week", quota: "" };
+let showingRepeat = false;
+let baselineEdited = false;
+
+function chooseMethod() {
+  const frequency = mode.value === "frequency";
+  if (frequency !== showingRepeat) {
+    if (frequency) manualDraft = amounts();
+    else repeatDraft = amounts();
+    const draft = frequency ? repeatDraft : manualDraft;
+    target.value = draft.value;
+    period.value = draft.period;
+    quota.value = draft.quota;
+    showingRepeat = frequency;
+  }
+  if (!baselineEdited) baseline.value = numberKind.value === "sum" ? "0" : "";
+  labels();
+}
+
+function displayProgress(progress: Progress) {
+  const amount = numeric(progress) ? progress : null;
+  mode.value = amount ? "number" : progress?.kind ?? "";
+  numberKind.value = amount?.kind ?? "sum";
+  baseline.value = String(amount?.start ?? 0);
+  baselineEdited = !!amount;
+  unit.value = amount?.unit ?? "";
+  whole.checked = !!amount?.wholeUnits;
+  showingRepeat = progress?.kind === "frequency";
+  countBy.value = progress?.kind === "frequency" ? progress.by : "times";
+  const rule = progress && "period" in progress ? progress.period : undefined;
+  period.value = rule?.unit ?? "";
+  quota.value = rule ? String(rule.target) : "";
+  target.value = progress && "target" in progress ? String(progress.target) : "";
+  manualDraft = { value: "", period: "", quota: "" };
+  repeatDraft = { value: "", period: "week", quota: "" };
+}
+
+function draftKey() {
+  return JSON.stringify([name.value, description.value, start.value, due.value, pace.value, appearance, amounts(), whole.checked]);
+}
+
+function settingsSummary() {
+  const used = (!isResult && !switching && (description.value.trim() || start.value || pace.value === "even")) ||
+    (mode.value === "number" && (whole.checked || (numberKind.value === "sum" && period.value)));
+  settingsHint.textContent = used ? t.settingsUsed : "";
+}
+
 async function frequencyInput(goalId: string, resultId?: string) {
   const inputs = inputsFor(goalId, await loadBoard());
   return inputs.incomplete ? { incomplete: true } : resultId ? inputs.byResult?.get(resultId) : inputs.root;
@@ -78,7 +139,7 @@ async function frequencyInput(goalId: string, resultId?: string) {
 function readProgress(): { progress: Progress } | { problem: EditorKey; control: HTMLElement } {
   // Preserve saved modes, including the milestone's completion time, even if a control was changed externally.
   if (configured && !numeric(configured) && configured.kind !== "frequency") return { progress: configured };
-  const kind = configured?.kind ?? mode.value;
+  const kind = configured?.kind ?? selectedKind();
   if (kind === "" && !isResult) return { progress: null };
   if (kind === "tasks") return { progress: { kind } };
   if (kind === "results" && !isResult) return { progress: { kind } };
@@ -146,28 +207,38 @@ function labels() {
   document.querySelector("label[for=name]")!.textContent = isResult ? t.resultName : t.name;
   name.placeholder = isResult ? t.resultPlaceholder : t.placeholder;
   description.placeholder = t.optional;
-  for (const option of mode.options) option.text = option.value ? t[option.value as Mode["kind"] | ResultMode["kind"]] : t.unconfigured;
-  mode.disabled = !!configured || pending || saved;
+  for (const option of mode.options) option.text = methodName(option.value);
+  mode.disabled = numberKind.disabled = !!configured || pending || saved;
+  changeMode.hidden = !canSwitch;
+  changeMode.textContent = switching ? t.keepMode : t.changeMode;
+  for (const field of fields.querySelectorAll<HTMLElement>("[data-goal-only]")) field.hidden = isResult || switching;
   pace.disabled = whole.disabled = pending || saved;
-  const frequency = mode.value === "frequency";
-  const periodic = mode.value === "sum" || frequency;
+  const kind = selectedKind();
+  const frequency = kind === "frequency";
+  const periodic = kind === "sum" || frequency;
+  advanced.hidden = (isResult || switching) && mode.value !== "number";
+  document.getElementById("number-choice")!.hidden = mode.value !== "number";
+  document.getElementById("pace-help")!.hidden = isResult || switching || pace.value !== "even";
+  const slot = document.getElementById(frequency ? "required-period" : "optional-period")!;
+  if (periodFields.parentElement !== slot) slot.append(periodFields);
   countBy.disabled = !!configured || pending || saved;
   period.disabled = pending || saved;
   period.options[0].disabled = frequency;
-  if (frequency && !period.value) period.value = "week";
   document.getElementById("counting")!.hidden = !frequency;
-  document.getElementById("period-fields")!.hidden = !periodic;
+  periodFields.hidden = !periodic;
   document.getElementById("period-value")!.hidden = !period.value;
-  measurement.hidden = !periodic && mode.value !== "latest";
+  measurement.hidden = !periodic && kind !== "latest";
   measurement.classList.toggle("frequency", frequency);
   baseline.parentElement!.hidden = unit.parentElement!.hidden = frequency;
   target.inputMode = quota.inputMode = frequency ? "numeric" : "decimal";
-  target.labels![0].textContent = periodic ? t.lifetimeTarget : t.targetValue;
+  target.labels![0].textContent = frequency || (kind === "sum" && period.value) ? t.lifetimeTarget : t.targetValue;
   document.getElementById("whole-label")!.hidden = measurement.hidden || frequency;
-  help.textContent = t.help[mode.value as keyof typeof t.help];
-  help.hidden = !help.textContent;
-  lock.hidden = !configured;
-  lock.textContent = numeric(configured) ? (isResult ? t.lockResultScale : t.lockGoalScale) : (isResult ? t.lockResult : t.lockGoal);
+  help.textContent = t.help[kind as keyof typeof t.help];
+  help.hidden = !!configured;
+  lock.textContent = switching ? t.switching : !configured ? "" : isResult ? (numeric(configured) ? t.lockResultScale : t.lockResult)
+    : !canSwitch ? t.unavailableMode : numeric(configured) ? t.fixedScale : "";
+  lock.hidden = !lock.textContent;
+  settingsSummary();
   previewChange();
   look.setAttribute("aria-label", t.look);
   const glyph = look.querySelector("nt-glyph")!;
@@ -185,13 +256,15 @@ function labels() {
   cancel.textContent = saved ? t.close : t.cancel;
   for (const button of [save, cancel]) button.toggleAttribute("disabled", pending);
   for (const control of fields.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea")) {
-    if (control !== whole) control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit));
+    if (control !== whole) control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit)) ||
+      (switching && (control === name || control === due));
   }
-  for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved;
+  for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved || (switching && button !== changeMode);
 }
 
 // On a short screen the footer can be a whole viewport away from the field.
 function explain(control: HTMLElement) {
+  if (advanced.contains(control)) advanced.open = true;
   control.setAttribute("aria-describedby", control === mode ? `mode-help mode-lock ${error.id}` : error.id);
   (control.closest(".input-line") ?? control).after(error);
   labels();
@@ -205,6 +278,8 @@ function resetIssue() {
   fields.querySelector("[aria-describedby=error]")?.removeAttribute("aria-describedby");
   mode.setAttribute("aria-describedby", "mode-help mode-lock");
   period.setAttribute("aria-describedby", "period-help");
+  numberKind.setAttribute("aria-describedby", "mode-help");
+  pace.setAttribute("aria-describedby", "pace-help");
   footer.prepend(error);
   issue = null;
   labels();
@@ -244,25 +319,18 @@ async function load() {
         configured = owner.progress;
       }
     }
-    if (configured) mode.value = configured.kind;
-    if (configured && "period" in configured && configured.period) {
-      period.value = configured.period.unit;
-      quota.value = String(configured.period.target);
-    }
+    if (configured) displayProgress(configured);
     if (configured?.kind === "frequency") {
-      countBy.value = configured.by;
-      target.value = String(configured.target);
       counted = await frequencyInput(request.goalId, request.resultId);
     }
     if (numeric(configured)) {
       const current = await store.entryTarget(request.goalId, request.resultId ?? null);
       measure(configured, { entries: current.entries });
       entries = current.entries;
-      baseline.value = String(configured.start);
-      target.value = String(configured.target);
-      unit.value = configured.unit;
-      whole.checked = !!configured.wholeUnits;
     }
+    // A denied native read must not prevent editing a title, only switching modes.
+    canSwitch = !!previous && !!configured && await store.canChangeMode(previous) && await nt.data().then(() => true, () => false);
+    originalDraft = draftKey();
     fields.hidden = false;
     name.focus();
   } catch (e) {
@@ -291,12 +359,13 @@ async function submit() {
   } else {
     const problem = validate(changes);
     if (problem === "name") return invalid("required", name);
-    if (problem === "range") return invalid("range", due);
+    if (problem === "range") { advanced.open = true; return invalid("range", due); }
     if (problem) return invalid("badDate", problem === "start" ? start : due);
   }
   const draft = readProgress();
   if ("problem" in draft) return invalid(draft.problem, draft.control);
   const { progress } = draft;
+  if (switching && progress?.kind === previous?.progress?.kind) return invalid("chooseOther", mode);
 
   pending = true;
   labels();
@@ -318,6 +387,11 @@ async function submit() {
         return;
       }
       await store.saveResult(result, previousResult, previewEntries);
+    } else if (switching) {
+      if (!previous?.progress || progress?.kind === "milestone" || !canSwitch) { issue = "conflict"; return; }
+      if (!await ui.confirm(t.confirmMode(methodName(previous.progress.kind), methodName(progress?.kind ?? "")))) return;
+      await nt.data(); // Recheck read permission after the prompt, before the storage guard.
+      await store.changeMode(previous, progress);
     } else {
       if (progress?.kind === "milestone") { issue = "conflict"; return; }
       const values = { ...changes, progress, evenPace: pace.value === "even" };
@@ -336,18 +410,31 @@ async function submit() {
     issue = saved ? "saved" : key === "failed" ? "saveFailed" : key;
   } finally {
     pending = false;
-    if (issue && !saved) explain(lastInput);
+    if (issue && !saved) explain(switching ? mode : lastInput);
     else {
       labels();
-      if (!saved) (lastInput === quota || lastInput === period ? lastInput : target).focus();
+      if (!saved) (switching ? mode : lastInput === quota || lastInput === period ? lastInput : target).focus();
     }
   }
 }
 
 let lastInput: HTMLElement = name;
-mode.onchange = period.onchange = labels;
+changeMode.onclick = () => {
+  if (!canSwitch || !previous?.progress || pending || saved) return;
+  resetIssue();
+  if (!switching && draftKey() !== originalDraft) return invalid("dirtyMode", changeMode);
+  switching = !switching;
+  configured = switching ? null : previous.progress;
+  displayProgress(previous.progress);
+  labels();
+  (switching ? mode : changeMode).focus();
+};
+mode.onchange = numberKind.onchange = chooseMethod;
+period.onchange = pace.onchange = labels;
+baseline.oninput = () => { baselineEdited = true; };
 target.oninput = quota.oninput = previewChange;
 fields.addEventListener("input", resetIssue);
+fields.addEventListener("input", settingsSummary);
 fields.addEventListener("focusin", ({ target }) => {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) lastInput = target;
 });
@@ -373,7 +460,7 @@ for (const control of [start, due]) {
   picker.onclick = async () => {
     try {
       const date = await ui.pickDate();
-      if (date) { resetIssue(); control.value = date; }
+      if (date) { resetIssue(); control.value = date; settingsSummary(); }
     } catch (e) {
       issue = errorKey(e);
       if (issue === "unsupported") picker.hidden = true;
@@ -383,6 +470,7 @@ for (const control of [start, due]) {
   document.getElementById(`clear-${control.id}`)!.onclick = () => {
     resetIssue();
     control.value = "";
+    settingsSummary();
     control.focus();
   };
 }

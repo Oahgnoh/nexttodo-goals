@@ -4,9 +4,16 @@ Track goals and key results and open ready actions from Next. Log amounts or rea
 
 ## How to use
 
-Open Goals in the sidebar or under More on a phone. Select New goal. Pick dates from the calendar or type them as YYYY-MM-DD. The due date can't be earlier than the start date. Either or both can be blank.
+Open Goals in the sidebar or under More on a phone. Select New goal. A name is enough. Set up tracking now or later under Edit. The due date is optional. Find the description, start date and progress assessment under More settings. Pick dates from the calendar or enter YYYY-MM-DD. The due date can't be earlier than the start date.
 
-Only a name is required. You can set up progress later under Edit. To use milestones now, choose Key results, save the goal, then select Add result and Manual milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
+Under “How do you want to track progress?” choose what you will do:
+
+- **Complete a set of tasks**: add or link one-off tasks after saving. Progress follows the share completed.
+- **Track a number**: for 300 pages, choose Amount to add. The start value defaults to 0. Log 20 if you read 20 today. For a weight goal from 80 to 70 kg, choose Current value. Log 75 if you weigh 75 kg today.
+- **Repeated check-ins**: count completions or days, set both targets and link a repeating task. For example, run 3 times a week and 100 times in total.
+- **Break into subgoals**: save, select Add result, then Mark manually for a milestone. Results count equally by default: reaching one of two milestones gives 50%. Use Manage to edit, move or delete a result.
+
+Picked the wrong method? Choose Edit → Change method, select another method, save and confirm. Only tracking settings change. Save other edits separately. This is available for active goals verified to have no links, entries (including undone ones), results, weights or pending writes. Existing results and goals with incomplete data cannot switch methods.
 
 **Weekly, monthly and yearly reviews**
 
@@ -65,7 +72,7 @@ For a goal or result tracked by Tasks, choose Count toward progress to score one
 
 **Period targets and frequency**
 
-Choose one source for a goal or key result, set a lifetime target, then set a daily, weekly or monthly target. Only lifetime progress determines the main percentage and eligibility to confirm completion. Meeting a period target does not finish the goal. Changing the period keeps your history.
+For Amount to add, use More settings to add an optional daily, weekly or monthly target. Repeated check-ins always require both period and lifetime targets. Only lifetime progress determines the main percentage and eligibility to confirm completion. Meeting a period target does not finish the goal. Changing the period keeps your history.
 
 - **Accumulate** uses manual entries only. You can add a period target under Edit. For a 100 km goal starting at zero with a weekly target of 20 km, 18 km last week and 12 this week gives 12 / 20 this week and 30 / 100 lifetime. The baseline counts only toward the lifetime total. Latest value never resets.
 - **Completion frequency** uses NextTodo completion records only. Choose completions or distinct days, save, then link a repeating task and select Count toward progress. Two completions on one date count as two times but one day, even across multiple counted tasks in the same goal or result. The counting method is locked after saving. Manual logging is not available in this mode.
@@ -76,7 +83,7 @@ The current period follows NextTodo’s fixed time zone and week start, falling 
 
 **Progress and remaining work**
 
-New and existing goals default to Deadlines only. Unreached manual milestones are flagged when their own due dates arrive. To compare progress with time, choose Even pace when creating or editing a goal and set different start and due dates. The elapsed share is full calendar days divided by the total including both dates: 0% on the first day, 100% the day after the deadline. A difference of exactly 10 percentage points either way is on track. At 40% progress and 60% time elapsed, you are 20 percentage points behind.
+New and existing goals default to Deadlines only. Unreached manual milestones are flagged when their own due dates arrive. Under More settings, choose Compare with elapsed time and set different start and due dates. The elapsed share is full calendar days divided by the total including both dates: 0% on the first day, 100% the day after the deadline. A difference of exactly 10 percentage points either way is on track. At 40% progress and 60% time elapsed, you are 20 percentage points behind.
 
 An unmet goal is due soon with 1–3 days left including today. A stall takes 7 full calendar days without progress, excluding today and the day of the last gain. Only valid increments, readings moving toward the target, scored task completions and reached milestones count, never renames. No reliable date means no stall warning. No pace verdict appears before the start, after the deadline, while paused, once the target is met or with incomplete data.
 
@@ -105,7 +112,7 @@ Choose Log value on a numeric goal or key result. Set the effective date and tim
 
 Recent entries shows the newest effective time first. Edit an entry to correct the number, time or note. Undo excludes the entry without erasing it; Restore includes it once. Pausing stops new entries but allows corrections. If saving fails, retry in the same window. Dates use the fixed NextTodo time zone if available, otherwise the device zone. Each entry keeps its original local day and time.
 
-Review the impact before changing a target. For a different mode, start value or unit, create another goal or result. Deleting a goal or result permanently deletes its entries, including undone ones.
+Review the impact before changing a target. Once data exists, create another goal or result for a different mode, start value or unit. Deleting a goal or result permanently deletes its entries, including undone ones.
 
 Reaching 100% doesn't automatically finish a goal. Confirm completion to keep a snapshot. Reopening clears it and recalculates progress. Milestones can't be marked while paused. Archiving preserves progress and the previous status. Deleting a goal permanently removes its results too. If cleanup is interrupted, you can resume it later.
 
