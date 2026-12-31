@@ -6828,7 +6828,9 @@ test("UX06 packaged menus, editor, preview and review: empty, ordinary, long, ma
     check(s, lang === "zh", where);
   });
   const menu = (s, zh, where) => assert.equal(s.ux06.review, zh ? "目标复盘" : "Goal review", where);
-  await scene(frame, "empty", menu);
+  await scene(frame, "empty", (s, zh, where) => {
+    assert.equal(s.ux06.review, undefined, where);
+  });
   const db = { "goal:q": reading, ...libraryData(longName) };
   await seedData(frame, db);
   await frame.waitForSelector("#quick-q");
@@ -7480,26 +7482,19 @@ test("UI06 stale completion after an external revoke, new count link or permissi
   assert.equal(await frame.locator("#confirm-q").count(), 0);
 });
 
-test("UI07 wide empty state opens review directly; narrow keeps More and only one filter control is tabbable", async t => {
+test("UI07 empty state offers only create in wide and narrow", async t => {
   const host = await periodHost(t);
   const { frame, page } = host;
   await page.setViewportSize({ width: 1280, height: 800 });
   await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
-  await frame.waitForSelector("#goalReview-wide");
-  assert.equal(await frame.locator("#overview-more").count(), 0);
-  assert.equal(await frame.isVisible("#goal-filter"), false);
-  await click(frame, "goalReview-wide");
-  const review = await host.openReview();
-  await waitText(review, "#review", "无可用记录");
-  await click(review, "review-close");
-  await page.waitForFunction(() => !mockHost.editor);
-  assert.equal(await focus(frame), "goalReview-wide");
+  await frame.waitForSelector("#create");
+  assert.equal(await frame.locator(".actions button").count(), 1);
+  assert.equal(await frame.locator("#overview-more,#goalReview-wide,#goalReview").count(), 0);
   await page.setViewportSize({ width: 320, height: 568 });
   await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
-  await frame.waitForSelector("#overview-more");
-  assert.equal(await frame.locator("#goalReview-wide,#goal-filter-wide").count(), 0);
-  await click(frame, "overview-more");
-  assert.equal(await focus(frame), "goalReview");
+  await frame.waitForSelector("#create");
+  assert.equal(await frame.locator(".actions button").count(), 1);
+  assert.equal(await frame.locator("#overview-more,#goalReview-wide,#goalReview").count(), 0);
 });
 
 test("UI07 wide radios show four counted states, preserve choice and focus across widths, and hide focus/recommendations outside Active", async t => {

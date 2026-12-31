@@ -633,22 +633,20 @@ function statusFilter(counts: Record<Filter, number>) {
 function overview() {
   const wide = nt.context.layout === "wide";
   const create = action("create", "plus", () => void run(() => edit()), "");
-  const more = wide ? undefined : command("more", "ellipsis", undefined, "overview-more");
-  const review = wide ? reviewAction("goalReview-wide") : command("goalReview", "calendar", () => void run(async () => {
-    try { await showReview(t.goalReview); }
-    finally { document.getElementById(more!.id)?.focus({ preventScroll: true }); }
-  }));
-  const actions = el("div", "actions", create, wide ? review : more!);
   if (!board.goals.length) {
     const empty = el("nt-empty", "", el("span", "empty-title", t.empty));
     empty.setAttribute("role", "status");
     const hint = el("span", "hint", t.hint);
     hint.slot = "sub";
     empty.append(hint);
-    const welcome = el("section", "welcome", landscape.content.cloneNode(true), empty, actions);
-    if (!wide) attachMenu(welcome, more!, [review]);
-    return welcome;
+    return el("section", "welcome", landscape.content.cloneNode(true), empty, el("div", "actions", create));
   }
+  const more = wide ? undefined : command("more", "ellipsis", undefined, "overview-more");
+  const review = wide ? reviewAction("goalReview-wide") : command("goalReview", "calendar", () => void run(async () => {
+    try { await showReview(t.goalReview); }
+    finally { document.getElementById(more!.id)?.focus({ preventScroll: true }); }
+  }));
+  const actions = el("div", "actions", create, wide ? review : more!);
   const section = el("section", "overview", el("header", "", el("h1", "", t.title), actions));
   if (!wide) attachMenu(section, more!, [review]);
   const { counts, focus, steps, cards } = overviewPlan(board, filter);
