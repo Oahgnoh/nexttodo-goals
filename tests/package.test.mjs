@@ -1718,7 +1718,9 @@ test("UX05 overview measures three clicks with a preset and two with typing, the
   assert.equal(await focus(form), "entry-value");
   assert.equal(await form.locator("details[open]").count(), 0);
   assert.match(await form.innerText("#entry-current"), /120 \/ 300 页 · 40%/);
-  assert.deepEqual(await form.locator("#entry-increments button").allTextContents(), ["+10", "+20", "+50"]);
+  // The labels are slotted into the native control, not text children of its shadow button.
+  assert.deepEqual(await form.locator("#entry-increments nt-button").allInnerTexts(), ["+10", "+20", "+50"]);
+  assert.equal(await form.locator("#entry-increments").getByRole("button").count(), 3);
   await form.getByRole("button", { name: "+20 页" }).click();
   assert.equal(await form.inputValue("#entry-value"), "20");
   await assertForecast(form, pageMode, 120, 140, 40, 47);
@@ -5803,17 +5805,20 @@ test("UI03 scene B: progress, record, trend and first recent value on the first 
       return [top, bottom];
     };
     return { viewport: [innerWidth, innerHeight, getComputedStyle(document.documentElement).fontSize, visualViewport.scale, scrollY],
+      amount: span(".score-panel > .basis"), rail: span(".score-panel > .track"), guidance: span(".action-guidance"),
       primary: span(".primary"), trend: span(".history"), recent: span(".entries"), first: span(".entry-value"), links: span("#links-toggle") };
   });
   t.diagnostic(`${manifest.version} scene B: ${JSON.stringify(layout)}`);
   assert.deepEqual(layout.viewport, [390, 844, "16px", 1, 0]);
   assert.equal(await frame.innerText(".entry-value >> nth=0"), "+20 页");
+  assert.ok(layout.amount[1] <= layout.rail[0] && layout.rail[1] <= layout.guidance[0] && layout.guidance[1] <= layout.primary[0]);
   assert.ok(layout.primary[0] >= 0 && layout.primary[1] <= layout.trend[0] && layout.trend[1] <= layout.recent[0]);
   assert.ok(layout.first[0] > layout.recent[0] && layout.first[1] <= 844 && layout.recent[1] <= layout.links[0]);
   assert.match(await frame.innerText(".score-panel"), /40%.*120 \/ 300 页.*还剩 180 页.*含今天还剩 6 天.*每天 30 页.*进度落后.*记录进度/s);
   assert.equal(await frame.isVisible(".action-guidance + #logEntry"), true);
   assert.equal(await frame.locator("#entry-y").evaluate(row => {
-    const boxes = [...row.querySelectorAll(".entry-value,time,button")].map(n => n.getBoundingClientRect());
+    const boxes = [...row.querySelectorAll(".entry-value,time,nt-button")].map(n => n.getBoundingClientRect());
+    if (!boxes.slice(2).every(b => b.width >= 44 && b.height >= 44)) return false;
     return boxes.length === 4 && boxes.every((b, i) => (!i || b.left >= boxes[i-1].right) &&
       Math.abs(b.top + b.height / 2 - boxes[0].top - boxes[0].height / 2) < 2);
   }), true);
@@ -6363,7 +6368,10 @@ test("UI01 scene A: measure first regular goal from the plugin viewport", async 
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const rect = s => document.querySelector(s).getBoundingClientRect();
       const rows = [...document.querySelectorAll(".up-next .step")].filter(b => b.offsetHeight);
+      const advice = rect(".focus-advice"), quick = rect("#quick-q");
       return { scrollY, size: getComputedStyle(document.documentElement).fontSize, scale: visualViewport.scale,
+        actionRow: advice.right <= quick.left && advice.top >= quick.top && advice.bottom <= quick.bottom,
+        taskFirst: rows.every(b => b.querySelector(".step-title").getBoundingClientRect().bottom <= b.querySelector(".step-meta").getBoundingClientRect().top),
         top: rect(".grid nt-card").top, nameBottom: rect(".grid .goal-name").bottom,
         focus: rect(".focus-goal").width, next: rect(".up-next").width,
         art: rect(".focus-goal .landscape").width > 0,
@@ -6375,7 +6383,8 @@ test("UI01 scene A: measure first regular goal from the plugin viewport", async 
     }, layout);
     t.diagnostic(`${manifest.version} ${width}×${height}: ${JSON.stringify(box)}`);
     assert.deepEqual([box.scrollY, box.size, box.scale], [0, "16px", 1]);
-    assert.ok(box.top <= (width === 320 ? 520 : width === 390 ? 470 : 400));
+    assert.ok(box.top <= (width === 320 ? 520 : width === 390 ? 450 : 400));
+    assert.ok(box.taskFirst && box.actionRow);
     assert.ok(box.nameBottom <= height && box.complete);
     assert.equal(box.aligned, layout === "wide");
     assert.equal(box.art, box.focus >= 31 * 16);

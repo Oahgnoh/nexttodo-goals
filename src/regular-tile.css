@@ -1,10 +1,13 @@
 /* Only ordinary cards. Keep each card at its own content height in a wide row. */
 .overview .grid { align-items: start; }
+.overview .grid nt-card { box-shadow: 0 0 0 1px var(--rule); border-radius: var(--nt-radius); }
 @media (hover: hover) {
+  .overview .grid .tile:hover { background-color: var(--tint); }
   .overview .grid .tile:hover .goal-name { color: var(--nt-primary); }
 }
 .regular {
   display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
+  --crest-size: 2rem;
 }
 .regular > button {
   grid-area: 1 / 1; --log-size: 44px; --confirm-size: 44px;
@@ -24,7 +27,7 @@
 }
 .regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); }
 .tile-heading { display: flex; align-items: center; gap: var(--half); min-height: max(44px, 2.7rem); }
-.tile-heading .crest { width: 2.15rem; height: 2.15rem; border-radius: var(--control-radius); background: var(--wash); }
+.tile-heading .crest { width: var(--crest-size); height: var(--crest-size); background: var(--tint); }
 .tile-heading .goal-name { min-width: 0; line-height: 1.35; font-size: var(--card-title-size); }
 
 /* Reserve the end of the heading for sibling controls, in tab order. */
@@ -34,8 +37,8 @@
   border: 0; padding: 0; gap: var(--quarter); font-size: var(--caption-size); line-height: 1.3;
   border-radius: var(--nt-radius-button);
 }
-.regular .quick-entry { width: var(--log-size); margin-inline-end: var(--inset); }
-.regular .quick-entry nt-icon { color: var(--nt-primary); }
+.regular .quick-entry { width: var(--log-size); margin-inline-end: var(--inset); background: var(--tint); }
+.regular .quick-entry:is(:hover, :active) { color: var(--nt-on-primary-container); background: var(--accent-wash); }
 .regular .quick-entry span { display: var(--log-text, none); }
 .regular .goal-confirm span { display: var(--confirm-text, none); }
 @container (min-width: 16rem) {
@@ -45,7 +48,11 @@
 @container (min-width: 17rem) {
   .regular > button { --confirm-size: 5.6rem; --confirm-text: block; }
 }
-@container (max-width: 15rem) {
+@container (min-width: 20rem) {
+  .regular > button { --log-size: 4.5rem; --confirm-size: 6rem; }
+  .regular > button:lang(en) { --log-size: 5.25rem; }
+}
+@container (max-width: 16rem) {
   .regular:has(> .goal-confirm) .crest { display: none; }
 }
 
@@ -54,7 +61,8 @@
   gap: .25rem var(--half); font-size: 1rem; line-height: 1.35;
 }
 .regular .tile-progress .met { grid-column: 1 / -1; }
-@container (min-width: 23rem) {
+.regular .tile-progress .percentage { font-size: var(--value-size); line-height: 1.25; }
+@container (min-width: 22rem) {
   .regular .tile-progress:has(.met) { grid-template-columns: minmax(0, 1fr) auto auto; }
   .regular .tile-progress .met { grid-area: 1 / 2; }
   .regular .tile-progress:has(.met) .percentage { grid-area: 1 / 3; }
@@ -64,7 +72,7 @@
   min-width: 0; font-size: .9375rem; line-height: 1.4; font-weight: 500;
 }
 .regular .tile-left { color: var(--nt-text-variant); font-size: var(--caption-size); font-weight: 400; }
-.regular .tile-value:not(.placeholder) { font-size: 1rem; line-height: 1.35; font-weight: 600; }
+.regular .tile-value:not(.placeholder) { font-size: 1rem; line-height: 1.35; font-weight: 500; }
 .regular .track { margin: 0; }
 .regular .meta { gap: var(--quarter) var(--inset); margin: 0; line-height: 1.4; }
 .regular .period-tile { font-size: var(--aux-size); color: var(--nt-text-variant); }
@@ -74,8 +82,15 @@
   font-size: var(--aux-size); line-height: 1.4; font-weight: 500; color: var(--signal-text);
 }
 .regular :is(.tile-notice, .placeholder) nt-icon { color: var(--signal); }
+.regular .tile-notice:not(.step-hint) { margin-inline-start: auto; }
+/* Keep the progress and metadata on the title's left edge when there is room.
+   On small cards the full rail is more useful than a permanent icon gutter. */
+@container (min-width: 25rem) {
+  .regular .tile-copy > :not(.tile-heading) { margin-inline-start: calc(var(--crest-size) + var(--half)); }
+  .regular .tile-copy { row-gap: .375rem; }
+}
 @media (min-width: 54rem) {
-  .regular { --inset: var(--gap); }
+  .regular { --inset: var(--panel-inset); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .regular .goal-name { transition: color var(--motion); }

@@ -1,6 +1,12 @@
 #goals:has(> .detail) { container-type: inline-size; }
+.detail { --section-gap: var(--inset); }
+.detail > header { padding-bottom: var(--half); border-bottom: 1px solid var(--rule); }
+.detail > header #back { margin-inline-start: calc(-1 * var(--inset)); }
+.detail > header #more { margin-inline-end: calc(-1 * var(--inset)); }
+.detail-body, .detail .entries, .detail .result-list { padding: var(--panel-inset); }
 .detail-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-content: start; }
 @container (min-width: 53rem) {
+  .detail { --section-gap: var(--panel-inset); }
   .detail:has(> .detail-log) {
     width: 100%; max-width: none; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     /* Header, goal, optional subgoals and links. The last track absorbs a tall log. */
@@ -13,44 +19,67 @@
 .detail-body .status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--quarter); font-size: var(--caption-size); font-weight: 600; }
 .detail-body .status::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: var(--signal); }
 .detail-body .status .focus-hint { margin: 0; }
+.detail-body .heading { gap: var(--inset); }
+.detail-body .crest { width: 3.25rem; height: 3.25rem; background: var(--tint); border-radius: var(--nt-radius); }
+.detail .score-panel { border-top: 1px solid var(--rule); padding-top: var(--inset); }
 .detail .score-panel > .pair > .percentage { font-size: var(--metric-size); line-height: 1.2; letter-spacing: -.02em; }
-.detail .score-panel > .pair h2 { font-size: var(--body-size); color: var(--nt-text-variant); }
-.detail .score-panel > .basis:first-of-type { font-size: 1rem; color: var(--nt-text); font-weight: 500; }
+.detail .score-panel > .pair h2 { font-size: var(--aux-size); font-weight: 500; color: var(--nt-text-variant); }
+.detail .score-panel > .basis:first-of-type { font-size: var(--value-size); color: var(--nt-text); font-weight: 600; }
+/* Match the overview: amount and percentage together, then a single rail.
+   Incomplete data and empty composite goals keep their simple label/value row. */
+.detail .score-panel:has(> .track + .basis) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--half);
+}
+.detail .score-panel > * { grid-column: 1 / -1; }
+.detail .score-panel:has(> .track + .basis) > .pair { display: contents; }
+.detail .score-panel:has(> .track + .basis) > .pair .percentage { grid-area: 1 / 2 / span 2; align-self: center; }
+.detail .score-panel > .track + .basis { grid-area: 2 / 1; margin-top: .125rem; }
 .detail .setup-panel > .basis { color: var(--signal-text); }
 .detail .remaining, .detail .period-summary { background: var(--wash); border-radius: var(--nt-radius-small); }
 .action-guidance {
-  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem var(--half);
-  margin-top: var(--half); padding: var(--half) var(--inset); background: var(--wash); border-radius: var(--control-radius);
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem var(--half);
+  margin-top: var(--inset); padding: var(--inset); background: var(--tint); border-radius: var(--control-radius);
 }
 .action-guidance .remaining { background: none; padding: 0; }
 .action-guidance .health { display: flex; flex-wrap: wrap; gap: .15rem var(--half); }
 .action-guidance :is(.remaining, .health, .pace-status, .health-flag) { margin: 0; min-width: 0; }
-.action-guidance .health-flag { font-size: var(--aux-size); }
-.detail .action-guidance + .primary { margin-top: var(--half); }
-.detail .entry, .detail .result, .detail .task-row, .detail .detail-fold { border-color: var(--line); }
+.action-guidance :is(.pace-status, .health-flag) { font-size: var(--aux-size); display: flex; align-items: baseline; gap: .4rem; }
+.action-guidance :is(.pace-status, .health-flag)::before {
+  content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: var(--signal); flex: none;
+}
+.detail .action-guidance + .primary { margin-top: var(--inset); }
+.detail .entry, .detail .result, .detail .task-row, .detail .detail-fold { border-color: var(--rule); }
 .detail .entry {
   position: relative; margin: 0 0 0 .3rem; padding: .18rem 0 .18rem 1rem;
-  border-top: 0; border-inline-start: 2px solid var(--line);
+  border: 0;
+}
+.detail .entry:not(:last-of-type)::after {
+  content: ""; position: absolute; inset-inline-start: -1px; top: 25px; height: 100%;
+  width: 2px; background: var(--rule);
 }
 .detail .entry:first-of-type { margin-top: var(--half); }
 .detail .entry::before {
-  content: ""; position: absolute; top: calc(22px - .1rem); left: calc(-.28rem - 1px);
+  content: ""; position: absolute; top: calc(25px - .28rem); inset-inline-start: -.28rem; z-index: 1;
   width: .56rem; height: .56rem; border-radius: 50%; background: var(--nt-primary);
+  box-shadow: 0 0 0 3px var(--nt-group);
 }
 .detail .entry.revoked::before { background: var(--nt-text-variant); }
 .entry-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 .55rem; min-height: 44px; }
-.detail .entry-value { min-width: 0; font-size: var(--value-size); }
+.detail .entry-value { min-width: 0; font-size: var(--value-size); color: var(--nt-text); }
 .detail .entry time { font-size: var(--caption-size); font-variant-numeric: tabular-nums; }
 .detail .entry .actions { margin-inline-start: auto; gap: 0; }
 .detail .entry :is(.entry-note, .basis, .kind) { margin-block: 0 .4rem; line-height: 1.5; }
+.detail .entry-note { font-size: var(--aux-size); color: var(--nt-text-variant); }
 .detail .kind { background: var(--wash); }
-.detail .history-plot { background: var(--wash); border-radius: var(--nt-radius-small); }
+.detail #history-toggle, .detail .history-body, .detail .linked-tasks { padding-inline: var(--panel-inset); }
+.detail #history-toggle { font-weight: 600; }
+.detail .history-plot { background: var(--tint); border-radius: var(--nt-radius-small); }
 .detail .history-bars { opacity: .62; }
 .detail .history-grid { stroke: var(--line); }
 .detail .score-panel > .track { height: .5rem; }
 .detail .score-panel .pace-status { font-variant-numeric: tabular-nums; }
 .detail .fold-toggle {
-  width: 100%; text-align: start; justify-content: start; padding: .55rem var(--gap);
+  width: 100%; text-align: start; justify-content: start; padding: .55rem var(--panel-inset);
   font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .detail .fold-toggle::after {
@@ -58,7 +87,7 @@
   border: solid var(--nt-text-variant); border-width: 0 2px 2px 0; transform: rotate(45deg);
 }
 .detail .fold-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
-.detail-body .detail-fold { margin-top: var(--half); border-top: 1px solid var(--line); }
+.detail-body .detail-fold { margin-top: var(--inset); border-top: 1px solid var(--rule); }
 .detail-body:has(.detail-fold) { padding-bottom: var(--half); }
 .detail-body .fold-toggle { padding-inline: 0 .25rem; font-size: .875rem; color: var(--nt-text-variant); font-weight: 500; }
 .detail-info { padding-block: var(--half); font-size: .9rem; font-variant-numeric: tabular-nums; }
@@ -72,7 +101,7 @@
 .detail-suggestion .step-hint { margin: 0; color: var(--nt-text); font-size: .94rem; }
 .detail :is(.detail-info, .entry, .entries):focus { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 .detail .trend-preview {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem var(--half);
-  padding: 0 var(--gap) var(--inset); color: var(--nt-text-variant); font-size: var(--aux-size);
+  display: flex; flex-direction: column-reverse; align-items: start; gap: var(--quarter);
+  padding: 0 var(--panel-inset) var(--panel-inset); color: var(--nt-text-variant); font-size: var(--caption-size);
 }
-.detail .trend-preview strong { font-size: 1rem; font-weight: 600; color: var(--nt-text); }
+.detail .trend-preview strong { font-size: 1.25rem; font-weight: 600; color: var(--nt-primary); }

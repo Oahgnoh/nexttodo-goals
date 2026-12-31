@@ -522,19 +522,23 @@ function focusTile(card: OverviewCard) {
   const { health, next, reason, recovering, split } = focusOutlook(card, board);
   const heading = el("span", "pair focus-heading", el("span", "focus-tag", icon("star"), t.focused));
   const alert = health && healthSummary(healthText, health);
-  if (health && health.phase !== "active") heading.append(healthText[health.phase]);
-  else if (alert) heading.append(health?.left && health.left !== 1 ? `${alert.text} · ${healthText.days(health.left)}` : alert.text);
-  else if (health?.left) heading.append(health.left === 1 ? healthText.today : healthText.days(health.left));
-  else if (goal.due && !score.achieved) heading.append(day(goal.due));
+  const schedule = el("span", "focus-schedule");
+  if (health && health.phase !== "active") schedule.append(healthText[health.phase]);
+  else if (alert) schedule.append(health?.left && health.left !== 1 ? `${alert.text} · ${healthText.days(health.left)}` : alert.text);
+  else if (health?.left) schedule.append(health.left === 1 ? healthText.today : healthText.days(health.left));
+  else if (goal.due && !score.achieved) schedule.append(day(goal.due));
+  if (schedule.hasChildNodes()) heading.append(schedule);
   const copy = el("span", "tile-copy", heading, el("span", "goal-name", goal.name));
   focusProgress(copy, goal, score);
   const quick = quickEntry(goal, score);
+  const actions = el("div", "focus-actions");
   if (recovering) copy.append(el("span", "step-hint", t.unfinished));
   else if (score.achieved) copy.append(el("span", "met", t.readyPending));
   else if (split && goal.progress?.kind === "sum") {
     const suggestion = split.left === 1 ? `${healthText.remaining} ${split.amount} ${goal.progress.unit}` :
       dailyLabel(healthText, split, goal.progress.unit);
-    copy.append(el("span", "focus-advice", suggestion));
+    // Keep the daily target beside the control that records it, even on phones.
+    (quick ? actions : copy).append(el("span", "focus-advice", suggestion));
   } else if (reason && ["notLinked", "noneReady", "needsValue"].includes(reason.key) && !quick &&
       (score.state === "unset" || goal.progress?.kind === "results")) {
     const action = detailAction(goal, view.evaluation, view.results, { recovering, restricted: false, hasNext: false });
@@ -549,12 +553,13 @@ function focusTile(card: OverviewCard) {
   face.id = `goal-${goal.id}`;
   face.onclick = () => openGoal(goal);
   const stack = el("div", "tile-stack", face);
-  if (confirmable(board, goal, view.evaluation)) stack.append(confirmButton(goal));
-  else if (next) stack.append(stepButton(next, "focus"));
+  if (confirmable(board, goal, view.evaluation)) actions.append(confirmButton(goal));
+  else if (next) actions.append(stepButton(next, "focus"));
   if (quick) {
-    if (stack.childElementCount > 1) quick.setAttribute("variant", "text");
-    stack.append(quick);
+    if (actions.querySelector(".step, .goal-confirm")) quick.setAttribute("variant", "text");
+    actions.append(quick);
   }
+  if (actions.childElementCount) stack.append(actions);
   return el("div", "focus-goal", el("nt-card", "", stack));
 }
 
@@ -584,7 +589,7 @@ for (const query of [wideOverview, shortOverview]) query.addEventListener("chang
 });
 
 function reviewAction(wide: boolean) {
-  const button = wide ? ntButton("tonal", icon("calendar"), el("span", "", t.goalReview)) :
+  const button = wide ? ntButton("text", icon("calendar"), el("span", "", t.goalReview)) :
     el("button", "", icon("calendar"), el("span", "", t.quickReview));
   button.className = "review-action";
   button.id = wide ? "goalReview-wide" : "goalReview";
@@ -706,14 +711,15 @@ function overview() {
     const hint = el("span", "hint", t.hint);
     hint.slot = "sub";
     empty.append(hint);
-    return el("section", "welcome", landscape.content.cloneNode(true), empty, el("div", "actions", create));
+    return el("section", "welcome", el("div", "welcome-content", landscape.content.cloneNode(true),
+      el("div", "welcome-copy", empty, el("div", "actions", create))));
   }
-  const actions = el("div", "actions", create, reviewAction(wide));
+  const actions = el("div", "actions", reviewAction(wide), create);
   const section = el("section", "overview", el("header", "", el("h1", "", t.title), actions));
   const { counts, focus, steps, cards } = overviewPlan(board, filter, !!listTools);
   if (focus) section.append(focusTile(focus));
   if (steps.length) {
-    const heading = el("div", "pair", el("h2", "", t.upNext));
+    const heading = el("div", "pair", el("h2", "section-heading", icon("clock"), t.upNext));
     const list = el("div", "steps", ...steps.map(step => stepButton(step, "overview")));
     list.id = "overview-steps";
     if (steps.length > 1) {
@@ -838,7 +844,7 @@ function focusEntry(goalId: string, id: string, control: string, offset: number)
 }
 
 function recentEntries(goal: Goal, items: Result[], rows: Entry[]) {
-  const section = el("section", "entries", el("h2", "", `${t.recent} · ${rows.length}`));
+  const section = el("section", "entries", el("h2", "section-heading", icon("file-text"), `${t.recent} · ${rows.length}`));
   section.id = "recent";
   section.tabIndex = -1;
   if (goal.summary) section.append(el("p", "basis", t.liveEntries));
