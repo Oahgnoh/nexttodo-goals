@@ -14,20 +14,22 @@ import "./editor.css";
 
 const main = document.querySelector("main")!;
 const fields = document.querySelector<HTMLElement>("#fields")!;
-const templates = document.querySelector<HTMLButtonElement>("#templates")!;
+type NtSelect = HTMLElement & { value: string };
+const templates = document.querySelector<HTMLElement>("#templates")!;
 const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
 const start = document.querySelector<HTMLInputElement>("#start")!;
 const due = document.querySelector<HTMLInputElement>("#due")!;
-const pace = document.querySelector<HTMLSelectElement>("#pace")!;
+const pace = document.querySelector<NtSelect>("#pace")!;
 const whole = document.querySelector<HTMLInputElement>("#whole")!;
-const countBy = document.querySelector<HTMLSelectElement>("#count-by")!;
-const period = document.querySelector<HTMLSelectElement>("#period")!;
+const countBy = document.querySelector<NtSelect>("#count-by")!;
+const period = document.querySelector<NtSelect>("#period")!;
 const quota = document.querySelector<HTMLInputElement>("#period-target")!;
-const look = document.querySelector<HTMLButtonElement>("#look")!;
+const look = document.querySelector<HTMLElement>("#look")!;
 const mode = document.getElementById("mode")!;
-const changeMode = document.querySelector<HTMLButtonElement>("#change-mode")!;
+const changeMode = document.querySelector<HTMLElement>("#change-mode")!;
 const advanced = document.querySelector<HTMLDetailsElement>("#advanced")!;
+const advancedCard = document.getElementById("advanced-card")!;
 const periodFields = document.getElementById("period-fields")!;
 const settingsHint = document.getElementById("settings-hint")!;
 const help = document.getElementById("mode-help")!;
@@ -93,14 +95,15 @@ const cards = methodsFor(isResult).map(kind => {
   const title = el("strong"), example = el("span", "example");
   title.id = `${radio.id}-title`;
   example.id = `${radio.id}-example`;
-  radio.setAttribute("aria-labelledby", title.id);
-  const face = el("span", "method-face", icon(symbols[kind]), el("span", "method-copy", title, example));
-  const label = el("label", "method-card", radio, face);
-  mode.append(label);
+  const face = el("label", "method-face", icon(symbols[kind]), el("span", "method-copy", title, example), radio);
+  face.setAttribute("for", radio.id);
+  const card = el("nt-card", "method-card");
+  card.append(face);
+  mode.append(card);
   radio.oninput = () => {
     if (radio.checked && !configured && !pending && !saved) chooseMethod(kind);
   };
-  return { kind, label, radio, title, example };
+  return { kind, card, label: face, radio, title, example };
 });
 const selectedRadio = () => cards.find(card => card.kind === method)!.radio;
 if (isResult) {
@@ -175,7 +178,7 @@ templates.onclick = async () => {
     return explain(templates);
   }
   pending = true;
-  templates.disabled = true;
+  templates.setAttribute("disabled", "");
   try { await ui.close({ templateDraft }); }
   catch (e) { pending = false; issue = errorKey(e); explain(templates); }
 };
@@ -277,30 +280,34 @@ function labels() {
   document.querySelector("label[for=name]")!.textContent = isResult ? t.resultName : t.name;
   name.placeholder = isResult ? t.resultPlaceholder : t.placeholder;
   description.placeholder = t.optional;
-  for (const { kind, label, radio, title, example } of cards) {
+  for (const { kind, card, label, radio, title, example } of cards) {
     title.textContent = t.methods[kind];
     example.textContent = t.examples[kind];
     radio.checked = kind === method;
     radio.disabled = !!configured || pending || saved;
     if (configured) radio.removeAttribute("aria-describedby");
     else radio.setAttribute("aria-describedby", error.parentElement === label ? `${example.id} ${error.id}` : example.id);
-    label.hidden = !!configured && !radio.checked;
+    card.hidden = !!configured && !radio.checked;
   }
   mode.classList.toggle("locked", !!configured);
   changeMode.hidden = !canSwitch;
   changeMode.textContent = switching ? t.keepMode : t.changeMode;
   for (const field of fields.querySelectorAll<HTMLElement>("[data-goal-only]")) field.hidden = isResult || switching;
-  pace.disabled = whole.disabled = pending || saved;
+  pace.toggleAttribute("disabled", pending || saved);
+  whole.disabled = pending || saved;
+  pace.setAttribute("aria-label", t.paceLabel);
+  countBy.setAttribute("aria-label", t.countBy);
+  period.setAttribute("aria-label", t.periodLabel);
   const kind = method;
   const frequency = kind === "frequency";
   const periodic = kind === "sum" || frequency;
-  advanced.hidden = (isResult || switching) && kind !== "sum" && kind !== "latest";
+  advanced.hidden = advancedCard.hidden = (isResult || switching) && kind !== "sum" && kind !== "latest";
   document.getElementById("pace-help")!.hidden = isResult || switching || pace.value !== "even";
   const slot = document.getElementById(frequency ? "required-period" : "optional-period")!;
   if (periodFields.parentElement !== slot) slot.append(periodFields);
-  countBy.disabled = !!configured || pending || saved;
-  period.disabled = pending || saved;
-  period.options[0].disabled = frequency;
+  countBy.toggleAttribute("disabled", !!configured || pending || saved);
+  period.toggleAttribute("disabled", pending || saved);
+  period.querySelector("option")!.disabled = frequency;
   document.getElementById("counting")!.hidden = !frequency;
   periodFields.hidden = !periodic;
   document.getElementById("period-value")!.hidden = !period.value;
@@ -337,7 +344,9 @@ function labels() {
     control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit)) ||
       (switching && (control === name || control === due));
   }
-  for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved || (switching && button !== changeMode);
+  for (const button of fields.querySelectorAll<HTMLElement>("button, nt-button")) {
+    button.toggleAttribute("disabled", pending || saved || (switching && button !== changeMode));
+  }
   if (guide.partial) {
     fields.hidden = true;
     error.hidden = true;

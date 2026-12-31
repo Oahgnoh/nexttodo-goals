@@ -8,31 +8,31 @@
   <body>
     <main id="editor">
       <div id="fields" hidden>
-        <button id="templates" type="button" hidden><nt-icon name="files"></nt-icon><span data-text="fromTemplate"></span></button>
+        <nt-button id="templates" variant="text" hidden><nt-icon name="files" size="18"></nt-icon><span data-text="fromTemplate"></span></nt-button>
         <label for="name"></label>
         <div class="input-line">
-          <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
+          <nt-button id="look" variant="text" aria-label=""><nt-glyph icon="target" size="18"></nt-glyph></nt-button>
           <input id="name" type="text" autocomplete="off" required />
         </div>
         <label for="due" data-text="optionalDue"></label>
         <div class="input-line date-line">
           <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
-          <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
-          <button id="clear-due" type="button"><nt-icon name="x"></nt-icon></button>
+          <nt-button id="pick-due" variant="text" aria-label=""><nt-icon name="calendar" size="18"></nt-icon></nt-button>
+          <nt-button id="clear-due" variant="text" aria-label=""><nt-icon name="x" size="18"></nt-icon></nt-button>
         </div>
         <div class="method-heading">
           <span id="mode-label" data-text="modeLabel"></span>
-          <button type="button" id="change-mode" hidden></button>
+          <nt-button variant="text" id="change-mode" hidden></nt-button>
         </div>
         <div id="mode" role="radiogroup" aria-labelledby="mode-label" aria-describedby="mode-help mode-lock"></div>
         <p id="mode-help" class="muted" hidden></p>
         <p id="mode-lock" class="muted" hidden></p>
         <div id="counting" hidden>
           <label for="count-by" data-text="countBy"></label>
-          <select id="count-by">
+          <nt-select id="count-by" aria-label="">
             <option value="times" data-text="countTimes"></option>
             <option value="days" data-text="countDays"></option>
-          </select>
+          </nt-select>
         </div>
         <div id="measurement" hidden>
           <div>
@@ -52,12 +52,12 @@
         <div id="period-fields" hidden>
           <div>
             <label for="period" data-text="periodLabel"></label>
-            <select id="period" aria-describedby="period-help">
+            <nt-select id="period" aria-label="" aria-describedby="period-help">
               <option value="" data-text="noPeriod"></option>
               <option value="day" data-text="perDay"></option>
               <option value="week" data-text="perWeek"></option>
               <option value="month" data-text="perMonth"></option>
-            </select>
+            </nt-select>
           </div>
           <div id="period-value" hidden>
             <label for="period-target" data-text="periodTarget"></label>
@@ -66,30 +66,32 @@
           <p class="muted" id="period-help" data-text="periodHelp"></p>
         </div>
         <p id="preview" role="status" hidden></p>
-        <details id="advanced">
-          <summary><span data-text="moreSettings"></span><span class="muted" id="settings-hint"></span></summary>
-          <div class="settings-body">
-            <div id="optional-period"></div>
-            <label id="whole-label" hidden>
-              <input id="whole" type="checkbox" />
-              <span data-text="wholeUnits"></span>
-            </label>
-            <label for="description" data-text="description" data-goal-only></label>
-            <textarea id="description" rows="3" data-goal-only></textarea>
-            <label for="start" data-text="start" data-goal-only></label>
-            <div class="input-line date-line" data-goal-only>
-              <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
-              <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
-              <button id="clear-start" type="button"><nt-icon name="x"></nt-icon></button>
+        <nt-card id="advanced-card" hidden>
+          <details id="advanced">
+            <summary><nt-icon name="chevron-down" size="20"></nt-icon><span data-text="moreSettings"></span><span class="muted" id="settings-hint"></span></summary>
+            <div class="settings-body">
+              <div id="optional-period"></div>
+              <label id="whole-label" hidden>
+                <input id="whole" type="checkbox" />
+                <span data-text="wholeUnits"></span>
+              </label>
+              <label for="description" data-text="description" data-goal-only></label>
+              <textarea id="description" rows="3" data-goal-only></textarea>
+              <label for="start" data-text="start" data-goal-only></label>
+              <div class="input-line date-line" data-goal-only>
+                <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
+                <nt-button id="pick-start" variant="text" aria-label=""><nt-icon name="calendar" size="18"></nt-icon></nt-button>
+                <nt-button id="clear-start" variant="text" aria-label=""><nt-icon name="x" size="18"></nt-icon></nt-button>
+              </div>
+              <span id="pace-label" data-text="paceLabel" data-goal-only></span>
+              <nt-select id="pace" aria-label="" aria-describedby="pace-help" data-goal-only>
+                <option value="deadlines" data-text="deadlines"></option>
+                <option value="even" data-text="evenPace"></option>
+              </nt-select>
+              <p id="pace-help" class="muted" data-text="paceHelp" data-goal-only></p>
             </div>
-            <label for="pace" data-text="paceLabel" data-goal-only></label>
-            <select id="pace" aria-describedby="pace-help" data-goal-only>
-              <option value="deadlines" data-text="deadlines"></option>
-              <option value="even" data-text="evenPace"></option>
-            </select>
-            <p id="pace-help" class="muted" data-text="paceHelp" data-goal-only></p>
-          </div>
-        </details>
+          </details>
+        </nt-card>
       </div>
       <footer>
         <span id="error" role="alert" hidden></span>

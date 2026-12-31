@@ -10,13 +10,17 @@
       <h1 id="weight-goal"></h1>
       <p id="weight-change"></p>
       <div id="weight-fields" hidden>
-        <label for="weight-mode" id="weight-label"></label>
-        <select id="weight-mode" aria-describedby="weight-help">
-          <option value="equal"></option>
-          <option value="custom"></option>
-        </select>
-        <p class="basis" id="weight-help"></p>
-        <div id="weight-rows"></div>
+        <nt-card>
+          <div class="weight-panel">
+            <label for="weight-mode" id="weight-label"></label>
+            <nt-select id="weight-mode" aria-label="" aria-describedby="weight-help">
+              <option value="equal"></option>
+              <option value="custom"></option>
+            </nt-select>
+            <p class="basis" id="weight-help"></p>
+            <div id="weight-rows"></div>
+          </div>
+        </nt-card>
       </div>
       <footer>
         <div id="weight-preview" role="status" hidden>
