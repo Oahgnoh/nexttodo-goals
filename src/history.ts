@@ -18,7 +18,7 @@ export function dailyHistory(goal: Goal, board: Source) {
   if (board.incomplete.has(goal.id)) return unavailable;
   let clock: ReturnType<typeof clockIn> | undefined;
   for (const link of board.byGoal.get(goal.id) ?? []) {
-    if (link.role !== "count" || board.deleted.has(link.taskId)) continue;
+    if (board.deleted.has(link.taskId)) continue;
     const task = board.tasks.get(link.taskId);
     // Never present a partial series as the total after scope loss.
     if (!task) return unavailable;

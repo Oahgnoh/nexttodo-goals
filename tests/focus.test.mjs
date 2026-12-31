@@ -232,7 +232,7 @@ test("S15 read denial and scoped absence remove private titles, recovery recompu
   t.mock.timers.tick(60_000);
   state.data = native({ ...task("a"), title: "重新开始" });
   await sync();
-  assert.deepEqual(shown.map(c => c?.text ?? null), ["暂无进度 · 下一步 · 任务 a", null, "暂无进度 · 下一步 · 重新开始"]);
+  assert.deepEqual(shown.map(c => c?.text ?? null), ["下一步 · 任务 a", null, "下一步 · 重新开始"]);
   assert.deepEqual(db.get("link:a"), link("a", "action"));
 });
 

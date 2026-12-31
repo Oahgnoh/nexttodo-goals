@@ -39,7 +39,7 @@ function fixture() {
   return { db, own, calls, reads, nt, sync: createBackgroundSync(nt) };
 }
 
-test("S14 each folder counts direct visible links once; overall respects hidden references and roles", async () => {
+test("S14 each folder counts direct visible links once; overall respects hidden references and ignores legacy roles", async () => {
   const { db, nt } = fixture();
   db.set("goal:g", goal("g"));
   db.set("link:a", link("a"));
@@ -51,8 +51,8 @@ test("S14 each folder counts direct visible links once; overall respects hidden 
     title: "private", status: id === "a" ? "done" : "ready" })]));
   const board = { ...saved, byGoal: groupLinks(saved.links.values()), tasks, deleted: new Set() };
   const check = folder => folderGoals(folder, board).map(({ count, score }) => [count, score.percent, score.state]);
-  assert.deepEqual(check("parent"), [[2, 50, "ready"]]);
-  assert.deepEqual(check("child"), [[1, 50, "ready"]]);
+  assert.deepEqual(check("parent"), [[2, 33, "ready"]]);
+  assert.deepEqual(check("child"), [[1, 33, "ready"]]);
   assert.deepEqual(check("empty"), []);
   assert.deepEqual(check(undefined), []);
   const b = tasks.get("b");
@@ -60,9 +60,9 @@ test("S14 each folder counts direct visible links once; overall respects hidden 
   assert.deepEqual(check("child"), []);
   assert.deepEqual(check("parent"), [[2, null, "incomplete"]]);
   board.deleted.add("b");
-  assert.deepEqual(check("parent"), [[2, 100, "ready"]]);
+  assert.deepEqual(check("parent"), [[2, 50, "ready"]]);
   tasks.set("b", { ...b, folderId: "parent" });
-  assert.deepEqual(check("parent"), [[3, 50, "ready"]]);
+  assert.deepEqual(check("parent"), [[3, 33, "ready"]]);
   assert.deepEqual(db, before);
 });
 

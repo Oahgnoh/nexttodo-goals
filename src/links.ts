@@ -6,6 +6,8 @@ export type Link = {
   version: 2;
   taskId: string;
   goalId: string;
+  // Legacy field kept so existing records stay readable. Every link now counts;
+  // new writes use "count" and no logic filters on this value.
   role: "count" | "action";
   linkedAt: number;
 };
@@ -54,7 +56,7 @@ export function isLink(value: unknown, id: string): value is Link {
 }
 
 export function samePosition(a: Link, b: Link) {
-  return a.taskId === b.taskId && a.goalId === b.goalId && a.role === b.role;
+  return a.taskId === b.taskId && a.goalId === b.goalId;
 }
 
 // Compare only what the user approved. Never persist the native projection.
@@ -98,7 +100,7 @@ export function inputsFor(goalId: string, board: References): Input {
     const task = board.tasks.get(link.taskId);
     const status = task?.status ?? (board.deleted.has(link.taskId) ? "deleted" : "invisible");
     if (status === "invisible") incomplete = true;
-    tasks.push({ id: link.taskId, role: link.role, status, repeating: task?.repeating });
+    tasks.push({ id: link.taskId, status, repeating: task?.repeating });
   }
   return { incomplete, tasks };
 }

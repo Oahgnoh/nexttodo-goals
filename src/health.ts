@@ -39,7 +39,7 @@ function stall(goal: Goal, source: Source) {
   let last: number | undefined;
   for (const link of source.byGoal.get(goal.id) ?? []) {
     const task = source.tasks.get(link.taskId);
-    if (link.role !== "count" || task?.status !== "done" || task.repeating) continue;
+    if (task?.status !== "done" || task.repeating) continue;
     // A completion with unknown timing might be more recent than all others.
     if (task.doneAt == null || !Number.isSafeInteger(task.doneAt) || task.doneAt < 0 || task.doneAt > source.at) return;
     if (last === undefined || task.doneAt > last) last = task.doneAt;

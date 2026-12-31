@@ -11,7 +11,9 @@ const invalid = { code: "invalid" };
 test("an empty denominator is unset, not zero or an achieved goal", () => {
   assert.deepEqual(measure(), unset);
   assert.deepEqual(measure({ tasks: [] }), unset);
-  assert.deepEqual(measure({ tasks: [task("a", "dropped"), task("b", "deleted"), task("c", "done", "action"),
+  assert.deepEqual(measure({ tasks: [task("a", "dropped"), task("b", "deleted"), task("c", "dropped", "action"),
+    task("d", "dropped", "count"), { ...task("g", "done"), repeating: true }] }), unset);
+  assert.deepEqual(measure({ tasks: [task("a", "dropped"), task("b", "deleted"),
     { ...task("d", "done"), repeating: true }] }), unset);
   assert.deepEqual(measure({ tasks: [task("x", "ready")] }), ready(0, 1, 0, 0));
 });
@@ -22,7 +24,7 @@ test("recount current one-off tasks after undo, pause, deletion and restoration"
   assert.deepEqual(measure({ tasks: [a, ...others] }), ready(2, 3, 2 / 3, 67));
   assert.deepEqual(measure({ tasks: [task("a", "ready"), ...others] }), ready(1, 3, 1 / 3, 33));
   assert.deepEqual(measure({ tasks: [a, ...others, { ...a }, task("e", "paused"), task("f", "deleted"),
-    task("g", "done", "action"), { ...task("h", "done"), repeating: true }] }), ready(2, 4, 0.5, 50));
+    task("g", "done", "action"), { ...task("h", "done"), repeating: true }] }), ready(3, 5, 0.6, 60));
   assert.deepEqual(measure({ tasks: [a, task("c", "deleted")] }), ready(1, 1, 1, 100));
   assert.deepEqual(measure({ tasks: [a, task("c", "ready")] }), ready(1, 2, 0.5, 50));
 });
@@ -36,19 +38,21 @@ test("invisible is not deleted: suppress scores until all counted data is visibl
   assert.deepEqual(measure({ ...work, incomplete: true }), incomplete);
 });
 
-test("past completion events never count a repeating or action-only task", () => {
+test("past completion events never count a repeating task; legacy action roles still count", () => {
   for (const status of ["done", "ready", "waiting", "paused", "dropped", "deleted"]) {
     const stale = { doneAt: 1, completionDays: ["2026-12-20", "2026-12-21"] };
     assert.deepEqual(measure({ tasks: [{ ...task("r", status), ...stale, repeating: true }] }), unset);
-    assert.deepEqual(measure({ tasks: [{ ...task("a", status, "action"), ...stale }] }), unset);
+    assert.deepEqual(measure({ tasks: [{ ...task("a", status, "action"), ...stale }] }),
+      ["dropped", "deleted"].includes(status) ? unset : status === "done" ? ready(1, 1, 1, 100) : ready(0, 1, 0, 0));
   }
 });
 
 test("ordering, repeated snapshots and unrelated data never change the denominator", () => {
   const rows = Object.freeze([task("a", "done"), task("b", "ready"), task("c", "waiting")].map(Object.freeze));
-  for (const tasks of [rows, [...rows].reverse(), [...rows, ...rows], [...rows, task("other", "done", "action")]]) {
+  for (const tasks of [rows, [...rows].reverse(), [...rows, ...rows]]) {
     assert.deepEqual(measure({ tasks }), ready(1, 3, 1 / 3, 33));
   }
+  assert.deepEqual(measure({ tasks: [...rows, task("other", "done", "action")] }), ready(2, 4, 0.5, 50));
 });
 
 function count(done, total) {
@@ -78,11 +82,13 @@ test("round exact half points only at display, not in the retained ratio", () =>
 });
 
 test("reject invalid snapshots and conflicting duplicate IDs", () => {
-  for (const row of [null, {}, task(" ", "done"), task(0, "done"), task("a", "unknown"), task("a", "done", "other"),
+  for (const row of [null, {}, task(" ", "done"), task(0, "done"), task("a", "unknown"),
     { ...task("a", "done"), repeating: "no" }]) assert.throws(() => measure({ tasks: [row] }), invalid);
-  for (const row of [task("a", "waiting"), task("a", "done", "action"), { ...task("a", "done"), repeating: true }]) {
+  for (const row of [task("a", "waiting"), { ...task("a", "done"), repeating: true }, task("a", "dropped")]) {
     assert.throws(() => measure({ tasks: [task("a", "done"), row] }), invalid);
   }
+  assert.deepEqual(measure({ tasks: [task("a", "done"), { ...task("a", "done"), role: "action" }] }), ready(1, 1, 1, 100));
+  assert.deepEqual(measure({ tasks: [task("a", "done", "other")] }), ready(1, 1, 1, 100));
   for (const list of [null, "", {}, 1, true]) assert.throws(() => measure({ tasks: list }), invalid);
 });
 

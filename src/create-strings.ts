@@ -1,4 +1,4 @@
-import { common, form, roles } from "./shared-strings";
+import { common, form } from "./shared-strings";
 
 const zh = {
   title: "新建事项",
@@ -7,8 +7,6 @@ const zh = {
   folder: "文件夹",
   chooseFolder: "选择文件夹",
   changeFolder: "重新选择文件夹",
-  ...roles.zh,
-  roleHelp: "选择更新进度后，完成和撤销都会更新进度。",
   pickDue: "选择截止日期", clearDue: "清除截止日期",
   due: "截止日期（选填）",
   nativeHelp: "创建后，点事项标题在 NextTodo 中设置提醒、重复和依赖等。",
@@ -43,8 +41,6 @@ const en: typeof zh = {
   folder: "Folder",
   chooseFolder: "Choose a folder",
   changeFolder: "Choose another folder",
-  ...roles.en,
-  roleHelp: "When enabled, both completion and undo update progress.",
   pickDue: "Choose due date", clearDue: "Clear due date",
   due: "Due date (optional)",
   nativeHelp: "Edit the title, reminders, repeat, dependencies and other task details in NextTodo.",

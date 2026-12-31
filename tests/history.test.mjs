@@ -84,13 +84,13 @@ test("S16 count only attributable one-off completions and re-date timestamps acr
   const source = board([native("a"), native("b", { status: "dropped" }), native("c", { due: { repeat: {} } }),
     native("d", { status: "ready" }), native("e"), native("f")],
     [link("a"), link("b"), link("c"), link("d"), link("e", "action"), link("f", "count", "other")]);
-  assert.deepEqual(days(source), [["2028-01-01", 1]]);
+  assert.deepEqual(days(source), [["2028-01-01", 2]]);
   assert.equal(history(source).points[0].sources[0].time, "00:01");
   source.zone = "America/Los_Angeles";
-  assert.deepEqual(days(source), [["2027-12-31", 1]]);
+  assert.deepEqual(days(source), [["2027-12-31", 2]]);
   assert.equal(history(source).points[0].sources[0].time, "08:01");
   source.tasks.set("a", native("a", { status: "ready" }));
-  assert.deepEqual(days(source), []);
+  assert.deepEqual(days(source), [["2027-12-31", 1]]);
 });
 
 test("S16 no date, no evidence: future, missing and undone sources do not become zeroes or synthetic events", () => {

@@ -7,8 +7,8 @@ const zh = {
   required: "请输入目标名称。", range: "截止日期不能早于开始日期。",
   saveFailed: "未能保存。输入已保留，请稍后重试。",
   optionalStart: "开始日期（选填）", optionalDue: "截止日期（选填）", modeLabel: "进度跟踪方式",
-  paceLabel: "进度评估方式", deadlines: "只看期限", evenPace: "按时间判断进度",
-  paceHelp: "请设置开始日期和比它晚的截止日期，才能比较实际进度和时间进度。",
+  paceLabel: "是否对照时间线", deadlines: "否，不评判快慢", evenPace: "是，提示领先/落后",
+  paceHelp: "选择「是」时需设置开始日期和比它晚的截止日期，才会提示领先或落后。",
 };
 
 const en: typeof zh = {
@@ -18,8 +18,8 @@ const en: typeof zh = {
   required: "Enter a goal name.", range: "The due date can't be before the start date.",
   saveFailed: "Couldn't save. Your changes are still here. Try again.",
   optionalStart: "Start date (optional)", optionalDue: "Due date (optional)", modeLabel: "Progress tracking",
-  paceLabel: "Progress assessment", deadlines: "Deadlines only", evenPace: "Compare with elapsed time",
-  paceHelp: "Set a start date and a later due date to compare progress with elapsed time.",
+  paceLabel: "Compare with timeline?", deadlines: "No, no pace judgment", evenPace: "Yes, show ahead/behind",
+  paceHelp: "With Yes, set a start date and a later due date to show ahead or behind status.",
 };
 
 export const editorStrings = { zh, en };

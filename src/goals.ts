@@ -275,7 +275,6 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
       if (!task || task.id !== taskId) fail("unavailable");
       const parent = await linkTarget(goalId);
       if (expected && (!same(parent, expected.parent) || !same(linkState(task), linkState(expected.task)))) fail("conflict");
-      if (next.role === "count" && task.repeating) fail("conflict");
       const key = linkPrefix + taskId;
       const current = await storage.get(key);
       if (isLink(current, taskId) && samePosition(current, next) && (!expected || same(current, next))) return;

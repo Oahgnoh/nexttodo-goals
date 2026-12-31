@@ -29,7 +29,6 @@ let historyState = newHistory();
 const detailFolds = new Map<string, boolean>();
 let filter: Filter = "active";
 let listTools: ListTools | undefined;
-let stepsExpanded = false;
 let selected: string | null = null;
 let unregister: (() => void) | undefined;
 let listOffset = 0;
@@ -186,7 +185,7 @@ function memorialCard(goal: Goal, score: Score) {
   return card;
 }
 
-function stepButton(next: Action, place: "detail" | "focus" | "overview" = "detail") {
+function stepButton(next: Action, place: "detail" | "focus" = "detail") {
   return actionButton(t, next, () => void run(async () => {
     await refresh();
     if (!loadIssue) await openAction(next, board);
@@ -304,31 +303,6 @@ function focusTile(card: OverviewCard) {
   return el("div", "focus-goal", el("nt-card", "", stack));
 }
 
-// These queries describe the plugin iframe, not the host window. Only the
-// disclosure changes on resize; never re-read data or tear down a focused menu.
-const wideOverview = matchMedia("(min-width: 54rem)");
-const shortOverview = matchMedia("(max-height: 40rem)");
-function arrangeSteps(section: Element) {
-  const steps = section.querySelectorAll<HTMLElement>(".up-next .step");
-  const toggle = section.querySelector<HTMLElement>("#toggle-steps");
-  section.classList.toggle("split", wideOverview.matches && !!steps.length && !!section.querySelector(".focus-goal"));
-  if (!toggle) return;
-  const limit = wideOverview.matches ? steps.length : shortOverview.matches ? 1 : 2;
-  const active = document.activeElement;
-  toggle.hidden = steps.length <= limit;
-  toggle.setAttribute("aria-expanded", String(stepsExpanded));
-  toggle.textContent = stepsExpanded ? t.fewerSteps : t.moreSteps(steps.length - limit);
-  steps.forEach((step, i) => {
-    step.hidden = !stepsExpanded && i >= limit;
-    if (step.hidden && step === active) toggle.focus();
-  });
-  if (toggle.hidden && toggle === active) steps[0].focus();
-}
-for (const query of [wideOverview, shortOverview]) query.addEventListener("change", () => {
-  const section = main.querySelector(".overview");
-  if (section) arrangeSteps(section);
-});
-
 function selectedFilter() {
   return document.getElementById(nt.context.layout === "wide" ? `goal-filter-${filter}` : "goal-filter");
 }
@@ -438,25 +412,8 @@ function overview() {
     return el("section", "welcome", empty, el("div", "actions", create));
   }
   const section = el("section", "overview", el("header", "", create));
-  const { counts, focus, steps, cards } = overviewPlan(board, filter, !!listTools);
+  const { counts, focus, cards } = overviewPlan(board, filter, !!listTools);
   if (focus) section.append(focusTile(focus));
-  if (steps.length) {
-    const heading = el("div", "pair", el("h2", "section-heading", icon("clock"), t.upNext));
-    const list = el("div", "steps", ...steps.map(step => stepButton(step, "overview")));
-    list.id = "overview-steps";
-    if (steps.length > 1) {
-      const toggle = el("button");
-      toggle.id = "toggle-steps";
-      toggle.setAttribute("aria-controls", list.id);
-      toggle.onclick = () => {
-        stepsExpanded = !stepsExpanded;
-        arrangeSteps(section);
-      };
-      heading.append(toggle);
-    }
-    section.append(el("nt-card", "up-next", heading, list));
-    arrangeSteps(section);
-  }
   const status = statusFilter(counts);
   if (counts[filter] >= 8 || listTools) {
     const toggle = el("button", "", icon(listTools ? "x" : "search"));
@@ -827,7 +784,6 @@ function details(goal: Goal) {
     section.id = "linked-tasks";
     section.tabIndex = -1;
     if (goal.summary) section.append(el("p", "basis", t.liveLinks));
-    else if (links.some(l => l.role === "action")) section.append(el("p", "basis", t.manageHint));
     if (links.length) section.append(taskList(t, board, links, taskFilter, {
       filter: key => { taskFilter = key; draw(); },
       open: id => void run(() => openTask(id)),

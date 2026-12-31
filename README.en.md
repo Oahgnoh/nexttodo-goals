@@ -1,18 +1,18 @@
 # Goals
 
-Track goals by the share of NextTodo tasks completed and open ready tasks from Next. Confirm completion to keep a dated snapshot.
+Track goals by the share of NextTodo tasks completed. Confirm completion to keep a dated snapshot.
 
 ## How to use
 
 **Quick start**
 
 1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select New goal, enter “Prepare to move” and save. Every goal uses Complete tasks, so a name is all you need.
-2. **Make progress.** In goal details, create or link two one-time tasks, “Pack boxes” and “Book movers”, and choose Counts toward progress. Complete one to see 1 / 2 (50%).
+2. **Make progress.** In goal details, create or link two one-time tasks, “Pack boxes” and “Book movers”. Complete one to see 1 / 2 (50%).
 3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot.
 
 **Tracking and optional settings**
 
-Enter dates and notes and choose Progress assessment directly when creating or editing a goal. Pick dates or enter YYYY-MM-DD. The due date cannot be earlier than the start date. In goal details, open More to edit, set a focus, pause, reopen, archive or delete. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
+Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates or enter YYYY-MM-DD. The due date cannot be earlier than the start date. In goal details, open More to edit, set a focus, pause, reopen, archive or delete. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
 Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes, time calculations and focus card updates. Use the system Back action to return to the overview.
 
@@ -33,7 +33,7 @@ The card uses the language in which you selected it. Updates are combined about 
 
 **Folders and calendar**
 
-Select a goal above the folder list to open its details. The local count includes readable tasks directly in this folder, including tasks marked Linked only, not subfolders. Overall progress is the same as in Goals. If two folders have one counted task each and one is done, both show one link and 50% overall. Missing access never turns a partial count into a live score. Archived goals and goals with no visible links here take no space.
+Select a goal above the folder list to open its details. The local count includes readable tasks directly in this folder, not subfolders. Overall progress is the same as in Goals. If two folders have one counted task each and one is done, both show one link and 50% overall. Missing access never turns a partial count into a live score. Archived goals and goals with no visible links here take no space.
 
 On the calendar, 🎯 means a goal is due. One mark counts all goals due on that date, e.g. 🎯2. Counts above 99 show 99+. Pausing keeps deadlines. Rescheduling, completion, archiving or deletion updates the old dates in the background. Only dates in Goals are used. Task dates, filters and marks from other plugins stay untouched.
 
@@ -45,29 +45,27 @@ Choose New task in goal details. Enter a title and select a writable, unarchived
 
 If interrupted, return to Goals or goal details and choose Finish linking or Finish cleanup instead of creating another task. Recovery checks the original ID, never the title, and never creates or deletes a task. If missing, check sync and folder access. If you undid creation or no longer want the link, Dismiss recovery removes only the recovery record.
 
-**Will completing a task change progress?**
+**How tasks count toward progress**
 
-Link a task in goal details, or choose Link to goal from the More menu of a task. Choose Linked only or Counts toward progress when linking or creating a one-time task. The latter counts completed tasks immediately. Cancel before saving to discard the changes.
+Link a task in goal details, or choose Link to goal from the More menu of a task. Every linked or newly created one-time task counts toward progress when completed, and completed tasks count immediately. Cancel before saving to discard the changes.
 
-Task completion uses the share of completed one-time tasks marked Counts toward progress. Waiting and paused tasks remain in the total. Dropped, deleted and repeating tasks, as well as tasks marked Linked only, are excluded. Repeating tasks can be next steps but do not count toward progress. With no eligible tasks, there is no percentage. Pausing a goal does not stop its tasks from updating progress.
+Progress uses the share of completed eligible one-time tasks. Waiting and paused tasks remain in the total. Dropped, deleted and repeating tasks are excluded. Tasks previously marked Linked only now count like any other link. Repeating tasks can be next steps but do not count toward progress. With no eligible tasks, there is no percentage. Pausing a goal does not stop its tasks from updating progress.
 
-Each task has one destination. Under Linked tasks → Manage link, change how a task counts, confirm a move or unlink it. Linking leaves titles, folders, repetition and dependencies intact.
+Each task has one destination. Under Linked tasks → Manage link, confirm a move or unlink it. Linking leaves titles, folders, repetition and dependencies intact.
 
 **Progress and remaining work**
 
-Goals default to Deadlines only. When creating or editing a goal, choose Compare with elapsed time and set different start and due dates. The elapsed share is full calendar days divided by the total including both dates: 0% on the first day, 100% the day after the deadline. A difference of exactly 10 percentage points either way is on track. At 40% progress and 60% time elapsed, you are 20 percentage points behind.
+When creating or editing a goal, answer “Compare against the timeline?”. The default “No, deadlines only” makes no pace verdict. Choose “Yes, show ahead/behind” and set different start and due dates to compare against elapsed time. The elapsed share is full calendar days divided by the total including both dates: 0% on the first day, 100% the day after the deadline. A difference of exactly 10 percentage points either way is on track. At 40% progress and 60% time elapsed, you are 20 percentage points behind.
 
 An unmet goal is due soon with 1–3 days left including today. A stall takes 7 full calendar days without progress, excluding today and the day of the last gain. Only counted task completions qualify, never renames. No reliable date means no stall warning. No pace verdict appears before the start, after the deadline, while paused, once the target is met or with incomplete data.
 
 Details show how many tasks remain. A daily suggestion divides remaining tasks by days left including today, rounding up. Seven tasks over four days gives two per day. This is not a prediction of which tasks will be available. No deadline means no daily split. Goals sends no system notifications.
 
-**Next steps**
+**Goals overview**
 
-The overview starts with your selected focus goal when visible. Select the card for goal details or a task to open it in NextTodo.
+The overview starts with your selected focus goal when visible. Select the card for goal details. The Goals overview does not show its own Next steps section. NextTodo’s built-in Next panel can still show ready tasks recommended by Goals; select one to open it in NextTodo.
 
-Next sits beside the focus goal on wide screens. On phones it shows one or two suggestions by default. Expand to see the rest. It uses the first three suggestions from the panel above Next in NextTodo, one per goal, including tasks marked Linked only. A task on the focus card is not repeated or replaced by a fourth suggestion. Empty sections disappear. Your NextTodo filters stay unchanged.
-
-On wide screens, four radio options with counts switch between Active, Paused, Completed and Archived; narrow screens use a compact selector. The hidden control never enters the tab order. Use Tab to enter and arrow keys to switch, with Home/End for first/last; choice and focus survive width changes. The active count includes the focus goal, which appears only once. Paused, completed and archived views omit active suggestions.
+On wide screens, four radio options with counts switch between Active, Paused, Completed and Archived; narrow screens use a compact selector. The hidden control never enters the tab order. Use Tab to enter and arrow keys to switch, with Home/End for first/last; choice and focus survive width changes. The active count includes the focus goal, which appears only once. Paused, completed and archived views omit active goals.
 
 Regular cards show completed and total task counts beside the percentage. The bar tracks overall progress. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
 

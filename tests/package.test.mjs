@@ -210,7 +210,7 @@ test("new goal cancel writes nothing and a fresh save leaves other goals intact"
   assert.equal(await writes(host.frame), 1);
 });
 
-test("link form defaults to count and the task menu reads the saved link; task creation receives only goalId", async t => {
+test("link and task creation forms always count and the task menu reads the saved link", async t => {
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal });
   await native(host.frame, [task("a")]);
@@ -220,8 +220,7 @@ test("link form defaults to count and the task menu reads the saved link; task c
   const linkForm = await host.openLink();
   await linkForm.waitForSelector("#link-save");
   assert.equal(await linkForm.inputValue("#link-goal"), "g");
-  assert.equal(await linkForm.locator("#link-result").count(), 0);
-  assert.equal(await linkForm.inputValue("#link-role select"), "count");
+  assert.equal(await linkForm.locator("#link-result,#link-role").count(), 0);
   assert.deepEqual(await linkForm.evaluate(() => nt.context.args), { goalId: "g", taskId: "a" });
   await click(linkForm, "link-save");
   await host.page.waitForFunction(() => !window.mockHost.editor);
@@ -230,14 +229,13 @@ test("link form defaults to count and the task menu reads the saved link; task c
   assert.deepEqual(saved, link("a", saved.linkedAt));
   const menu = await host.openMenu("a");
   await waitText(menu, "#current-link", normal.name);
-  assert.equal(await menu.inputValue("#link-role select"), "count");
+  assert.equal(await menu.locator("#link-role").count(), 0);
   await click(menu, "link-cancel");
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await click(host.frame, "createTask");
   const create = await host.openCreate();
   assert.deepEqual(await create.evaluate(() => nt.context.args), { goalId: "g" });
-  assert.equal(await create.locator("#task-role select").inputValue(), "count");
-  assert.equal(await create.locator("#link-result").count(), 0);
+  assert.equal(await create.locator("#task-role,#link-result").count(), 0);
   await click(create, "create-cancel");
   await host.page.waitForFunction(() => !window.mockHost.editor);
   assert.equal(await writes(host.frame), 1);
@@ -365,7 +363,7 @@ test("details, Next and folder panels expose only task links and preserve stale-
   await waitText(detail, ".detail-goal", normal.name);
   assert.equal(await detail.innerText(".detail-value"), "50%");
   assert.equal(await detail.locator(".detail-result,#detail-log-entry").count(), 0);
-  assert.equal(await detail.innerText(".detail-basis"), "完成后更新进度");
+  assert.equal(await detail.locator(".detail-basis").count(), 0);
   await detail.evaluate(() => { window.old = document.querySelector("#view-goal"); });
   await seed(host.frame, { ...records, "link:a": { ...link("a"), goalId: "missing" } });
   await detail.evaluate(() => window.old.click());

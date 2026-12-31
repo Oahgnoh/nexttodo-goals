@@ -45,7 +45,7 @@ function draw() {
     main.replaceChildren();
     return;
   }
-  const { task, link, goal, score } = current;
+  const { link, goal, score } = current;
   const state = goal.archivedAt !== null ? t.archived : t[goal.status];
   const progress = scoreText(t, score);
   const heading = el("div", "detail-heading", icon("target"), el("h1", "detail-goal", goal.name));
@@ -56,8 +56,6 @@ function draw() {
     body.dataset.tone = summary.dataset.tone;
     body.append(progressBar(score.percent));
   }
-  const role = link.role === "count" && !task.repeating && task.status !== "dropped" ? t.countRole : t.actionRole;
-  body.append(el("div", "detail-basis", role));
   const view = ntButton("text", t.viewGoal, icon("chevron-right"));
   view.id = "view-goal";
   view.onclick = () => void open(link);

@@ -21,7 +21,7 @@
 }
 .create-pick { width: 100%; justify-content: space-between; text-align: start; }
 .create-pick span { min-width: 0; overflow-wrap: anywhere; }
-#create-help, #role-help { margin: 0; font-size: var(--aux-size); }
+#create-help { margin: 0; font-size: var(--aux-size); }
 #create-error { margin: 0; color: var(--error-text); font-size: var(--body-size); white-space: pre-line; }
 #create-task footer { justify-content: flex-end; padding-top: var(--half); }
 @media (min-height: 360px) {

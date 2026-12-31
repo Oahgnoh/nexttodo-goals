@@ -3,7 +3,6 @@ export const common = {
   zh: {
     active: "进行中", paused: "已暂停", completed: "已完成", archived: "已归档",
     unset: "暂无进度", incomplete: "数据不完整",
-    countRole: "完成后更新进度", actionRole: "仅关联，不影响进度",
     loading: "正在读取目标…", retry: "重试",
     close: "关闭",
     failed: "操作失败，请重试。",
@@ -16,7 +15,6 @@ export const common = {
   en: {
     active: "Active", paused: "Paused", completed: "Completed", archived: "Archived",
     unset: "No progress yet", incomplete: "Incomplete data",
-    countRole: "Counts toward progress", actionRole: "Linked only",
     loading: "Loading goals…", retry: "Retry",
     close: "Close",
     failed: "Something went wrong. Try again.",
@@ -102,9 +100,4 @@ export const panels = {
     folderGoals: "Linked goals", localCount: (n: number) => `${n} linked in this folder`, overall: "Overall progress",
     progress: "Progress",
   },
-};
-
-export const roles = {
-  zh: { role: "完成后会怎样？", count: common.zh.countRole, action: common.zh.actionRole },
-  en: { role: "What happens on completion?", count: common.en.countRole, action: common.en.actionRole },
 };

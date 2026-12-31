@@ -24,14 +24,14 @@ const score = source => progressOf(goal, inputsFor(goal.id, source));
 test("S11 daily counts span years and overall progress never resets", () => {
   const rows = Array.from({ length: 100 }, (_, i) => i < 30 ? task(String(i), i < 18 ? "2026-12-27" : today) :
     { ...task(String(i)), status: "ready" });
-  rows.push({ ...task("not-counted"), role: "action" });
+  rows.push({ ...task("legacy-action"), role: "action" });
   const source = board(rows), result = score(source);
-  assert.deepEqual([result.current, result.total, result.percent], [30, 100, 30]);
-  assert.deepEqual(history(source).points.map(p => [p.day, p.value]), [["2026-12-27", 18], [today, 12]]);
+  assert.deepEqual([result.current, result.total, result.percent], [31, 101, 31]);
+  assert.deepEqual(history(source).points.map(p => [p.day, p.value]), [["2026-12-27", 18], [today, 13]]);
   assert.deepEqual(measure({ tasks: [...rows, { ...rows[0] }] }), result);
   const next = board(rows, "Asia/Shanghai", Date.parse("2027-01-04T02:00Z"));
   assert.deepEqual(history(next), history(source));
-  assert.equal(score(next).current, 30);
+  assert.equal(score(next).current, 31);
 });
 
 test("S11 same-day completions, correction across years, undo and redo change history but not the stored goal", () => {
@@ -76,7 +76,7 @@ test("S11 the first instant of a new period need not be midnight, or even the ne
 test("S11 repeats never contribute progress or history, regardless of status or host counters", () => {
   for (const status of ["done", "dropped", "ready", "paused"]) {
     const repeat = { ...task("a"), status, repeating: true, completions: { count: 999 }, completionDays: [today] };
-    const source = board([repeat, { ...task("b"), role: "action" }]);
+    const source = board([repeat]);
     assert.deepEqual(history(source).points, []);
     assert.equal(score(source).state, "unset");
     source.tasks.get("a").repeating = false;
@@ -144,17 +144,17 @@ test("S11 archives retain only counts and time; restore and pause derive live ta
   assert.equal(progressOf(transition(goal, "pause", now), input).current, 2);
 });
 
-test("S11 store rejects counted repeats, and host repeat dates cannot trigger a stall", async () => {
+test("S11 store accepts repeat links without counting them, and host repeat dates cannot trigger a stall", async () => {
   const owner = { ...goal, start: null };
   const storage = new Map([["goal:g", owner]]);
   const rows = [task("a"), { ...task("open"), status: "ready" }, { ...task("r"), repeating: true, completionDays: ["2026-12-24"] }];
   const store = goalStore({ keys: async () => [...storage.keys()], get: async key => storage.get(key),
     set: async (key, data) => storage.set(key, data) }, async id => rows.find(row => row.id === id));
-  await assert.rejects(store.saveLink(link(rows[2])), { code: "conflict" });
-  assert.equal(storage.size, 1);
+  await store.saveLink(link(rows[2]));
+  assert.equal(storage.size, 2);
   await store.saveLink(link(rows[0]));
   await store.saveLink(link(rows[1]));
-  await store.saveLink(link({ ...rows[2], role: "action" }));
+  assert.equal(storage.size, 4);
   const records = await store.list();
   assert.equal(records.invalid, 0);
   const source = { ...board(rows), ...records, byGoal: groupLinks(records.links.values()) };

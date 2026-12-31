@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { completeGoal, createGoal, goalStore, progressOf, reopenGoal, transition } from "../src/goals.ts";
-import { groupLinks, inputsFor, taskView } from "../src/links.ts";
+import { groupLinks, inputsFor, samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
 const goal = id => createGoal(id, { name: id, description: "", icon: null, color: null, due: null, start: null }, now);
@@ -35,7 +35,7 @@ function setup() {
   return { store, storage, native, data, view, writes, deleted };
 }
 
-test("one key per task: duplicate, role change, move, stale move and unlink across folders", async () => {
+test("one key per task: duplicate, legacy role, move, stale move and unlink across folders", async () => {
   const { store, native, data, writes, view } = setup();
   const original = structuredClone(native);
   const a = link("a"), b = link("b");
@@ -50,11 +50,13 @@ test("one key per task: duplicate, role change, move, stale move and unlink acro
   assert.equal((await view(review)).score.percent, 100);
   await assert.rejects(store.unlink(a), conflict);
   const action = { ...moved, role: "action" };
-  await assert.rejects(store.saveLink(action, a), conflict);
+  assert.equal(samePosition(action, moved), true);
+  await store.saveLink(action, a);
   await store.saveLink(action, moved);
-  assert.equal((await view(review)).score.state, "unset");
-  await store.unlink(action);
-  await store.unlink(action);
+  assert.deepEqual(data.get("link:a"), moved);
+  assert.equal((await view(review)).score.percent, 100);
+  await store.unlink(moved);
+  await store.unlink(moved);
   assert.equal(data.has("link:a"), false);
   assert.deepEqual(data.get("link:b"), b);
   assert.deepEqual(native, original);
@@ -63,7 +65,7 @@ test("one key per task: duplicate, role change, move, stale move and unlink acro
 
 test("validate live permission, task type, owner and exact schema before writing", async () => {
   const { store, data, writes } = setup();
-  await assert.rejects(store.saveLink(link("r")), conflict);
+  await store.saveLink(link("r", "review", "action"));
   await assert.rejects(store.saveLink(link("unknown")), { code: "unavailable" });
   for (const patch of [{ title: "private" }, { version: 9 }, { linkedAt: NaN }, { role: "other" }, { taskId: "" }, { goalId: "a:b" }]) {
     await assert.rejects(store.saveLink({ ...link("a"), ...patch }), { code: "invalid" });
@@ -73,9 +75,8 @@ test("validate live permission, task type, owner and exact schema before writing
     await assert.rejects(store.saveLink(link("a", "missing", role)), conflict);
     await assert.rejects(store.saveLink(link("a", "book", role)), conflict);
   }
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, ["link:r"]);
   await store.saveLink(link("a", "review", "action"));
-  await store.saveLink(link("r", "review", "action"));
   await store.saveLink(link("b", "review"));
   await store.saveLink(link("c", "pages", "action"));
   assert.equal(writes.length, 4);
@@ -99,14 +100,14 @@ test("derive by current status, not event counts, and never persist a task or ru
   native.get("r").status = "done";
   native.get("r").due = null;
   native.get("d").status = "ready";
-  await check(1, 4, 25);
+  await check(2, 5, 40);
   native.get("d").status = "dropped";
   native.delete("a");
   assert.equal((await view(book)).score.state, "incomplete");
   deleted.add("a");
-  await check(1, 2, 50);
-  native.set("a", task("a", "done"));
   await check(2, 3, 67);
+  native.set("a", task("a", "done"));
+  await check(3, 4, 75);
   assert.deepEqual(data, before);
   assert.equal(writes.length, 5);
 });
@@ -182,13 +183,14 @@ test("changes to task recurrence and status recalculate the score without rewrit
   const { score, inputs } = await view(book);
   assert.deepEqual([score.current, score.total, score.percent], [1, 2, 50]);
   assert.equal(inputs.tasks.length, 4);
-  await assert.rejects(store.saveLink(link("r"), link("r")), conflict);
+  await store.saveLink(link("r"), link("r"));
+  assert.deepEqual(data.get("link:r"), link("r"));
   const action = link("r", "book", "action");
-  await assert.rejects(store.saveLink(action, { ...link("r"), linkedAt: now }), conflict);
-  assert.deepEqual(writes, []);
+  await store.saveLink(action, { ...link("r"), linkedAt: now });
+  assert.deepEqual(data.get("link:r"), link("r"));
   await store.saveLink(action, link("r"));
-  assert.deepEqual(data.get("link:r"), action);
-  assert.deepEqual(writes, ["link:r"]);
+  assert.deepEqual(data.get("link:r"), link("r"));
+  assert.deepEqual(writes, []);
   assert.deepEqual((await view(book)).score, score);
 });
 
@@ -209,7 +211,7 @@ test("preflight detects silent permission, completion, repeat, parent and owners
 });
 
 test("retry only an unacknowledged link; never overwrite a changed position or owner", async () => {
-  for (const fault of ["rejected", "lost", "reassigned", "reverted", "changed owner"]) {
+  for (const fault of ["rejected", "lost", "reassigned", "changed owner"]) {
     const { storage, data, native, store, writes } = setup();
     const { set } = storage;
     const expected = { parent: book, task: taskView(native.get("b")) };
@@ -221,7 +223,6 @@ test("retry only an unacknowledged link; never overwrite a changed position or o
     await assert.rejects(save(), /interrupted/);
     storage.set = set;
     if (fault === "reassigned") data.set("link:b", link("b", "review"));
-    if (fault === "reverted") data.set("link:b", link("b", "book", "action"));
     if (fault === "changed owner") data.set("goal:book", { ...book, name: "another device" });
     if (fault !== "rejected" && fault !== "lost") {
       await assert.rejects(save(), conflict);

@@ -86,9 +86,10 @@ test("S10 inclusive start and deadline, 3 vs 4 days, not started, overdue, same 
 test("S10 quiet for paused, frozen, achieved, empty, incomplete and lost scopes", () => {
   for (const action of ["pause", "archive"]) assert.equal(check(transition(even, action, at(today))), undefined);
   assert.equal(check(even, { tasks: [done("a")] }), undefined);
-  for (const tasks of [[], [{ ...open, role: "action" }], [{ ...open, due: { repeat: {} } }]]) {
+  for (const tasks of [[], [{ ...open, due: { repeat: {} } }]]) {
     assert.equal(check(even, { tasks }), undefined);
   }
+  assert.ok(check(even, { tasks: [{ ...open, role: "action" }] }), "legacy action roles count as one-off work");
   assert.equal(check(even, { incomplete: true }), undefined);
   for (const role of ["count", "action"]) {
     const links = [open.id, "lost"].map(taskId => ({ version: 2, taskId, goalId: "g", role: taskId === "lost" ? role : "count", linkedAt: even.createdAt }));
@@ -128,18 +129,18 @@ test("S10 task order is immaterial; reverting the last completion can restore a 
   assert.deepEqual(check(goal, { tasks }).stalled, { since: "2027-01-24", days: 7 });
 });
 
-test("S10 use scored one-offs without counting actions, dropped tasks or repeats", () => {
+test("S10 use scored one-offs including legacy actions; dropped tasks and repeats stay excluded", () => {
   const goal = { ...base, start: null };
   const tasks = [done("a", "2027-01-24"), { ...done("b"), role: "action" }, { ...done("c"), status: "dropped" },
     { ...done("d"), due: { repeat: {} } }, open, done("e", "2027-01-21")];
   const h = () => check(goal, { tasks }).stalled;
+  assert.equal(h(), undefined, "legacy action completion is the latest completion");
+  tasks[1].status = "dropped";
   assert.equal(h().days, 7);
   tasks[0].done_at = null;
   assert.equal(h(), undefined, "missing completion time");
   tasks[0].status = "waiting";
   assert.equal(h().days, 10);
-  tasks[1].role = "count";
-  assert.equal(h(), undefined);
 });
 
 test("S10 36 tasks over 9 days = 4/day; use only the goal deadline and verified incomplete scores", () => {
@@ -154,16 +155,16 @@ test("S10 36 tasks over 9 days = 4/day; use only the goal deadline and verified 
   }
 });
 
-test("S10 discrete daily suggestions always round up and never include actions", () => {
+test("S10 discrete daily suggestions count one-offs including legacy actions and always round up", () => {
   const tasks = counted(0, 5);
   const read = () => advice(measure({ tasks }), today, even.due);
   assert.deepEqual(read(), { amount: 5, left: 4, daily: 2 });
   tasks.push({ ...open, role: "action" });
-  assert.deepEqual(read(), { amount: 5, left: 4, daily: 2 });
+  assert.deepEqual(read(), { amount: 6, left: 4, daily: 2 });
   tasks[0].status = "done";
-  assert.deepEqual(read(), { amount: 4, left: 4, daily: 1 });
+  assert.deepEqual(read(), { amount: 5, left: 4, daily: 2 });
   tasks.splice(2, 3);
-  assert.deepEqual(read(), { amount: 1, left: 4, daily: 1 });
+  assert.deepEqual(read(), { amount: 2, left: 4, daily: 1 });
 });
 
 test("S10 calendar wakes at the next local midnight without a single linked task, including DST", () => {

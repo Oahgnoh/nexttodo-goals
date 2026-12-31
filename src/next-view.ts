@@ -8,10 +8,10 @@ export function reasonText(t: Labels, reason: ReturnType<typeof blocked>) {
   return "detail" in reason && reason.detail ? `${t[reason.key]} · ${reason.detail}` : t[reason.key];
 }
 
-export function actionButton(t: Labels, action: Action, open: () => void, place: "panel" | "detail" | "overview" | "focus") {
+export function actionButton(t: Labels, action: Action, open: () => void, place: "panel" | "detail" | "focus") {
   const { goal, task, band } = action;
-  const owner = place === "panel" || place === "overview" ? goal.name : t.nextStep;
-  const when = band === "noDue" && (place === "overview" || place === "focus") ? "" :
+  const owner = place === "panel" ? goal.name : t.nextStep;
+  const when = band === "noDue" && place === "focus" ? "" :
     [t[band], band === "today" ? null : task.due, task.dueTime].filter(Boolean).join(" ");
   const title = el("span", "step-title", task.title);
   const meta = el("span", "step-meta", el("span", "step-owner", owner));

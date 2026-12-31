@@ -10,7 +10,6 @@ export type Score = {
 // Only the current authorized task snapshot contributes, never completion events.
 type Task = {
   id: string;
-  role: "count" | "action";
   status: "ready" | "waiting" | "paused" | "done" | "dropped" | "deleted" | "invisible";
   repeating?: boolean;
 };
@@ -41,15 +40,15 @@ export function measure(input: Input = {}): Score {
   const seen = new Map<string, Task>();
   let current = 0, total = 0;
   for (const task of tasks) {
-    if (typeof task?.id !== "string" || !task.id.trim() || (task.role !== "count" && task.role !== "action") ||
+    if (typeof task?.id !== "string" || !task.id.trim() ||
         (task.repeating !== undefined && typeof task.repeating !== "boolean")) invalid();
     const previous = seen.get(task.id);
     if (previous) {
-      if (previous.status !== task.status || previous.role !== task.role || !!previous.repeating !== !!task.repeating) invalid();
+      if (previous.status !== task.status || !!previous.repeating !== !!task.repeating) invalid();
       continue;
     }
     seen.set(task.id, task);
-    if (task.role === "action" || task.repeating || task.status === "deleted" || task.status === "dropped") continue;
+    if (task.repeating || task.status === "deleted" || task.status === "dropped") continue;
     if (task.status === "invisible") return empty("incomplete");
     if (task.status === "done") current++;
     else if (task.status !== "ready" && task.status !== "waiting" && task.status !== "paused") invalid();

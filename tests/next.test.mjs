@@ -55,7 +55,7 @@ test("UX02 prefer ready work until all counted tasks are done; never confirm a p
   const choose = () => detailAction(root, viewOf(root, source), { hasNext: !!nextAction(root, source) });
   assert.equal(choose(), "openTask");
   source.tasks.get("a").status = "done";
-  assert.equal(choose(), "complete");
+  assert.equal(choose(), "openTask");
   source.tasks.delete("b");
   assert.equal(choose(), "retry");
   source.deleted.add("b");
@@ -210,11 +210,11 @@ test("UX04 remove only the displayed focus winner from the panel's three, never 
   assert.deepEqual(panel(), ["a", "c", "d"]);
   for (const id of ["c", "e", "missing", undefined]) {
     source.focus = id && { ...source.focus, goalId: id };
-    const { counts, focus, steps, cards } = overviewPlan(source, "active");
+    const { counts, focus, cards } = overviewPlan(source, "active");
     assert.equal(counts.active, 4);
     assert.equal(focus?.goal.id, ["e", "c"].includes(id) ? id : undefined);
     assert.deepEqual(cards.map(c => c.goal.id), ["e", "c", "d", "a"].filter(g => g !== id));
-    assert.deepEqual(steps.map(a => a.task.id), panel().filter(taskId => taskId !== id));
+    assert.equal("steps" in overviewPlan(source, "active"), false);
   }
   assert.deepEqual(panel(), ["a", "c", "d"]);
 });
@@ -239,7 +239,7 @@ test("UX04 an ineligible focus stays in its own filter; an invisible reference i
     const other = overviewPlan(source, status);
     assert.equal(active().focus, undefined);
     assert.equal(other.focus, undefined);
-    assert.deepEqual(other.steps, []);
+    assert.equal("steps" in other, false);
     assert.equal(other.counts.active, 3);
     assert.deepEqual(other.cards.map(c => c.goal.id), ["c"]);
   }

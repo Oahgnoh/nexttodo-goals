@@ -1,12 +1,12 @@
-import { common, form, roles } from "./shared-strings";
+import { common, form } from "./shared-strings";
 
 const zh = {
-  ...common.zh, ...form.zh, ...roles.zh,
+  ...common.zh, ...form.zh,
   title: "关联目标", current: "当前归属", destination: "保存后归属", unlinked: "尚未关联目标",
   goal: "目标", choose: "选择目标", unlink: "解除关联", untitled: "未命名事项",
-  countHelp: "选择更新进度后，已完成事项立即计入；勾选和撤销都会更新进度。",
+  countHelp: "完成后会更新进度；已完成事项立即计入，勾选和撤销都会更新进度。",
   droppedHelp: "已放弃的事项不计入进度。",
-  repeatHelp: "重复事项只能关联，不计入进度。",
+  repeatHelp: "重复事项不计入进度。",
   frozen: "可以改绑或解除关联，已保存的摘要不会改变。",
   noGoals: "没有可选目标。请先在目标管理中新建目标，或恢复已归档、重开已完成的目标。",
   invalidRequest: "未能识别事项。请返回并重新选择事项。",
@@ -24,12 +24,12 @@ const zh = {
 };
 
 const en: typeof zh = {
-  ...common.en, ...form.en, ...roles.en,
+  ...common.en, ...form.en,
   title: "Link to goal", current: "Current link", destination: "Link after saving", unlinked: "Not linked to a goal",
   goal: "Goal", choose: "Choose a goal", unlink: "Unlink", untitled: "Untitled task",
-  countHelp: "When enabled, completed tasks count immediately. Completing or undoing a task updates progress.",
+  countHelp: "Completing or undoing a task updates progress; finished tasks count immediately.",
   droppedHelp: "Dropped tasks do not count toward progress.",
-  repeatHelp: "Repeating tasks can be linked but do not count toward progress.",
+  repeatHelp: "Repeating tasks do not count toward progress.",
   frozen: "Changing or removing this link will not change the saved snapshot.",
   noGoals: "No goals available. In Goals, create a goal, restore an archived goal or reopen a completed goal.",
   invalidRequest: "Task not recognized. Go back and choose a task again.",

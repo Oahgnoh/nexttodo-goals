@@ -3,7 +3,7 @@ import { viewOf, type Goal } from "./goals.ts";
 import { healthOf } from "./health.ts";
 import type { Board } from "./host.ts";
 import type { Score } from "./progress.ts";
-import { blocked, nextAction, topActions } from "./next.ts";
+import { blocked, nextAction } from "./next.ts";
 
 export type Filter = Goal["status"] | "archived";
 export type OverviewCard = { goal: Goal; score: Score; pinned?: boolean };
@@ -42,8 +42,8 @@ export function overviewPlan(board: Board, filter: Filter, listing = false) {
     counts[status]++;
     if (status !== filter) continue;
     const card = { goal, score: viewOf(goal, board) };
-    // The published card requires every link to be visible, even action-only
-    // links. Keep the goal accessible in the list if its card cannot be shown.
+    // The published card requires every link to be visible. Keep the goal
+    // accessible in the list if its card cannot be shown.
     if (goal === plan?.goal && card.score.state !== "incomplete" &&
         plan.links.every(link => board.tasks.has(link.taskId))) {
       if (listing) cards.push({ ...card, pinned: true });
@@ -51,8 +51,5 @@ export function overviewPlan(board: Board, filter: Filter, listing = false) {
     }
     else cards.push(card);
   }
-  // Take the panel's actual three before removing the focus step. Never
-  // promote a fourth task, or a second task from the same goal, to fill a gap.
-  const steps = !listing && filter === "active" ? topActions(board).filter(action => action.goal !== focus?.goal) : [];
-  return { counts, focus, steps, cards };
+  return { counts, focus, cards };
 }

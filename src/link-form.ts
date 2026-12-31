@@ -2,15 +2,13 @@ import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type B
 import type { Link } from "./links";
 import { same } from "./goals";
 import { linkStrings, type LinkText } from "./link-strings";
-import type { NtSelect } from "./dom";
 import "./dialogs.css";
 import "./link-form.css";
 
-type Destination = Pick<Link, "goalId" | "role">;
+type Destination = Pick<Link, "goalId">;
 const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
 const goal = document.querySelector<HTMLSelectElement>("#link-goal")!;
-const role = document.querySelector<NtSelect>("#link-role")!;
 const save = node("link-save"), remove = node("unlink"), cancel = node("link-cancel"), retry = node("link-retry");
 const request = linkRequest();
 let t = linkStrings.zh;
@@ -18,7 +16,6 @@ let board: Board | undefined;
 let original: Link | undefined;
 let goalId: string | undefined;
 let destination: Destination | undefined;
-const roles = new Map<string, Link["role"]>();
 let loadError: LinkText | undefined;
 let issue: LinkText | undefined;
 let reading = false, dirty = false, pending = false, saved = false;
@@ -28,25 +25,21 @@ function changed(current?: Link) {
   return !same(original, current);
 }
 
-// Only plugin-owned names go into confirmations. Bound each name separately so
-// neither the role nor the second location can be truncated by the host.
+// Only plugin-owned names go into confirmations. Bound each name so the second
+// location cannot be truncated by the host.
 function describe(data: Board, position: Destination, compact = false) {
   let name = data.goals.find(g => g.id === position.goalId)?.name ?? t.missingGoal;
   if (compact) {
     const chars = Array.from(name.replace(/\s+/g, " "));
     name = chars.length > 36 ? `${chars.slice(0, 24).join("")}…${chars.slice(-10).join("")}` : chars.join("");
   }
-  return `${name} · ${t[position.role]}`;
+  return name;
 }
 
 function text(id: string, value = "") {
   const element = node(id);
   element.textContent = value;
   element.hidden = !value;
-}
-
-function showRole(show: boolean) {
-  role.hidden = main.querySelector<HTMLLabelElement>('label[for="link-role"]')!.hidden = !show;
 }
 
 function render() {
@@ -101,21 +94,11 @@ function render() {
   node("link-preview").hidden = !owner;
   text("link-help");
   if (!owner) {
-    showRole(false);
     if (goalId && !warning) text("link-error", t.missing);
     return;
   }
-  const countable = !task.repeating && (task.status !== "dropped" ||
-    (original?.role === "count" && original.goalId === goalId));
-  showRole(countable);
-  role.replaceChildren(new Option(t.action, "action"));
-  if (countable) role.prepend(new Option(t.count, "count"));
-  const selected = countable ? roles.get(goalId) ?? "count" : "action";
-  role.value = selected;
-  role.setAttribute("aria-label", t.role);
-  role.toggleAttribute("disabled", pending || !countable);
   text("link-help", task.repeating ? t.repeatHelp : task.status === "dropped" ? t.droppedHelp : t.countHelp);
-  destination = { goalId, role: selected };
+  destination = { goalId };
   text("next-link", describe(data, destination));
   save.hidden = false;
   save.toggleAttribute("disabled", pending || stale || reading);
@@ -141,7 +124,6 @@ async function refresh() {
       loadError = undefined;
       if (goalId === undefined) {
         original = next.links.get(request.taskId);
-        if (original) roles.set(original.goalId, original.role);
         const prior = next.goals.find(g => g.id === original?.goalId);
         goalId = request.goalId ?? (prior && !prior.summary ? prior.id : "");
       }
@@ -168,13 +150,13 @@ async function submit(unlinking: boolean) {
     if (unlinking && before) {
       if (!await ui.confirm(t.unlinkPrompt(describe(data, before, true)))) return;
       await unlink(before);
-    } else if (after && (!before || before.goalId !== after.goalId || before.role !== after.role)) {
+    } else if (after && (!before || before.goalId !== after.goalId)) {
       const owner = data.goals.find(g => g.id === after.goalId);
       const task = data.tasks.get(request.taskId);
       if (!owner || !task) { issue = "conflict"; return; }
       if (before && !await ui.confirm(t.movePrompt(describe(data, before, true), describe(data, after, true)))) return;
       if (!same(after, destination) || !board || changed(board.links.get(request.taskId))) { issue = "conflict"; return; }
-      await saveLink({ version: 2, taskId: request.taskId, ...after, linkedAt: Date.now() }, before,
+      await saveLink({ version: 2, taskId: request.taskId, goalId: after.goalId, role: "count", linkedAt: Date.now() }, before,
         { parent: owner, task });
     }
     saved = true;
@@ -195,13 +177,12 @@ async function submit(unlinking: boolean) {
   }
 }
 
-for (const control of [goal, role]) {
+for (const control of [goal]) {
   control.onfocus = () => { lastControl = control; };
   control.onchange = () => {
     if (pending || saved || goalId === undefined) return;
     lastControl = control;
     if (control === goal) goalId = goal.value;
-    if (control === role) roles.set(goalId, role.value === "count" ? "count" : "action");
     issue = undefined;
     render();
   };
@@ -212,7 +193,6 @@ retry.onclick = () => {
   if (!request || pending || reading) return;
   if (board && (issue === "conflict" || changed(board.links.get(request.taskId)))) {
     goalId = undefined;
-    roles.clear();
   }
   issue = undefined;
   void refresh();

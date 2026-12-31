@@ -35,15 +35,14 @@ export function taskList(t: typeof strings.zh, refs: References & { clock: { day
     list.append(el("p", "basis", t.hiddenHelp));
   }
   const group = el("div", "task-group");
-  for (const { taskId, role } of links) {
+  for (const { taskId } of links) {
     const task = refs.tasks.get(taskId);
     if (!matches(selection, task)) continue;
     const deleted = refs.deleted.has(taskId);
     const title = task?.title ?? (deleted ? t.deletedTask : t.hiddenTask);
     const reason = task && task.status !== "done" && task.status !== "dropped" && waitingFor(task, refs.clock);
     const info = [reason ? reasonText(t, reason) : task ? labels[task.status] : "", task?.repeating ? t.repeat : "",
-      role === "action" || task?.repeating ? t.actionRole : t.countRole,
-      deleted || task?.status === "dropped" ? t.excluded : "", task?.due ?? ""];
+      deleted || task?.status === "dropped" || task?.repeating ? t.excluded : "", task?.due ?? ""];
     const copy = el("span", "task-copy", el("span", "task-title", title), el("span", "basis", info.filter(Boolean).join(" · ")));
     const open = el(task ? "button" : "div", "task-open", copy);
     if (task) {

@@ -5,8 +5,8 @@ import type { Score } from "./progress";
 
 const zh = {
   time: (n: number, total: number) => `时间进度 · 已过 ${n} / ${total} 天`,
-  rule: "按时间判断进度：起止日都算在内，只计已过整天。实际进度与时间进度相差不超过 10 个百分点为正常。",
-  dates: "按时间判断进度需要开始和截止日期，暂不比较。", sameDay: "同日目标不比较进度。",
+  rule: "对照时间线：起止日都算在内，只计已过整天。实际进度与时间进度相差不超过 10 个百分点为正常。",
+  dates: "对照时间线需要开始和截止日期，暂不判断快慢。", sameDay: "同日目标不判断快慢。",
   upcoming: "尚未开始", overdue: "已逾期", near: "临近截止", stalled: "停滞",
   ahead: "领先", behind: "落后", onTrack: "正常", points: "个百分点",
   pace: { ahead: "进度领先", behind: "进度落后", onTrack: "进度正常" },
@@ -18,8 +18,8 @@ const zh = {
 };
 const en: typeof zh = {
   time: (n, total) => `Time elapsed · ${n} / ${total} days`,
-  rule: "Compare with elapsed time: count full days elapsed and include both dates in the total. A gap of up to 10 percentage points either way is on track.",
-  dates: "Set a start and a due date to compare progress with elapsed time.", sameDay: "No time comparison for a single-day goal.",
+  rule: "Compare with timeline: count full days elapsed and include both dates in the total. A gap of up to 10 percentage points either way is on track.",
+  dates: "Set a start and a due date to compare with the timeline and judge pace.", sameDay: "No pace judgment for a single-day goal.",
   upcoming: "Not started", overdue: "Overdue", near: "Due soon", stalled: "Stalled",
   ahead: "Ahead", behind: "Behind", onTrack: "On track", points: "percentage points",
   pace: { ahead: "Ahead of schedule", behind: "Behind schedule", onTrack: "On track" },

@@ -75,7 +75,7 @@ test("S05 folder checks include scope, loops, archived ancestors, plugin access 
 });
 
 test("S05 reject invalid destinations, changed access and a failed or unacknowledged journal before apply", async () => {
-  for (const patch of [{ title: " " }, { due: "2026-02-29" }, { goalId: "other" }, { goalId: null }, { role: "bogus" },
+  for (const patch of [{ title: " " }, { due: "2026-02-29" }, { goalId: "other" }, { goalId: null },
     { expected: { ...goal, name: "changed" } }]) {
     const { creation, events } = fixture();
     await assert.rejects(creation.submit({ ...draft, ...patch }));
@@ -151,13 +151,13 @@ test("S05 link or checkpoint failure survives restart; lost replies and cleanup 
   }
 });
 
-test("S05 journal recovery links only once and keeps the action role on cleanup retry", async () => {
+test("S05 journal recovery links only once and preserves the recorded legacy role on cleanup retry", async () => {
   const { storage, data, records, resolve, attempts, events } = fixture();
   const link = { version: 2, taskId: "t", goalId: goal.id, role: "action", linkedAt: now };
   const item = { version: 1, operationId: "id1", step: "link", folderId: folder.id, link };
   assert.equal(samePosition({ ...link, linkedAt: now + 1 }, item.link), true);
   assert.equal(samePosition({ ...link, goalId: "other" }, item.link), false);
-  assert.equal(samePosition({ ...link, role: "count" }, item.link), false);
+  assert.equal(samePosition({ ...link, role: "count" }, item.link), true);
   data.tasks.push({ id: "t", title: "read", status: "ready", folder_id: folder.id });
   records.set("create:id1", item);
   await assert.rejects(resolve(item, "cleanup"), { code: "conflict" });
@@ -182,7 +182,8 @@ test("S05 stale recovery never overwrites a moved link, a newer journal or an un
   records.delete("link:id2");
   await assert.rejects(resolve(item, "cleanup"), { code: "conflict" });
   assert.equal(records.has("link:id2"), false);
-  const other = { ...item.link, role: "action" };
+  const other = { ...item.link, goalId: "other" };
+  records.set("goal:other", createGoal("other", { name: "其他", icon: null, color: null, description: "", start: null, due: null }, now));
   records.set("link:id2", other);
   await assert.rejects(resolve(item), { code: "conflict" });
   records.set("create:id1", { ...item, version: 9 });

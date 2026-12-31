@@ -3,7 +3,7 @@ import { same, validDay, type Goal, type goalStore } from "./goals.ts";
 import { createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate } from "./links.ts";
 
 type Store = ReturnType<typeof goalStore>;
-type Draft = Pick<Link, "goalId" | "role"> & { title: string; folderId: string; due: string | null; expected?: Goal };
+type Draft = Pick<Link, "goalId"> & { title: string; folderId: string; due: string | null; expected?: Goal };
 type Host = Pick<Nt, "context" | "data" | "id" | "apply" | "storage">;
 
 function fail(code: string): never {
@@ -74,7 +74,7 @@ export function taskCreation(host: Host, store: Store) {
     return writableFolder(await host.data(), host.context.user, id);
   }
 
-  async function create({ goalId, role, folderId, title, due, expected }: Draft) {
+  async function create({ goalId, folderId, title, due, expected }: Draft) {
     if (!title.trim() || !validDay(due) || !validId(folderId)) fail("invalid");
     const target = await destination(goalId);
     function check(parent: Goal) {
@@ -83,7 +83,8 @@ export function taskCreation(host: Host, store: Store) {
     check(target);
     await folder(folderId);
     const operationId = host.id(), taskId = host.id();
-    const link: Link = { version: 2, taskId, goalId, role, linkedAt: Date.now() };
+    // role is a legacy persisted field; every new link counts toward progress.
+    const link: Link = { version: 2, taskId, goalId, role: "count", linkedAt: Date.now() };
     const item: PendingCreate = { version: 1, operationId, folderId, link, step: "verify" };
     const key = createPrefix + operationId;
     if (!isPending(item, operationId) || await storage.get(key) !== undefined ||

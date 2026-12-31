@@ -3,7 +3,6 @@ import { validId } from "./links";
 import { validDay, type Goal } from "./goals";
 import { codeOf } from "./creation";
 import { createStrings, type CreateText } from "./create-strings";
-import type { NtSelect } from "./dom";
 import "./dialogs.css";
 import "./create-form.css";
 
@@ -13,7 +12,6 @@ const main = document.querySelector("main")!;
 const title = document.querySelector<HTMLInputElement>("#task-title")!;
 const pickFolder = document.querySelector<HTMLButtonElement>("#pick-folder")!;
 const folder = document.querySelector<HTMLElement>("#task-folder")!;
-const role = document.querySelector<NtSelect>("#task-role")!;
 const due = document.querySelector<HTMLInputElement>("#task-due")!;
 const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
 const clearDue = document.querySelector<HTMLButtonElement>("#clear-due")!;
@@ -63,10 +61,9 @@ function render() {
   cancelButton.textContent = saved || blocked ? t.close : t.cancel;
   cancelButton.toggleAttribute("disabled", submitting);
   submitButton.hidden = saved || loading || blocked;
-  for (const node of [submitButton, pickFolder, pickDue, clearDue, title, role, due]) {
+  for (const node of [submitButton, pickFolder, pickDue, clearDue, title, due]) {
     node.toggleAttribute("disabled", submitting || saved || blocked || loading);
   }
-  role.setAttribute("aria-label", t.role);
   error.hidden = !issue && !saved && !loading;
   error.textContent = saved ? t.saved : loading ? t.loading : issue ? t[issue] : "";
 }
@@ -98,7 +95,6 @@ async function load() {
     destination = await creation.destination(args.goalId);
     destinationText.textContent = destination.name;
     destinationText.hidden = false;
-    role.value = "count";
   } catch (value) {
     issue = issueFor(value);
     blocked = true;
@@ -182,7 +178,7 @@ async function submit() {
   render();
   try {
     await creation.submit({ goalId: destination.id, title: value, expected: destination,
-      folderId, due: date, role: role.value === "count" ? "count" : "action" });
+      folderId, due: date });
     saved = true;
     await ui.close(true);
   } catch (valueToHandle) {
@@ -203,7 +199,6 @@ async function submit() {
 }
 
 title.onfocus = () => { lastControl = title; };
-role.onfocus = () => { lastControl = role; };
 due.onfocus = () => { lastControl = due; };
 title.oninput = clearIssue;
 due.oninput = clearIssue;
