@@ -136,7 +136,7 @@ function render() {
   if (place.resultId !== null && !child) {
     const missing = new Option(t.missingResult, place.resultId);
     missing.disabled = true;
-    result.add(missing);
+    result.append(missing);
   }
   result.value = place.resultId ?? "";
   result.toggleAttribute("disabled", pending);

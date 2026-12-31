@@ -13,10 +13,8 @@
 .step-meta { display: flex; align-items: baseline; gap: .1rem .55rem; font-size: .79rem; line-height: 1.4; margin-bottom: .12rem; }
 .step-owner { flex: 1; min-width: 0; color: var(--nt-primary); font-weight: 600; }
 .step-date { color: var(--nt-text-variant); font-variant-numeric: tabular-nums; }
-.focus-goal .step:nth-child(2) :is(.step-copy, .step-title, .step-owner, .step-date),
-.detail .step.primary :is(.step-copy, .step-title, .step-owner, .step-date) { color: var(--nt-on-primary); }
-.focus-goal .step:nth-child(2):focus-within,
-.detail .step.primary:focus-within {
+.focus-goal .step.primary-action :is(.step-copy, .step-title, .step-owner, .step-date) { color: var(--nt-on-primary); }
+.focus-goal .step.primary-action:focus-within {
   outline: 2px solid var(--nt-on-primary); outline-offset: -4px; border-radius: var(--nt-radius-button);
 }
 .tile-stack { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; height: 100%; }
