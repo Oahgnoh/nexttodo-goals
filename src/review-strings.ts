@@ -20,6 +20,15 @@ const zh = {
   ask: (range: string, scope: string, n: number) => `准备导出 ${range}\n${scope}（${n} 个目标）\n仅在本地生成 JSON 文件。`,
   ready: (n: number) => `已核对 ${n} 个目标。点击“保存 JSON 文件”选择保存位置。`,
   requested: "已请求系统保存，请在设备上确认结果。", notSaved: "保存未确认，可能已取消或未获授权。",
+  activity: "有记录的活跃目标", activityHelp: "每个日期段按目标去重，只表示有记录的目标数量；不同单位不相加，读数变化不代表进步。仅显示截至今天的日期。",
+  activityShown: (from: string, to: string) => from === to ? `显示 ${from}` : `显示 ${from} 至 ${to}`,
+  activityCount: (n: number) => `${n} 个目标有记录`, activityNone: "无可核实记录",
+  activityPrompt: "选择一个日期范围查看有记录的目标数量。",
+  activityDetail: (range: string, n: number) => `${range} · ${n} 个目标有记录`,
+  activityNoneDetail: (range: string) => `${range} · 无可核实记录`, activityEmpty: "本期无可核实记录。",
+  basisTitle: "统计细则",
+  noteLabels: { week: "本周总结（最多 400 字）", month: "本月总结（最多 400 字）", year: "本年总结（最多 400 字）" },
+  stepLabels: { week: "下周计划（最多 200 字）", month: "下月计划（最多 200 字）", year: "明年计划（最多 200 字）" },
 };
 const en: typeof zh = {
   title: strings.en.goalReview, current: "Current period", week: "Week", month: "Month", year: "Year", period: "Period",
@@ -41,5 +50,14 @@ const en: typeof zh = {
   ask: (range, scope, n) => `Prepare ${range}\n${scope} (${n} goals)\nGenerate a local JSON file only.`,
   ready: n => `${n} goals checked. Choose Save JSON file to continue.`, requested: "Save requested. Check the result on your device.",
   notSaved: "Save not confirmed. It may have been cancelled or denied.",
+  activity: "Goals active with records", activityHelp: "Each date bucket counts distinct goals with records. Different units are never added together, and readings can move either way. Only dates up to today are shown.",
+  activityShown: (from: string, to: string) => from === to ? `Showing ${from}` : `Showing ${from} to ${to}`,
+  activityCount: (n: number) => `${n} goal${n === 1 ? "" : "s"} with records`, activityNone: "No verifiable records",
+  activityPrompt: "Select a date range to read how many goals have records.",
+  activityDetail: (range: string, n: number) => `${range} · ${n} goal${n === 1 ? "" : "s"} with records`,
+  activityNoneDetail: (range: string) => `${range} · No verifiable records`, activityEmpty: "No verifiable records in this period.",
+  basisTitle: "How these figures work",
+  noteLabels: { week: "This week's reflection (up to 400 characters)", month: "This month's reflection (up to 400 characters)", year: "This year's reflection (up to 400 characters)" },
+  stepLabels: { week: "Plan for next week (up to 200 characters)", month: "Plan for next month (up to 200 characters)", year: "Plan for next year (up to 200 characters)" },
 };
 export const reviewStrings = { zh, en };

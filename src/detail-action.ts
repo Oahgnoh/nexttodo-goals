@@ -6,6 +6,13 @@ export const detailLabels = {
   en: { moreInfo: "More info", calculation: "How it works", openNext: "Next step · Open task" },
 };
 
+export function canConfirmGoal(goal: Goal, evaluation: Evaluation,
+    state: { recovering: boolean; restricted: boolean }): boolean {
+  return !state.recovering && !state.restricted && goal.status === "active" &&
+    goal.archivedAt === null && goal.summary === null && evaluation.score.state === "ready" &&
+    evaluation.score.achieved;
+}
+
 // Existing panels send a bare goal ID. An optional section must not resolve
 // arbitrary controls or actions; ':' cannot be part of a stored ID.
 export function detailDestination(item: string) {

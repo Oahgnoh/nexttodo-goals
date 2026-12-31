@@ -5,6 +5,7 @@
   --inset: calc(1.5 * var(--half));
 }
 .regular > button { grid-area: 1 / 1; }
+.regular > .goal-confirm { grid-area: auto; justify-self: stretch; margin: 0 var(--inset) var(--inset); }
 .regular .tile {
   --signal: var(--nt-primary);
   height: auto; padding: var(--half) var(--inset) var(--inset);

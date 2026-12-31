@@ -10,6 +10,7 @@ import type { Journal } from "./review-note.ts";
 
 export type Unit = "week" | "month" | "year";
 export type Span = { unit: Unit; from: string; to: string };
+export type ActivityBucket = { key: string; from: string; to: string; count: number };
 
 export function reviewPeriod(unit: Unit, today: string, weekStart: Calendar["weekStart"]): Span {
   if (!today || !validDay(today)) throw new RangeError("Invalid review date");
@@ -88,6 +89,37 @@ export function reviewOf(board: Source, period: Span) {
     completed: active.filter(row => row.completedOn).length,
     incomplete: !!board.invalid || rows.some(row => row.missing), readError: board.readError,
   };
+}
+
+// Count distinct goals with dated observations, never amounts or completions.
+// A week/month bucket is one day; a year bucket is one month. Past days with no
+// observations stay visible as empty buckets, while future buckets are omitted.
+export function activityOf(report: Report, today: string): ActivityBucket[] {
+  const { unit, from, to } = report.period;
+  const end = to < today ? to : today;
+  if (!validDay(today) || from > end) return [];
+  const buckets = new Map<string, Omit<ActivityBucket, "count"> & { goals: Set<string> }>();
+  if (unit === "year") {
+    const lastMonth = end.slice(0, 7);
+    for (let month = 1; month <= 12; month++) {
+      const key = `${from.slice(0, 4)}-${String(month).padStart(2, "0")}`;
+      if (key > lastMonth) break;
+      const year = Number(key.slice(0, 4)), m = Number(key.slice(5));
+      const last = new Date(Date.UTC(year, m, 0)).getUTCDate();
+      buckets.set(key, { key, from: `${key}-01`, to: `${key}-${String(last).padStart(2, "0")}`, goals: new Set() });
+    }
+  } else {
+    for (let day = from; day <= end; day = shiftDay(day, 1)) buckets.set(day, { key: day, from: day, to: day, goals: new Set() });
+  }
+  for (const row of report.active) {
+    for (const series of row.series) {
+      for (const point of series.days) {
+        const key = unit === "year" ? point.day.slice(0, 7) : point.day;
+        buckets.get(key)?.goals.add(row.id);
+      }
+    }
+  }
+  return [...buckets.values()].map(({ key, from, to, goals }) => ({ key, from, to, count: goals.size }));
 }
 
 // Build from an explicit allowlist. A single-goal file never inherits the

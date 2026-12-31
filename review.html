@@ -24,39 +24,50 @@
       <p id="review-calendar" class="subtle"></p>
       <p id="review-warning" role="alert"></p>
       <div id="review-stats" aria-live="polite"></div>
-      <div class="columns">
-        <section>
-          <h2 data-label="records"></h2>
-          <div id="review-goals"></div>
-          <button id="review-more" data-label="more" hidden></button>
-          <p id="review-basis" class="subtle"></p>
-        </section>
-        <div>
-          <section class="journal">
-            <h2 data-label="journal"></h2>
-            <label for="review-note" data-label="note"></label>
-            <textarea id="review-note" rows="3" disabled></textarea>
-            <label for="review-step" data-label="step"></label>
-            <textarea id="review-step" rows="2" disabled></textarea>
-            <div class="buttons">
-              <button id="review-reload" data-label="reload"></button>
-              <button id="review-save" data-label="save" class="primary" disabled></button>
-            </div>
-          </section>
-          <p id="review-message" role="status"></p>
-          <section class="export">
-            <h2 data-label="exportTitle"></h2>
-            <label for="review-export-scope" data-label="scope"></label>
-            <select id="review-export-scope" disabled></select>
-            <p class="subtle" data-label="privacy"></p>
-            <div class="buttons">
-              <button id="review-export" data-label="prepare" disabled></button>
-              <button id="review-download" class="primary" data-label="download" hidden></button>
-            </div>
-          </section>
-          <button id="review-close" data-label="close"></button>
+      <section class="activity" aria-labelledby="activity-title">
+        <div class="section-title">
+          <h2 id="activity-title" data-label="activity"></h2>
+          <span id="review-activity-range" class="subtle"></span>
         </div>
-      </div>
+        <p class="subtle" data-label="activityHelp"></p>
+        <div id="activity-chart"></div>
+        <p id="activity-empty" class="subtle" hidden></p>
+        <p id="activity-detail" role="status"></p>
+      </section>
+      <section class="progress" aria-labelledby="review-goals-title">
+        <h2 id="review-goals-title" data-label="records"></h2>
+        <div id="review-goals"></div>
+        <button id="review-more" data-label="more" hidden></button>
+        <details id="review-basis-details" class="rules">
+          <summary data-label="basisTitle"></summary>
+          <p id="review-basis" class="subtle"></p>
+        </details>
+      </section>
+      <section class="journal">
+        <h2 data-label="journal"></h2>
+        <label for="review-note"></label>
+        <textarea id="review-note" rows="3" disabled></textarea>
+        <label for="review-step"></label>
+        <textarea id="review-step" rows="2" disabled></textarea>
+        <div class="buttons">
+          <button id="review-reload" data-label="reload"></button>
+          <button id="review-save" data-label="save" class="primary" disabled></button>
+        </div>
+      </section>
+      <p id="review-message" role="status"></p>
+      <details id="review-export-details" class="export">
+        <summary data-label="exportTitle"></summary>
+        <div class="export-body">
+          <label for="review-export-scope" data-label="scope"></label>
+          <select id="review-export-scope" disabled></select>
+          <p class="subtle" data-label="privacy"></p>
+          <div class="buttons">
+            <button id="review-export" data-label="prepare" disabled></button>
+            <button id="review-download" class="primary" data-label="download" hidden></button>
+          </div>
+        </div>
+      </details>
+      <button id="review-close" data-label="close"></button>
     </main>
     <script type="module" src="/src/review-form.ts"></script>
   </body>

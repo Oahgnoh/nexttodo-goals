@@ -326,7 +326,8 @@ async function submit() {
     // A dialog opened by a task panel inherits the task in the host context.
     await store.saveEntry(attempt, previous, nt.context.task);
     saved = true;
-    await ui.close(true);
+    await ui.close(previous ? true : { added: { version: 1, goalId: attempt.goalId, resultId: attempt.resultId,
+      id: attempt.id, updatedAt: attempt.updatedAt } });
   } catch (e) {
     const key = entryError(e);
     issue = saved ? "saved" : key === "failed" ? "saveFailed" : key;

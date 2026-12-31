@@ -1,7 +1,8 @@
 import { progressOf } from "./goals";
 import { canCount, inputsFor, samePosition, type Link } from "./links";
-import { boardReader, connect, errorKey, showEntry, type Board } from "./host";
-import { canAddEntry, entryAction, isNumeric } from "./entries";
+import { boardReader, connect, errorKey, loadBoard, showEntry, store, type Board } from "./host";
+import { canAddEntry, entryAction, isNumeric, type Entry } from "./entries";
+import { addedReceipt, verifyAdded, verifyFeedback, type FeedbackContext } from "./entry-feedback";
 import { periodText } from "./period-view";
 import type { Score } from "./progress";
 import { strings } from "./strings";
@@ -13,6 +14,46 @@ let t = strings.zh;
 let taskId = nt.context.task;
 let board: Board | undefined;
 let opening = false;
+let feedback: FeedbackContext | undefined;
+let feedbackTimer = 0;
+let feedbackExpired = false;
+
+function clearFeedback() {
+  window.clearTimeout(feedbackTimer);
+  feedbackExpired = false;
+  feedback = undefined;
+}
+
+function scheduleFeedbackExpiry() {
+  window.clearTimeout(feedbackTimer);
+  feedbackExpired = false;
+  feedbackTimer = window.setTimeout(() => {
+    if (document.getElementById("entry-feedback")?.contains(document.activeElement)) feedbackExpired = true;
+    else { clearFeedback(); draw(); }
+  }, 12000);
+}
+
+async function toggleFeedback() {
+  const expected = feedback?.entry;
+  if (!expected || opening) return;
+  opening = true;
+  try {
+    const fresh = await loadBoard();
+    const current = verifyFeedback(fresh, expected);
+    if (!current) throw Object.assign(new Error(), { code: "conflict" });
+    const next: Entry = { ...expected, revoked: !expected.revoked, updatedAt: Math.max(expected.updatedAt, Date.now()) };
+    await store.saveEntry(next, expected);
+    const updated = verifyFeedback(await loadBoard(), next);
+    if (!updated) { clearFeedback(); throw Object.assign(new Error(), { code: "conflict" }); }
+    feedback = updated;
+    await refresh();
+    if (feedback) scheduleFeedbackExpiry();
+  } catch (error) {
+    clearFeedback();
+    await refresh();
+    await nt.ui.toast(t[errorKey(error)]).catch(() => {});
+  } finally { opening = false; }
+}
 
 function scoreText(score: Score) {
   if (score.state === "incomplete") return t.incomplete;
@@ -46,9 +87,19 @@ async function open(link: Link, log: boolean) {
       return;
     }
     if (log) {
-      await showEntry(current.logLabel!, link.goalId, link.resultId);
+      const result = await showEntry(current.logLabel!, link.goalId, link.resultId);
       await refresh();
       const after = position();
+      if (after && after.task.id === link.taskId && samePosition(after.link, link)) {
+        const receipt = addedReceipt(result);
+        const added = receipt && board ? verifyAdded(board, receipt) : undefined;
+        clearFeedback();
+        if (added) {
+          feedback = added;
+          scheduleFeedbackExpiry();
+          draw();
+        }
+      }
       if (after && after.task.id === link.taskId && samePosition(after.link, link)) {
         document.getElementById("detail-log-entry")?.focus({ preventScroll: true });
       }
@@ -90,11 +141,33 @@ function draw() {
     actions.append(record);
   }
   body.append(actions);
+  if (feedback) {
+    const bar = el("div", "entry-feedback");
+    bar.id = "entry-feedback";
+    bar.setAttribute("role", "status");
+    const { entry, mode, score } = feedback;
+    const value = `${entry.value} ${mode.unit}`;
+    const current = `${score.current} / ${score.total} ${mode.unit} · ${score.percent}%`;
+    bar.append(icon(entry.revoked ? "rotate-ccw" : "check"),
+      el("span", "feedback-text", entry.revoked ? t.feedbackUndone(current) : t.feedbackLogged(value, current)));
+    const toggle = el("button", "feedback-action", t[entry.revoked ? "restoreEntry" : "undoEntry"]);
+    toggle.id = "feedback-toggle";
+    toggle.onclick = () => void toggleFeedback();
+    bar.append(toggle);
+    body.append(bar);
+  }
   main.replaceChildren(el("nt-card", "", body));
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
-const refresh = boardReader(snapshot => { board = snapshot; draw(); });
+const refresh = boardReader(snapshot => {
+  board = snapshot;
+  if (feedback) {
+    feedback = snapshot ? verifyFeedback(snapshot, feedback.entry) : undefined;
+    if (!feedback) window.clearTimeout(feedbackTimer);
+  }
+  draw();
+});
 connect(main, ({ language }) => {
   t = strings[language];
   document.title = t.taskGoal;
@@ -106,4 +179,12 @@ connect(main, ({ language }) => {
   }
   draw();
 }, refresh);
-window.addEventListener("pagehide", () => { board = undefined; main.replaceChildren(); });
+document.addEventListener("focusout", () => {
+  if (!feedbackExpired) return;
+  window.setTimeout(() => {
+    if (document.getElementById("entry-feedback")?.contains(document.activeElement)) return;
+    clearFeedback();
+    draw();
+  }, 0);
+});
+window.addEventListener("pagehide", () => { clearFeedback(); board = undefined; main.replaceChildren(); });

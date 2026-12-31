@@ -43,6 +43,11 @@ async function click(frame, id) {
   await target.click();
 }
 const focus = frame => frame.evaluate(() => document.activeElement.id);
+async function chooseStatus(frame, status) {
+  await frame.locator("#goal-filter:visible, .status-radio").first().waitFor();
+  if (await frame.locator("#goal-filter").isVisible()) await frame.selectOption("#goal-filter", status);
+  else await frame.check(`#goal-filter-${status}`);
+}
 const idle = frame => frame.waitForSelector("#goals:not([aria-busy])");
 async function open(host, id = "create") {
   await click(host.frame, id);
@@ -202,7 +207,7 @@ test("create from empty, validate dates and IME, edit long text, reload and isol
   frame = await host.reload();
   await frame.waitForSelector("#goal-a");
   assert.equal(await frame.locator(".tile").count(), 1);
-  await frame.selectOption("#goal-filter", "archived");
+  await chooseStatus(frame, "archived");
   await click(frame, `goal-${goal.id}`);
   await click(frame, "restore");
   await idle(frame);
@@ -388,7 +393,7 @@ test("a result goal goes from unset through manual milestones to a frozen snapsh
   // A synchronized child update must not rewrite the historical result or the aggregate.
   await frame.evaluate(row => mockNt.seed({ [`result:${row.goalId}:${row.id}`]: row }), rows[0]);
   frame = await host.reload();
-  await frame.selectOption("#goal-filter", "completed");
+  await chooseStatus(frame, "completed");
   assert.equal(await frame.innerText(".tile .percentage"), "100%");
   await click(frame, `goal-${owner.id}`);
   assert.equal(await frame.innerText(`#result-${a} .percentage`), "100%");
@@ -636,13 +641,18 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                   node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
               };
               const missed = controls.filter(node => node.getClientRects().length &&
-                node.matches("#create,#overview-more,#templates,#save,#template-save,#template-cancel,#review-save,#review-close") && !hit(node)).map(node => node.id);
+                node.matches("#create,#overview-more,#goalReview-wide,#templates,#save,#template-save,#template-cancel,#review-save,#review-close") && !hit(node)).map(node => node.id);
+              let reviewText;
               if (more) {
                 more.click();
                 const review = main.querySelector("#goalReview");
                 if (!hit(review) || !mockNt.back() || document.activeElement !== more) missed.push("goalReview");
+                reviewText = review?.textContent;
+              } else {
+                const direct = main.querySelector("#goalReview-wide");
+                if (direct) reviewText = direct.textContent;
               }
-              ux06 = { missed, review: main.querySelector("#goalReview")?.textContent, template: main.querySelector("#templates:not([hidden])")?.textContent,
+              ux06 = { missed, review: reviewText, template: main.querySelector("#templates:not([hidden])")?.textContent,
                 copy: main.querySelector("#copy-preview")?.innerText, body: main.innerText };
               scrollTo(0, 0);
             }
@@ -673,7 +683,8 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 focus: main.querySelector(".focus-tag")?.textContent,
                 count: main.querySelectorAll(".grid .tile").length,
                 copy: main.querySelector(".tile-copy")?.innerText,
-                collisions: [...main.querySelectorAll(".tile,.step:not([hidden]),#goal-filter")].filter(node => {
+                collisions: [...main.querySelectorAll(".tile,.step:not([hidden]),#goal-filter,.status-radio")].filter(node => {
+                  if (!node.getClientRects().length) return false;
                   const box = node.getBoundingClientRect();
                   const y = box.top + box.height / 2;
                   return y < innerHeight && !node.contains(document.elementFromPoint(box.left + box.width / 2, y));
@@ -683,6 +694,9 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
               moreMenu, quick,
               primary: [...main.querySelectorAll(".detail .primary")].map(node => ({ id: node.id, text: node.textContent,
                 bottom: node.getBoundingClientRect().bottom })),
+              feedback: main.querySelector("#entry-feedback")?.innerText,
+              confirmation: main.querySelector(".goal-confirm")?.innerText,
+              memorial: main.querySelector(".memorial")?.innerText,
             };
           }, { context, scene });
           assert.deepEqual(state.tooSmall, [], where);
@@ -1783,7 +1797,7 @@ test("UX05 keyboard, back, editable increments, double save and lost reply acros
   await saveEntry(host, form);
   assert.equal(await writes(frame), 1);
   assert.deepEqual((await entryRows(frame)).filter(e => e.id !== "y"), [saved]);
-  await waitText(frame, "#goal-q .met", "等待确认");
+  await waitText(frame, "#goal-q .met", "已达标，待确认");
   assert.deepEqual((await snapshot(frame))["goal:q"], reading);
 });
 
@@ -1798,13 +1812,13 @@ test("UX05 no quick log for tasks, unconfigured, composite, frozen, paused, inva
   await waitText(frame, "#goal-q", "数据不完整");
   assert.equal(await frame.locator(".quick-entry").count(), 0);
   for (const [status, id] of [["paused", "paused"], ["completed", "done"], ["archived", "old"]]) {
-    await frame.selectOption("#goal-filter", status);
+    await chooseStatus(frame, status);
     await click(frame, `goal-${id}`);
     assert.equal(await frame.locator("#logEntry").count(), 0);
     await click(frame, "back");
     assert.equal(await frame.locator(".quick-entry").count(), 0);
   }
-  await frame.selectOption("#goal-filter", "active");
+  await chooseStatus(frame, "active");
   await native(frame, [a]);
   const form = await logForm(host, "quick-q");
   await form.fill("#entry-value", "20");
@@ -2550,7 +2564,7 @@ test("S09 from empty: 300 pages and a review through Goals, Next, task details, 
   assert.deepEqual((await snapshot(frame))[key].summary, summary);
   frame = await host.reload();
   assert.equal(await frame.evaluate(() => nt.context.item), undefined);
-  await frame.selectOption("#goal-filter", "archived");
+  await chooseStatus(frame, "archived");
   await click(frame, `goal-${goal.id}`);
   await waitText(frame, ".snapshot", "达成摘要");
   await verifyProgress("100%", "100%", "100%", []);
@@ -2804,7 +2818,7 @@ test("S11 manual 18 + 12 on opposite weeks; backfill, undo, restore, switch peri
   await waitText(frame, ".period-value", "当期 12 / 20 公里");
   await host.page.clock.setFixedTime(new Date("2027-02-01T05:00:00Z"));
   frame = await host.reload();
-  await frame.selectOption("#goal-filter", "archived");
+  await chooseStatus(frame, "archived");
   await waitText(frame, ".period-tile", "当期 12 / 20 公里");
   assert.match(await frame.innerText(".tile-value"), /长期 30 \/ 100 公里.*还剩 70 公里/s);
   await click(frame, `goal-${goal.id}`);
@@ -3284,7 +3298,7 @@ test("S12 host undo, scope and recovery update both surfaces; snapshots survive 
   const saved = await snapshot(frame);
   await native(frame, undo);
   frame = await host.reload();
-  await frame.selectOption("#goal-filter", "completed");
+  await chooseStatus(frame, "completed");
   await click(frame, "goal-h");
   await waitScore(frame, "100%");
   assert.match(await frame.innerText("#result-b .result-weight"), /贡献 60/);
@@ -3313,7 +3327,7 @@ test("S12 pre-weight archived summary stays frozen and unchanged when another go
   await closeWeights(host, form);
   await waitScore(host.frame, "60%");
   const frame = await host.reload();
-  await frame.selectOption("#goal-filter", "archived");
+  await chooseStatus(frame, "archived");
   await click(frame, "goal-old");
   await waitScore(frame, "25%");
   assert.match(await frame.innerText(".score-panel .basis"), /占比相同/);
@@ -4363,10 +4377,16 @@ async function checkPeriod(form, from, to) {
   await waitText(form, "#review-range", to);
 }
 async function prepareReview(form, scope) {
+  await openExport(form);
   await form.selectOption("#review-export-scope", scope);
   await form.evaluate(() => mockNt.confirm(true));
   await click(form, "review-export");
   await form.waitForSelector("#review-download:enabled");
+}
+async function openExport(form) {
+  if (!await form.locator("#review-export-details").evaluate(details => details.open)) {
+    await form.click("#review-export-details > summary");
+  }
 }
 async function downloadReview(host, form) {
   const n = await host.page.evaluate(() => mockHost.saves.length);
@@ -4566,6 +4586,7 @@ test("S17 scoped access loss before and after preparation invalidates export; re
   const host = await periodHost(t);
   const { frame, page } = host;
   const { form, data } = await reviewWithCompletions(host);
+  await openExport(form);
   await form.selectOption("#review-export-scope", "goal:g");
   await page.evaluate(() => mockHost.restrictSilently());
   await form.evaluate(() => mockNt.confirm(true));
@@ -4614,6 +4635,7 @@ test("S17 cancelled confirmation, stale scope, period or draft, rejected save an
   const host = await periodHost(t);
   await seedData(host.frame, reviewData());
   const form = await openReview(host);
+  await openExport(form);
   await form.selectOption("#review-export-scope", "all");
   await click(form, "review-export");
   await waitText(form, "#review-message", "已取消导出");
@@ -5106,7 +5128,7 @@ test("UX02 filtered list and native task return preserve scroll, filter and focu
     transition({ ...simple, id: `p${i}` }, "pause", 200 + i)]));
   for (const row of rows) records[`link:${row.id}`] = { ...rowLink(row.id), goalId: "p24" };
   await seedData(frame, records);
-  await frame.selectOption("#goal-filter", "paused");
+  await chooseStatus(frame, "paused");
   const center = id => frame.evaluate(id => {
     const node = document.getElementById(id);
     node.scrollIntoView({ block: "center" });
@@ -5919,7 +5941,7 @@ test("UI02 one notice, real zero, missing data, weekly vs lifetime, weighted and
   await check("near", "warn", /临近截止/, "clock", 3);
   await check("q", "error", /已逾期/, "clock", 0);
   await check("recover", "warn", /请先完成或放弃恢复/, "rotate-ccw", 0);
-  await check("met", "success", /315 \/ 300 页.*已达标，等待确认/s, "check", 100);
+  await check("met", "success", /315 \/ 300 页.*已达标，待确认/s, "check", 100);
   assert.equal(await frame.locator("#quick-recover,#goal-met .tile-left,#goal-week .met").count(), 0);
   assert.doesNotMatch(await frame.innerText("#goal-near"), /停滞|落后/);
   // Supply optional host paints as well as exercising the mock's fallback.
@@ -5931,6 +5953,9 @@ test("UI02 one notice, real zero, missing data, weekly vs lifetime, weighted and
   });
   assert.deepEqual(paints, ["rgb(40, 91, 160)", "rgb(169, 99, 1)", "rgb(180, 33, 35)", "rgb(19, 121, 87)"]);
   await frame.press("#goal-met", "Tab");
+  assert.equal(await focus(frame), "confirm-met");
+  assert.ok(await frame.locator("#confirm-met").evaluate(b => b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"));
+  await frame.press("#confirm-met", "Tab");
   assert.equal(await focus(frame), "quick-met");
   assert.ok(await frame.locator("#quick-met").evaluate(b => b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"));
   await page.keyboard.press("Enter");
@@ -5944,7 +5969,7 @@ test("UI02 one notice, real zero, missing data, weekly vs lifetime, weighted and
   await frame.evaluate(() => mockNt.back());
   for (const [status, id, tone, label, symbol, percent] of [["paused", "paused", "muted", /已暂停/, "pause", 0],
     ["completed", "done", "success", /325 \/ 300 页.*达成摘要/s, "check", 100], ["archived", "archive", "muted", /归档摘要/, "folder", 0]]) {
-    await frame.selectOption("#goal-filter", status);
+    await chooseStatus(frame, status);
     await check(id, tone, label, symbol, percent);
     assert.equal(await frame.locator(".quick-entry,.health-summary,.met").count(), 0);
   }
@@ -6120,20 +6145,21 @@ test("UI01 only focus keeps status switching; schedule, reading, setup and weigh
   const host = await start(t);
   const { frame, page } = host;
   await page.setViewportSize({ width: 1100, height: 800 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
   const { records, rows } = await sceneA(host);
   const only = { "goal:q": records["goal:q"], "focus:card": records["focus:card"],
     "entry:q:x": records["entry:q:x"], "entry:q:y": records["entry:q:y"] };
   await seedData(frame, only);
-  await frame.waitForSelector(".overview > #goal-filter");
+  await frame.waitForSelector(".overview > .status-filter #goal-filter-active");
   assert.equal(await frame.locator(".grid,.goal-list-heading,.up-next,nt-empty").count(), 0);
   assert.equal(await frame.innerText("#goal-filter option:checked"), "进行中 · 1");
   assert.equal(await frame.evaluate(() => document.querySelector(".focus-goal").offsetWidth === document.querySelector(".overview").clientWidth), true);
-  await frame.focus("#goal-filter");
+  await frame.focus("#goal-filter-active");
   for (const state of ["paused", "completed", "archived", "active"]) {
     await page.keyboard.press(state === "active" ? "Home" : "ArrowDown");
     assert.equal(await frame.inputValue("#goal-filter"), state);
     assert.equal(await frame.locator(".focus-goal").count(), Number(state === "active"));
-    assert.equal(await focus(frame), "goal-filter");
+    assert.equal(await focus(frame), `goal-filter-${state}`);
   }
   for (const [patch, text] of [[{ due: null }, "120 / 300 页"], [{ due: "2026-12-30" }, "今天截止"],
     [{ due: "2026-12-28" }, "已逾期"], [{ start: "2026-12-31" }, "尚未开始"]]) {
@@ -6228,9 +6254,9 @@ test("UX04 one goal, explicit focus only, no ready action, pause, archive and re
   assert.equal(await frame.inputValue("#goal-filter"), "paused");
   assert.equal(await focus(frame), "goal-q");
   assert.equal(await frame.locator(".focus-tag,.focus-goal,.up-next").count(), 0);
-  await frame.selectOption("#goal-filter", "active");
+  await chooseStatus(frame, "active");
   assert.equal(await frame.innerText("nt-empty"), "没有进行中的目标");
-  await frame.selectOption("#goal-filter", "paused");
+  await chooseStatus(frame, "paused");
   await click(frame, "goal-q");
   await act(frame, "resume");
   await act(frame, "archive");
@@ -6635,9 +6661,11 @@ test("UX06 oversized UTF-8 draft stays editable instead of being lost at the dia
 
 async function overviewReview(host) {
   const { frame } = host;
-  await frame.press("#overview-more", "Enter");
-  assert.equal(await focus(frame), "goalReview");
-  await frame.press("#goalReview", "Enter");
+  if (await frame.locator("#overview-more").count()) {
+    await frame.press("#overview-more", "Enter");
+    assert.equal(await focus(frame), "goalReview");
+    await frame.press("#goalReview", "Enter");
+  } else await frame.press("#goalReview-wide", "Enter");
   const form = await host.openReview();
   await checkPeriod(form, reviewWeek.from, reviewWeek.to);
   return form;
@@ -7118,4 +7146,671 @@ test("UI04 packaged radio cards: empty, ordinary, long, subgoal, 120 linked task
   await scene(denied, "denied", "sum", 1, (s, w) => assert.match(s.ui04.lock, /不能更换|locked/, w));
   assert.equal(await writes(frame), 0);
   t.diagnostic(`6 UI04 scenes × 64 contexts · ${host.page.context().browser().version()}`);
+});
+
+test("UI05 saved entry shows verified feedback, synchronized progress motion, undo and restore without losing focus", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await seedData(frame, { "goal:q": reading, "entry:q:start": logRow("start", "2027-01-02", 120) });
+  await click(frame, "goal-q");
+  await waitScore(frame, "40%");
+  await frame.evaluate(() => {
+    window.__motion = [];
+    new MutationObserver(() => {
+      const text = document.querySelector(".score-panel .percentage")?.textContent;
+      const fill = document.querySelector(".score-panel .track .fill")?.style.width;
+      if (text && fill && (window.__motion.at(-1)?.[0] !== text || window.__motion.at(-1)?.[1] !== fill)) {
+        window.__motion.push([text, fill]);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style"] });
+  });
+  const cancelled = await logForm(host);
+  await cancelled.fill("#entry-value", "20");
+  await click(cancelled, "entry-cancel");
+  await idle(frame);
+  assert.equal(await writes(frame), 0);
+  assert.equal(await frame.locator("#entry-feedback").count(), 0);
+  const log = await logForm(host);
+  await log.fill("#entry-value", "20");
+  await saveEntry(host, log);
+  await frame.waitForSelector("#entry-feedback");
+  await waitScore(frame, "47%");
+  assert.match(await frame.innerText("#entry-feedback"), /已记录 20 页，当前 140 \/ 300 页 · 47%/);
+  assert.equal(await frame.getAttribute("#entry-feedback", "role"), "status");
+  assert.equal(await focus(frame), "logEntry");
+  const samples = await frame.evaluate(() => window.__motion);
+  assert.ok(samples.some(([text, fill]) => text !== "40%" && text !== "47%" &&
+    text === `${Math.round(parseFloat(fill))}%`), JSON.stringify(samples));
+  assert.ok(samples.every(([text, fill]) => text === `${Math.round(parseFloat(fill))}%`), JSON.stringify(samples));
+  const [key, added] = Object.entries(await snapshot(frame)).find(([k, row]) => k.startsWith("entry:q:") && row.id !== "start");
+  assert.equal(added.value, 20);
+  assert.equal(added.revoked, false);
+  await click(frame, "feedback-toggle");
+  await waitText(frame, "#entry-feedback", "已撤销本次记录，当前 120 / 300 页 · 40%");
+  await waitScore(frame, "40%");
+  assert.equal((await snapshot(frame))[key].revoked, true);
+  assert.equal(await focus(frame), "feedback-toggle");
+  await click(frame, "feedback-toggle");
+  await waitText(frame, "#entry-feedback", "已记录 20 页，当前 140 / 300 页 · 47%");
+  await waitScore(frame, "47%");
+  assert.equal((await snapshot(frame))[key].revoked, false);
+  assert.equal((await snapshot(frame))["entry:q:start"].revoked, false);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await frame.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches), true);
+  const reduced = await logForm(host);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await frame.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches), true);
+  await frame.evaluate(() => { window.__motion = []; });
+  await frame.evaluate(() => {
+    const original = window.matchMedia.bind(window);
+    window.matchMedia = query => query === "(prefers-reduced-motion: reduce)" ? { matches: true } : original(query);
+  });
+  await reduced.fill("#entry-value", "10");
+  await saveEntry(host, reduced);
+  await waitScore(frame, "50%");
+  await waitText(frame, "#entry-feedback", "已记录 10 页，当前 150 / 300 页 · 50%");
+  const noTween = await frame.evaluate(() => window.__motion.map(([text]) => text));
+  assert.equal(noTween.some(text => text === "48%" || text === "49%"), false, JSON.stringify(noTween));
+
+  await click(frame, "back");
+  await click(frame, "goal-q");
+  await click(frame, "editEntry-start");
+  const edit = await host.openEntry();
+  await edit.fill("#entry-value", "121");
+  await saveEntry(host, edit);
+  await waitScore(frame, "50%");
+  assert.equal(await frame.locator("#entry-feedback").count(), 0);
+  assert.equal((await snapshot(frame))["entry:q:start"].value, 121);
+});
+
+test("UI05 lost acknowledgement retries one entry; consecutive saves, remote changes and permission loss never undo the wrong row", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await seedData(frame, { "goal:q": reading, "entry:q:start": logRow("start", "2027-01-02", 120) });
+  await click(frame, "goal-q");
+  await waitScore(frame, "40%");
+  const first = await logForm(host);
+  await first.fill("#entry-value", "20");
+  await first.evaluate(() => mockNt.failNext("entryReply"));
+  await click(first, "entry-save");
+  await waitText(first, "#entry-error", "未能保存");
+  assert.equal(await first.isVisible("#entry-save"), true);
+  await click(first, "entry-save");
+  await page.waitForFunction(() => !mockHost.editor);
+  await waitText(frame, "#entry-feedback", "已记录 20 页，当前 140 / 300 页 · 47%");
+  await idle(frame);
+  assert.deepEqual(Object.values(await snapshot(frame)).filter(e => e.goalId === "q" && e.id !== "start").map(e => e.value), [20]);
+
+  const second = await logForm(host);
+  await second.fill("#entry-value", "10");
+  await saveEntry(host, second);
+  await waitText(frame, "#entry-feedback", "已记录 10 页，当前 150 / 300 页 · 50%");
+  const records = await snapshot(frame);
+  const [key10, row10] = Object.entries(records).find(([k, row]) => k.startsWith("entry:q:") && row.id !== "start" && row.value === 10);
+  const [key20] = Object.entries(records).find(([k, row]) => k.startsWith("entry:q:") && row.id !== "start" && row.value === 20);
+  await click(frame, "feedback-toggle");
+  await waitText(frame, "#entry-feedback", "已撤销本次记录，当前 140 / 300 页 · 47%");
+  let state = await snapshot(frame);
+  assert.equal(state[key10].revoked, true);
+  assert.equal(state[key20].revoked, false);
+  await click(frame, "feedback-toggle");
+  await waitText(frame, "#entry-feedback", "已记录 10 页，当前 150 / 300 页 · 50%");
+  const remote = { ...row10, note: "其他设备修改", updatedAt: row10.updatedAt + 1 };
+  await frame.evaluate(([key, row]) => mockNt.seed({ [key]: row }), [key10, remote]);
+  await frame.waitForFunction(() => !document.querySelector("#entry-feedback"));
+  assert.equal((await snapshot(frame))[key10].note, "其他设备修改");
+
+  const third = await logForm(host);
+  await third.fill("#entry-value", "5");
+  await saveEntry(host, third);
+  await frame.waitForSelector("#entry-feedback");
+  const [key5] = Object.entries(await snapshot(frame)).find(([k, row]) => k.startsWith("entry:q:") && row.id !== "start" && row.value === 5);
+  await frame.evaluate(() => mockNt.failNext("keys", "forbidden"));
+  await frame.evaluate(() => mockNt.notify());
+  await frame.waitForSelector(".alert");
+  assert.equal(await frame.locator("#entry-feedback").count(), 0);
+  assert.equal((await snapshot(frame))[key5].revoked, false);
+  await click(frame, "retry");
+  await frame.waitForFunction(() => !document.querySelector(".alert"));
+  assert.equal(await frame.locator("#entry-feedback").count(), 0);
+  await waitScore(frame, "52%");
+  assert.equal((await snapshot(frame))[key5].revoked, false);
+});
+
+test("UI05 native task panel keeps save semantics and return focus with a compact verified feedback", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await native(frame, [a, b]);
+  await seedData(frame, { ...detailRecords, "entry:q:start": logRow("start", "2027-01-02", 120) });
+  const detail = await host.openDetail("a");
+  await waitText(detail, ".detail-value", "40%");
+  await click(detail, "detail-log-entry");
+  const log = await host.openEntry();
+  await log.fill("#entry-value", "20");
+  await saveEntry(host, log);
+  await waitText(detail, "#entry-feedback", "已记录 20 页，当前 140 / 300 页 · 47%");
+  assert.equal(await focus(detail), "detail-log-entry");
+  assert.equal(await detail.textContent(".detail-value"), "47%");
+  await click(detail, "feedback-toggle");
+  await waitText(detail, "#entry-feedback", "已撤销本次记录，当前 120 / 300 页 · 40%");
+  assert.equal(await detail.textContent(".detail-value"), "40%");
+  assert.equal((await snapshot(frame))["entry:q:start"].revoked, false);
+  await click(detail, "feedback-toggle");
+  await waitText(detail, "#entry-feedback", "已记录 20 页，当前 140 / 300 页 · 47%");
+  await click(detail, "view-goal");
+  await frame.waitForSelector(".detail h1");
+  await waitScore(frame, "47%");
+  assert.equal(await detail.textContent(".detail-value"), "47%");
+  assert.equal(await detail.evaluate(() => !!(document.querySelector("#detail-log-entry"))), true);
+});
+
+test("UI06 a 280+20 page goal shows the card confirmation after save, cancel is zero-write, and completion routes to Completed", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const other = { ...reading, id: "other", name: "下一目标", updatedAt: 101 };
+  await seedData(frame, { "goal:q": reading, "entry:q:start": logRow("start", "2027-01-02", 280), "goal:other": other });
+  await waitText(frame, "#goal-q", "280 / 300 页");
+  assert.equal(await frame.locator("#confirm-q").count(), 0);
+  const log = await logForm(host, "quick-q");
+  await log.fill("#entry-value", "20");
+  await saveEntry(host, log);
+  await waitText(frame, "#goal-q", "300 / 300 页");
+  await frame.waitForSelector("#confirm-q");
+  assert.equal(await frame.isVisible("#quick-q"), true);
+  assert.equal(await frame.locator("#goal-q .goal-confirm").count(), 0);
+  assert.equal(await frame.innerText("#goal-q .met"), "已达标，待确认");
+  assert.equal(await frame.innerText("#confirm-q"), "确认达成");
+  const before = await snapshot(frame), confirms = await frame.evaluate(() => mockNt.confirms.length);
+  await click(frame, "confirm-q");
+  await idle(frame);
+  assert.equal(await frame.evaluate(() => mockNt.confirms.length), confirms + 1);
+  assert.deepEqual(await snapshot(frame), before);
+  assert.equal(await frame.isVisible("#confirm-q"), true);
+  await frame.evaluate(() => mockNt.confirm(true));
+  await click(frame, "confirm-q");
+  await frame.waitForFunction(async () => (await mockNt.snapshot())["goal:q"]?.status === "completed");
+  await idle(frame);
+  await frame.waitForSelector("#completion-notice");
+  const after = await snapshot(frame);
+  assert.equal(after["goal:q"].status, "completed");
+  assert.equal(after["goal:q"].summary.evaluation.score.percent, 100);
+  assert.equal(after["goal:q"].summary.evaluation.score.current, 300);
+  assert.equal(await frame.locator("#entry-feedback").count(), 0);
+  assert.equal(await focus(frame), "goal-other");
+  assert.match(await frame.innerText("#completion-notice"), /已达成，可在已完成查看/);
+  await click(frame, "view-completed");
+  await frame.waitForSelector("#goal-q");
+  assert.equal(await frame.inputValue("#goal-filter"), "completed");
+  assert.equal(await focus(frame), "goal-q");
+  assert.match(await frame.innerText("#goal-q"), /300 \/ 300 页.*达成摘要/s);
+  assert.equal(await frame.locator("#confirm-q,#quick-q").count(), 0);
+});
+
+test("UI06 overshoot, decreasing readings, tasks and weighted results use real overall achievement; weekly-only success cannot complete", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const over = createGoal("over", { ...normal, name: "超额", progress: { kind: "sum", start: 0, target: 100, unit: "页" } }, 100);
+  const down = createGoal("down", { ...normal, name: "下降读数", progress: { kind: "latest", start: 80, target: 70, unit: "kg" } }, 100);
+  const tasksGoal = createGoal("tasks", { ...normal, name: "事项", progress: { kind: "tasks" } }, 100);
+  const weighted = createGoal("weighted", { ...normal, name: "加权组合", progress: { kind: "results", weights: { a: 30, b: 70 } } }, 100);
+  const weekly = createGoal("week", { ...normal, name: "仅本周达标", progress: weekKm }, 100);
+  const pageA = { version: 1, goalId: "weighted", id: "a", title: "阅读", due: null, order: 0, progress: pageMode };
+  const pageB = { version: 1, goalId: "weighted", id: "b", title: "体重", due: null, order: 1, progress: { kind: "latest", start: 80, target: 70, unit: "kg" } };
+  const doneTask = { ...nativeRow("t1", "done"), done_at: Date.parse("2027-01-02T03:00:00Z"), title: "完成事项" };
+  await native(frame, [doneTask]);
+  await seedData(frame, {
+    "goal:over": over, "goal:down": down, "goal:tasks": tasksGoal, "goal:weighted": weighted, "goal:week": weekly,
+    "result:weighted:a": pageA, "result:weighted:b": pageB,
+    "entry:over:e": logRow("e", "2027-01-02", 120, { goalId: "over" }),
+    "entry:down:d": logRow("d", "2027-01-02", 70, { goalId: "down", kind: "latest" }),
+    "entry:weighted:ae": logRow("ae", "2027-01-02", 300, { goalId: "weighted", resultId: "a" }),
+    "entry:weighted:be": logRow("be", "2027-01-02", 70, { goalId: "weighted", resultId: "b", kind: "latest" }),
+    "entry:week:w": logRow("w", "2027-01-03", 20, { goalId: "week" }),
+    "link:t1": { ...rowLink("t1", "count"), goalId: "tasks" },
+  });
+  await frame.waitForSelector("#confirm-over");
+  for (const id of ["over", "down", "tasks", "weighted"]) await frame.waitForSelector(`#confirm-${id}`);
+  assert.equal(await frame.locator("#confirm-week").count(), 0);
+  assert.match(await frame.innerText("#goal-week"), /本周 20 \/ 20 公里/s);
+  for (const id of ["over", "down", "tasks", "weighted"]) {
+    await frame.evaluate(() => mockNt.confirm(true));
+    await click(frame, `confirm-${id}`);
+    await frame.waitForFunction(async goalId => (await mockNt.snapshot())[`goal:${goalId}`]?.status === "completed", id);
+    await idle(frame);
+    const saved = (await snapshot(frame))[`goal:${id}`];
+    assert.equal(saved.summary.evaluation.score.achieved, true, id);
+    assert.equal(saved.summary.evaluation.score.percent, 100, id);
+    if (id === "over") assert.equal(saved.summary.evaluation.score.current, 120);
+    if (id === "down") assert.equal(saved.summary.evaluation.score.current, 70);
+    if (id === "weighted") {
+      assert.equal(saved.summary.results.length, 2);
+      assert.deepEqual(saved.summary.results.map(r => r.id), ["a", "b"]);
+      assert.ok(saved.progress.weights);
+    }
+  }
+  const data = await snapshot(frame);
+  assert.equal(data["goal:week"].status, "active");
+  assert.equal(data["goal:week"].summary, null);
+  assert.equal(await frame.locator("#confirm-week").count(), 0);
+});
+
+test("UI06 stale completion after an external revoke, new count link or permission loss is rejected; double click confirms once and reopen restores live score", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const goal = createGoal("q", { ...normal, name: "读到目标", progress: pageMode }, 100);
+  const pending = createGoal("tasks", { ...normal, name: "待完成事项", progress: { kind: "tasks" } }, 100);
+  const taskDone = { ...nativeRow("t1", "done"), done_at: Date.parse("2027-01-02T03:00:00Z") };
+  const taskReady = nativeRow("t2", "ready");
+  await native(frame, [taskDone, taskReady]);
+  await seedData(frame, { "goal:q": goal, "entry:q:x": logRow("x", "2027-01-02", 300), "goal:tasks": pending, "link:t1": { ...rowLink("t1"), goalId: "tasks" } });
+  await frame.waitForSelector("#confirm-q");
+  const before = await snapshot(frame);
+  await frame.evaluate(() => mockNt.failNext("keys", "forbidden"));
+  await click(frame, "confirm-q");
+  await frame.waitForSelector(".alert");
+  assert.deepEqual(await snapshot(frame), before);
+  await frame.waitForSelector("#confirm-q");
+
+  await frame.evaluate(() => {
+    const original = nt.ui.confirm;
+    nt.ui.confirm = async text => {
+      nt.ui.confirm = original;
+      const accepted = await original(text);
+      const data = await mockNt.snapshot();
+      await mockNt.seed({ "entry:q:x": { ...data["entry:q:x"], revoked: true, updatedAt: data["entry:q:x"].updatedAt + 1 } });
+      return accepted;
+    };
+    mockNt.confirm(true);
+  });
+  await click(frame, "confirm-q");
+  await frame.waitForSelector(".alert");
+  assert.equal((await snapshot(frame))["goal:q"].status, "active");
+  assert.equal((await snapshot(frame))["entry:q:x"].revoked, true);
+  assert.equal(await frame.locator("#confirm-q").count(), 0);
+  await seedData(frame, { ...await snapshot(frame), "entry:q:x": { ...(await snapshot(frame))["entry:q:x"], revoked: false, updatedAt: Date.now() } });
+  await frame.waitForSelector("#confirm-q");
+
+  await frame.evaluate(() => {
+    const original = nt.ui.confirm;
+    nt.ui.confirm = async text => {
+      nt.ui.confirm = original;
+      const accepted = await original(text);
+      await mockNt.seed({ "link:t2": { version: 1, taskId: "t2", goalId: "tasks", resultId: null, linkedAt: 200, role: "count" } });
+      return accepted;
+    };
+    mockNt.confirm(true);
+  });
+  await click(frame, "confirm-tasks");
+  await frame.waitForSelector(".alert");
+  assert.equal((await snapshot(frame))["goal:tasks"].status, "active");
+  assert.ok((await snapshot(frame))["link:t2"]);
+  await seedData(frame, { ...await snapshot(frame) });
+  await frame.waitForFunction(async () => {
+    const data = await mockNt.snapshot();
+    return data["goal:q"]?.status === "active" && !data["goal:tasks"]?.summary;
+  });
+  assert.equal(await frame.locator("#confirm-q").count(), 1);
+
+  const beforeDouble = await frame.evaluate(() => mockNt.confirms.length);
+  await frame.evaluate(() => {
+    mockNt.confirm(true);
+    const button = document.getElementById("confirm-q");
+    button.click();
+    button.click();
+  });
+  await frame.waitForFunction(async () => (await mockNt.snapshot())["goal:q"]?.status === "completed");
+  await idle(frame);
+  assert.equal(await frame.evaluate(() => mockNt.confirms.length), beforeDouble + 1);
+  assert.equal((await snapshot(frame))["goal:q"].status, "completed");
+  await click(frame, "view-completed");
+  await frame.waitForSelector("#goal-q");
+  await click(frame, "goal-q");
+  await act(frame, "reopen", true);
+  let reopened = (await snapshot(frame))["goal:q"];
+  assert.equal(reopened.status, "active");
+  assert.equal(reopened.summary, null);
+  await waitScore(frame, "100%");
+  await click(frame, "back");
+  await chooseStatus(frame, "active");
+  await frame.waitForSelector("#confirm-q");
+  assert.equal(await frame.locator("#confirm-q").count(), 1);
+  await seedData(frame, { ...await snapshot(frame), "entry:q:x": { ...(await snapshot(frame))["entry:q:x"], revoked: true, updatedAt: Date.now() } });
+  await waitText(frame, "#goal-q", "0%");
+  assert.equal(await frame.locator("#confirm-q").count(), 0);
+});
+
+test("UI07 wide empty state opens review directly; narrow keeps More and only one filter control is tabbable", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  await frame.waitForSelector("#goalReview-wide");
+  assert.equal(await frame.locator("#overview-more").count(), 0);
+  assert.equal(await frame.isVisible("#goal-filter"), false);
+  await click(frame, "goalReview-wide");
+  const review = await host.openReview();
+  await waitText(review, "#review", "无可用记录");
+  await click(review, "review-close");
+  await page.waitForFunction(() => !mockHost.editor);
+  assert.equal(await focus(frame), "goalReview-wide");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
+  await frame.waitForSelector("#overview-more");
+  assert.equal(await frame.locator("#goalReview-wide,#goal-filter-wide").count(), 0);
+  await click(frame, "overview-more");
+  assert.equal(await focus(frame), "goalReview");
+});
+
+test("UI07 wide radios show four counted states, preserve choice and focus across widths, and hide focus/recommendations outside Active", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  await seedData(frame, { "goal:q": reading, "focus:card": { version: 1, goalId: "q", language: "zh" } });
+  await frame.waitForSelector("#goal-filter-wide");
+  assert.deepEqual(await frame.locator(".status-radio .status-count").allTextContents(), ["1", "0", "0", "0"]);
+  const paused = transition({ ...reading, id: "p", name: "暂停目标" }, "pause", 150);
+  const doneGoal = completeGoal({ ...reading, id: "d", name: "完成目标" }, [], 200, { root: { entries: [{ id: "u", value: 300, at: 150 }] } });
+  const archived = transition({ ...reading, id: "a", name: "归档目标" }, "archive", 250);
+  await seedData(frame, { "goal:q": reading, "focus:card": { version: 1, goalId: "q", language: "zh" }, "goal:p": paused, "goal:d": doneGoal, "goal:a": archived });
+  await frame.waitForSelector("#goal-filter-wide");
+  assert.equal(await frame.isVisible("#goal-filter"), false);
+  assert.deepEqual(await frame.locator(".status-radio input").evaluateAll(nodes => nodes.map(n => n.value)), ["active", "paused", "completed", "archived"]);
+  assert.deepEqual(await frame.locator(".status-radio .status-face").evaluateAll(nodes => nodes.map(n => [n.querySelector("span")?.textContent, n.querySelector(".status-count")?.textContent])),
+    [["进行中", "1"], ["已暂停", "1"], ["已完成", "1"], ["已归档", "1"]]);
+  assert.equal(await frame.getByRole("radio", { name: /已暂停.*1/ }).count(), 1);
+  await frame.focus("#goal-filter-active");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await focus(frame), "goal-filter-paused");
+  assert.equal(await frame.inputValue("#goal-filter"), "paused");
+  assert.equal(await frame.locator(".focus-goal,.up-next,.focus-tag").count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
+  await frame.waitForSelector("#goal-filter:not([hidden])");
+  assert.equal(await frame.inputValue("#goal-filter"), "paused");
+  assert.equal(await focus(frame), "goal-filter");
+  assert.equal(await frame.getByRole("radio").count(), 0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  await frame.waitForSelector("#goal-filter-paused");
+  assert.equal(await focus(frame), "goal-filter-paused");
+  assert.equal(await frame.inputValue("#goal-filter"), "paused");
+  await frame.focus("#goal-filter-paused");
+  await page.keyboard.press("End");
+  assert.equal(await focus(frame), "goal-filter-archived");
+  assert.equal(await frame.inputValue("#goal-filter"), "archived");
+  assert.equal(await frame.isVisible("#goal-a"), true);
+  await frame.check("#goal-filter-completed");
+  assert.equal(await frame.inputValue("#goal-filter"), "completed");
+  assert.equal(await frame.isVisible("#goal-d"), true);
+  assert.equal(await frame.locator(".focus-goal,.up-next").count(), 0);
+});
+
+test("UI07 wide direct review and narrow More review read and write the same period note; cancelling the draft adds no write", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  await seedData(frame, { "goal:q": reading, "entry:q:start": logRow("start", "2027-01-02", 120), [reviewKey]: weeklyNote });
+  await frame.waitForSelector("#goalReview-wide");
+  await click(frame, "goalReview-wide");
+  let review = await host.openReview();
+  await waitText(review, "#review-range", reviewWeek.from);
+  await review.waitForFunction(text => document.querySelector("#review-note").value === text, weeklyNote.note);
+  await review.fill("#review-step", "宽屏更新");
+  await click(review, "review-save");
+  await waitText(review, "#review-message", "复盘已保存");
+  assert.equal((await snapshot(frame))[reviewKey].step, "宽屏更新");
+  const written = await writes(frame);
+  assert.equal(written, 1);
+  await click(review, "review-close");
+  await page.waitForFunction(() => !mockHost.editor);
+  assert.equal(await focus(frame), "goalReview-wide");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
+  await frame.waitForSelector("#overview-more");
+  await click(frame, "overview-more");
+  await frame.press("#goalReview", "Enter");
+  review = await host.openReview();
+  await waitText(review, "#review-range", reviewWeek.from);
+  await review.waitForFunction(text => document.querySelector("#review-note").value === text, weeklyNote.note);
+  assert.equal(await review.inputValue("#review-step"), "宽屏更新");
+  await review.fill("#review-step", "窄屏未保存草稿");
+  await review.evaluate(() => mockNt.confirm(true));
+  await click(review, "review-close");
+  await page.waitForFunction(() => !mockHost.editor);
+  assert.equal(await writes(frame), written);
+  assert.equal((await snapshot(frame))[reviewKey].step, "宽屏更新");
+  assert.equal(await focus(frame), "overview-more");
+});
+
+test("UI08 activity chart deduplicates goals per day/month, excludes confirm-only goals, clears stale selection and keeps export folded", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const plan = createGoal("A", { ...normal, name: "阅读计划", progress: { kind: "results" } }, 100);
+  const pages = { version: 1, goalId: "A", id: "a1", title: "读书", due: null, order: 0, progress: { kind: "sum", start: 0, target: 100, unit: "页" } };
+  const words = { version: 1, goalId: "A", id: "a2", title: "背词", due: null, order: 1, progress: { kind: "sum", start: 0, target: 200, unit: "词" } };
+  const body = createGoal("B", { ...normal, name: "体重", progress: scale }, 100);
+  const confirmOnly = completeGoal(createGoal("C", { ...normal, name: "只确认达成", progress: { kind: "tasks" } }, 100), [], Date.parse("2027-01-02T04:00:00Z"),
+    { root: { tasks: [{ id: "c", role: "count", status: "done" }] } });
+  await seedData(frame, {
+    "goal:A": plan, "result:A:a1": pages, "result:A:a2": words, "goal:B": body, "goal:C": confirmOnly,
+    "entry:A:p": logRow("p", "2027-01-02", 20, { goalId: "A", resultId: "a1" }),
+    "entry:A:w": logRow("w", "2027-01-02", 60, { goalId: "A", resultId: "a2" }),
+    "entry:B:b": logRow("b", "2027-01-02", 75, { goalId: "B", kind: "latest" }),
+  });
+  const form = await openReview(host);
+  await waitText(form, "#review-goals", "+20 页");
+  await waitText(form, "#review-goals", "+60 词");
+  await waitText(form, "#review-goals", "75 kg");
+  assert.match(await form.innerText("#review-stats"), /有记录\s*2[\s\S]*确认达成\s*1/);
+  assert.equal(await form.getAttribute("#activity-2027-01-02", "aria-label"), "2027-01-02 · 2 个目标有记录");
+  assert.equal(await form.getAttribute("#activity-2027-01-01", "aria-label"), "2027-01-01 · 无可核实记录");
+  assert.equal(await form.locator("#review-export-details").evaluate(details => details.open), false);
+  assert.equal(await form.isVisible("#review-export-scope"), false);
+  await form.click("#activity-2027-01-02");
+  await waitText(form, "#activity-detail", "2027-01-02 · 2 个目标有记录");
+  assert.equal(await focus(form), "activity-2027-01-02");
+  assert.equal(await form.getAttribute("#activity-2027-01-02", "aria-pressed"), "true");
+  await frame.evaluate(row => mockNt.seed({ "entry:A:next": row }), logRow("next", "2027-01-03", 10, { goalId: "A", resultId: "a1" }));
+  await waitText(form, "#review-goals", "+30 页");
+  await form.waitForFunction(() => document.querySelector("#activity-detail").textContent.startsWith("选择一个日期范围"));
+  assert.equal(await form.getAttribute("#activity-2027-01-03", "aria-label"), "2027-01-03 · 1 个目标有记录");
+  await click(form, "review-year");
+  await checkPeriod(form, "2027-01-01", "2027-12-31");
+  await form.waitForFunction(() => document.querySelector("#activity-2027-01")?.getAttribute("aria-label")?.includes("2 个目标有记录"));
+  assert.equal(await form.getAttribute("#activity-2027-01", "aria-label"), "2027-01-01 – 2027-01-31 · 2 个目标有记录");
+  assert.deepEqual(await form.locator(".activity-bucket").evaluateAll(nodes => nodes.map(n => n.id)), ["activity-2027-01"]);
+  await form.click("#activity-2027-01");
+  await waitText(form, "#activity-detail", "2027-01-01 – 2027-01-31 · 2 个目标有记录");
+  await native(frame, [], true);
+  await waitText(form, "#review-warning", "无法读取");
+  await form.waitForFunction(() => document.querySelector("#activity-detail").textContent.startsWith("选择一个日期范围"));
+  await form.click("#review-export-details > summary");
+  assert.equal(await form.isVisible("#review-export-scope"), true);
+  assert.equal(await form.evaluate(() => mockNt.writes), 0);
+});
+
+test("UI08 empty period shows no verifiable records and no chart bars, with export still folded", async t => {
+  const host = await periodHost(t);
+  const form = await openReview(host);
+  await waitText(form, "#review", "无可用记录");
+  assert.equal(await form.isVisible("#activity-chart"), false);
+  assert.equal(await form.isVisible("#activity-empty"), true);
+  assert.equal(await form.innerText("#activity-empty"), "本期无可核实记录。");
+  assert.equal(await form.locator(".activity-bucket").count(), 0);
+  assert.equal(await form.locator("#review-export-details").evaluate(details => details.open), false);
+  const notes = await form.locator('label[for="review-note"]').innerText();
+  assert.match(notes, /本周总结/);
+  await click(form, "review-month");
+  assert.match(await form.locator('label[for="review-note"]').innerText(), /本月总结/);
+  assert.match(await form.locator('label[for="review-step"]').innerText(), /下月计划/);
+});
+
+test("UI09 confirmed summaries show frozen memorial cards for cumulative, decreasing latest, frequency and weighted goals without writes", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const at = Date.parse("2027-01-02T04:00:00Z"), start = "2026-12-30";
+  const cumulative = completeGoal(createGoal("p", { ...normal, name: "读完 300 页", start, progress: pageMode }, 100), [], at,
+    { root: { entries: [{ id: "p1", value: 300, at: at - 1000 }] } });
+  const latest = completeGoal(createGoal("d", { ...normal, name: "降到 70 kg", start: null, progress: scale }, 100), [], at,
+    { root: { entries: [{ id: "d1", value: 70, at: at - 1000 }] } });
+  const frequency = completeGoal(createGoal("r", { ...normal, name: "每周跑步", start, progress: { kind: "frequency", by: "days", target: 3, period: { unit: "week", target: 3 } } }, 100), [], at,
+    { root: { tasks: [{ id: "r", role: "count", status: "done", repeating: true, completionDays: ["2027-01-01", "2027-01-02", "2027-01-03"] }] } });
+  const readingResult = { version: 1, goalId: "w", id: "a", title: "阅读", due: null, order: 0, progress: pageMode };
+  const weightResult = { version: 1, goalId: "w", id: "b", title: "体重", due: null, order: 1, progress: scale };
+  const weighted = completeGoal(createGoal("w", { ...normal, name: "加权出版计划", start, progress: { kind: "results", weights: { a: 30, b: 70 } } }, 100),
+    [readingResult, weightResult], at, { byResult: new Map([["a", { entries: [{ id: "a1", value: 300, at: at - 1000 }] }], ["b", { entries: [{ id: "b1", value: 70, at: at - 1000 }] }]]) });
+  await seedData(frame, { "goal:p": cumulative, "goal:d": latest, "goal:r": frequency, "goal:w": weighted });
+  await chooseStatus(frame, "completed");
+  await click(frame, "goal-p");
+  await primaryIs(frame, "viewSummary");
+  await click(frame, "viewSummary");
+  await frame.waitForSelector(".memorial");
+  const card = await frame.innerText(".memorial");
+  assert.match(card, /达成摘要[\s\S]*读完 300 页[\s\S]*300\s*页[\s\S]*100%[\s\S]*累计达成 300 页[\s\S]*从开始到确认共 4 个日历日/);
+  assert.equal(await frame.locator(".memorial.celebrate").count(), 0);
+  assert.equal(await frame.getAttribute(".memorial time", "datetime"), "2027-01-02");
+  await frame.evaluate(row => mockNt.seed({ "entry:p:late": row }), logRow("late", "2027-01-03", 1000, { goalId: "p" }));
+  await frame.waitForFunction(() => document.querySelector(".memorial")?.textContent.includes("300 页"));
+  assert.doesNotMatch(await frame.innerText(".memorial"), /1300|1000 页/);
+
+  await click(frame, "back");
+  await click(frame, "goal-d");
+  await click(frame, "viewSummary");
+  await frame.waitForSelector(".memorial");
+  const down = await frame.innerText(".memorial");
+  assert.match(down, /降到 70 kg[\s\S]*70\s*kg[\s\S]*100%[\s\S]*70 \/ 70 kg/);
+  assert.equal(await frame.locator(".memorial-days").count(), 0);
+  assert.equal(await frame.getAttribute(".memorial time", "datetime"), "2027-01-02");
+
+  await click(frame, "back");
+  await click(frame, "goal-r");
+  await click(frame, "viewSummary");
+  await frame.waitForSelector(".memorial");
+  assert.match(await frame.innerText(".memorial"), /每周跑步[\s\S]*3\s*天[\s\S]*3 \/ 3 天/);
+  assert.equal(await frame.getAttribute(".memorial time", "datetime"), "2027-01-02");
+
+  await click(frame, "back");
+  await click(frame, "goal-w");
+  await click(frame, "viewSummary");
+  await frame.waitForSelector(".memorial-results");
+  assert.match(await frame.innerText(".memorial"), /加权出版计划[\s\S]*2 \/ 2\s*个子目标[\s\S]*100%/);
+  await frame.click("#memorial-results summary");
+  const results = await frame.innerText("#memorial-results");
+  assert.match(results, /阅读[\s\S]*300 \/ 300 页[\s\S]*体重[\s\S]*70 \/ 70 kg/);
+  assert.deepEqual((await snapshot(frame))["goal:w"].summary.results.map(r => r.id), ["a", "b"]);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI09 unconfirmed and archive-only goals do not celebrate; completed then archived keeps the frozen card; reopen hides it and a new confirmation freezes new data", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const at = Date.parse("2027-01-02T04:00:00Z"), start = "2026-12-30";
+  const confirmed = completeGoal(createGoal("done", { ...normal, name: "已确认达成", start, progress: pageMode }, 100), [], at,
+    { root: { entries: [{ id: "e1", value: 300, at: at - 1000 }] } });
+  const archivedDone = transition(completeGoal(createGoal("arch", { ...normal, name: "归档的达成", start, progress: pageMode }, 100), [], at,
+    { root: { entries: [{ id: "ar", value: 300, at: at - 1000 }] } }), "archive", at + 1000);
+  const unconfirmed = createGoal("u", { ...normal, name: "100% 未确认", progress: pageMode }, 100);
+  const archiveOnly = transition(createGoal("only", { ...normal, name: "仅归档", progress: pageMode }, 100), "archive", at, [], { root: { entries: [{ id: "o1", value: 300, at: at - 1000 }] } });
+  await seedData(frame, {
+    "goal:done": confirmed, "entry:done:e1": logRow("e1", "2027-01-02", 300, { goalId: "done" }),
+    "goal:arch": archivedDone, "goal:u": unconfirmed, "entry:u:x": logRow("x", "2027-01-02", 300, { goalId: "u" }),
+    "goal:only": archiveOnly, "entry:only:x": logRow("x", "2027-01-02", 300, { goalId: "only" }),
+  });
+  await frame.waitForSelector("#confirm-u");
+  await chooseStatus(frame, "archived");
+  await click(frame, "goal-arch");
+  await frame.waitForSelector(".memorial");
+  const archivedCard = await frame.innerText(".memorial");
+  assert.match(archivedCard, /达成摘要[\s\S]*归档的达成[\s\S]*300\s*页/);
+  assert.equal((await snapshot(frame))["goal:arch"].summary.at, at);
+  assert.equal(await frame.isVisible("#restore"), true);
+  await click(frame, "back");
+  await click(frame, "goal-only");
+  assert.equal(await frame.locator(".memorial").count(), 0);
+  assert.match(await frame.innerText(".snapshot"), /归档摘要/);
+  await click(frame, "back");
+  await chooseStatus(frame, "completed");
+  await click(frame, "goal-done");
+  await click(frame, "viewSummary");
+  await frame.waitForSelector(".memorial");
+  assert.match(await frame.innerText(".memorial"), /已确认达成[\s\S]*300 \/ 300 页[\s\S]*从开始到确认共 4 个日历日/);
+  await act(frame, "reopen", true);
+  assert.equal((await snapshot(frame))["goal:done"].summary, null);
+  await waitScore(frame, "100%");
+  assert.equal(await frame.locator(".memorial").count(), 0);
+  await frame.evaluate(row => mockNt.seed({ "entry:done:e2": row }), logRow("e2", "2027-01-03", 50, { goalId: "done" }));
+  await frame.waitForFunction(() => document.querySelector(".score-panel .basis")?.textContent.includes("350 / 300"));
+  await frame.evaluate(() => mockNt.confirm(true));
+  await click(frame, "complete");
+  await frame.waitForFunction(async () => (await mockNt.snapshot())["goal:done"]?.status === "completed");
+  await idle(frame);
+  await primaryIs(frame, "viewSummary");
+  await click(frame, "viewSummary");
+  await frame.waitForSelector(".memorial");
+  const again = await frame.innerText(".memorial");
+  assert.match(again, /已确认达成[\s\S]*350\s*页[\s\S]*350 \/ 300 页[\s\S]*从开始到确认共 5 个日历日/);
+  assert.equal(await frame.getAttribute(".memorial time", "datetime"), "2027-01-03");
+  assert.ok((await snapshot(frame))["goal:done"].summary.at > at);
+});
+
+test("UI09 an old v1 summary falls back to retained text instead of fabricating a new memorial", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const legacy = { id: "legacy", version: 1, name: "旧版成果", description: "", start: null, due: null, icon: null, color: null,
+    createdAt: 100, updatedAt: 200, archivedAt: null, status: "completed", progress: null,
+    summary: { completedAt: 200, result: "旧版最终结果", basis: "旧版计算依据" } };
+  await seedData(frame, { "goal:legacy": legacy });
+  await chooseStatus(frame, "completed");
+  await click(frame, "goal-legacy");
+  await primaryIs(frame, "viewSummary");
+  await click(frame, "viewSummary");
+  const text = await frame.innerText(".snapshot");
+  assert.match(text, /达成摘要[\s\S]*旧版最终结果[\s\S]*旧版计算依据/);
+  assert.equal(await frame.locator(".memorial").count(), 0);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI05–UI09 packaged visuals: verified feedback, achieved cards and frozen memorial across languages, themes, sizes and long content", async t => {
+  const host = await periodHost(t);
+  const { frame } = host;
+  const visual = createGoal("visual", { ...normal, name: "读完 300 页", progress: pageMode }, 100);
+  await seedData(frame, { "goal:visual": visual, "entry:visual:start": logRow("start", "2027-01-02", 120, { goalId: "visual" }) });
+  await click(frame, "goal-visual");
+  const log = await logForm(host);
+  await log.fill("#entry-value", "20");
+  await saveEntry(host, log);
+  await frame.waitForSelector("#entry-feedback");
+  await matrix(host, frame, "UI05 verified feedback", (state, lang, where) => {
+    assert.ok(state.feedback.includes(lang === "zh" ? "已记录 20 页" : "Logged 20 页"), where);
+    assert.ok(state.feedback.includes("47%"), where);
+  });
+  await frame.evaluate(() => mockNt.setContext({ language: "zh", layout: "narrow", theme: { base: "default", dark: false } }));
+  await click(frame, "back");
+  const achieved = createGoal("ready", { ...normal, name: "待确认的阅读目标", progress: pageMode }, 100);
+  await seedData(frame, { "goal:visual": visual, "entry:visual:start": logRow("start", "2027-01-02", 120, { goalId: "visual" }),
+    "goal:ready": achieved, "entry:ready:e": logRow("e", "2027-01-02", 300, { goalId: "ready" }),
+    "focus:card": { version: 1, goalId: "ready", language: "zh" } });
+  await frame.waitForSelector("#confirm-ready");
+  await matrix(host, frame, "UI06 confirm card", (state, lang, where) => {
+    assert.equal(state.confirmation, lang === "zh" ? "确认达成" : "Confirm completion", where);
+  });
+  await frame.evaluate(() => mockNt.setContext({ language: "zh", layout: "narrow", theme: { base: "default", dark: false } }));
+  const completeAt = Date.parse("2027-01-02T04:00:00Z");
+  const memorial = completeGoal(createGoal("memorial", { ...normal, name: longName, start: "2026-12-30", progress: pageMode }, 100), [], completeAt,
+    { root: { entries: [{ id: "done", value: 300, at: completeAt - 1000 }] } });
+  await seedData(frame, { "goal:memorial": memorial });
+  await chooseStatus(frame, "completed");
+  await click(frame, "goal-memorial");
+  await click(frame, "viewSummary");
+  await frame.waitForSelector(".memorial");
+  await matrix(host, frame, "UI09 frozen memorial", (state, lang, where) => {
+    assert.ok(state.memorial, where);
+    assert.ok(state.memorial.includes(lang === "zh" ? "达成摘要" : "Completion snapshot"), where);
+    assert.ok(state.memorial.includes("300 / 300") && state.memorial.includes("100%"), where);
+  });
+  assert.equal(await writes(frame), 1);
+  t.diagnostic(`3 additional scenes × 48 contexts, 320 × 568 / 360 × 800 / 1280 × 800 · ${host.page.context().browser().version()}`);
 });

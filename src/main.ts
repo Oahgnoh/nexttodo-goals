@@ -1,10 +1,10 @@
-import { completeGoal, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
+import { completeGoal, progressOf, reopenGoal, reposition, same, transition, type Goal, type Transition } from "./goals";
 import { remainingAmount, type Mode, type Result, type ResultMode, type Score } from "./progress";
 import { category, focusOutlook, overviewPlan, viewOf, type Filter, type OverviewCard } from "./overview";
 import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showEntry, showReview, store, ui, type Board } from "./host";
 import { blocked, nextAction, type Action } from "./next";
 import { actionButton, reasonText } from "./next-view";
-import { detailAction, detailDestination, detailLabels, detailLayout } from "./detail-action";
+import { canConfirmGoal, detailAction, detailDestination, detailLabels, detailLayout } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf, type Health } from "./health";
 import { dailyLabel, healthStrings, healthSummary, showAdvice, showHealth } from "./health-view";
@@ -14,8 +14,10 @@ import { contributionLabel, matchesWeights, share } from "./weights";
 import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { canAddEntry, entryAction, isNumeric, type Entry } from "./entries";
+import { addedReceipt, verifyAdded, verifyFeedback, type FeedbackContext } from "./entry-feedback";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, icon } from "./dom";
+import { confirmationDay, memorialDays } from "./memorial";
 import { strings, type TextKey } from "./strings";
 import "./style.css";
 import "./regular-tile.css";
@@ -45,7 +47,15 @@ let lastItem: string | undefined;
 let appearance = "";
 let titleExpanded = false;
 let summaryExpanded = false;
+let celebrateId: string | undefined;
 let returnSpot: { id: string; offset: number } | undefined;
+let feedback: FeedbackContext | undefined;
+let viewFeedback: { goalId: string } | undefined;
+let feedbackTimer = 0;
+let feedbackExpired = false;
+let notice: { type: "completed"; goalId: string; neighbor?: string } | undefined;
+const feedbackDuration = 12000;
+let motionDone: Promise<void> | undefined;
 
 function crest(goal: Goal) {
   const glyph = el("nt-glyph");
@@ -101,6 +111,220 @@ function track(percent: number) {
   return rail;
 }
 
+function clearFeedback() {
+  window.clearTimeout(feedbackTimer);
+  feedbackExpired = false;
+  feedback = undefined;
+  viewFeedback = undefined;
+}
+
+function scheduleFeedbackExpiry() {
+  window.clearTimeout(feedbackTimer);
+  feedbackExpired = false;
+  feedbackTimer = window.setTimeout(() => {
+    if (document.getElementById("entry-feedback")?.contains(document.activeElement)) feedbackExpired = true;
+    else { clearFeedback(); if (!busy) draw(); }
+  }, feedbackDuration);
+}
+
+function pairFor(goalId: string, resultId: string | null) {
+  const goal = board?.goals.find(g => g.id === goalId);
+  if (!goal) return;
+  const results = board.results.get(goalId) ?? [];
+  const evaluation = progressOf(goal, results, inputsFor(goalId, board)).evaluation;
+  const index = resultId === null ? -1 : results.findIndex(r => r.id === resultId);
+  if (resultId !== null && index < 0) return;
+  return { overall: evaluation.score, target: index < 0 ? evaluation.score : evaluation.parts[index] };
+}
+
+function animateProgress(goalId: string, resultId: string | null, before: ReturnType<typeof pairFor>, after: FeedbackContext) {
+  if (!before || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const targets: { node: HTMLElement | null; from: Score; to: Score }[] = [];
+  if (selected === goalId) {
+    targets.push({ node: main.querySelector(".detail .score-panel"), from: before.overall, to: after.overall });
+    if (resultId !== null) targets.push({ node: document.getElementById(`result-${resultId}`), from: before.target, to: after.score });
+  } else {
+    const tile = document.getElementById(`goal-${goalId}`);
+    targets.push({ node: tile?.closest(".focus-goal")?.querySelector<HTMLElement>(".tile-copy") ?? tile ?? null,
+      from: before.overall, to: after.overall });
+  }
+  const animations: { text: HTMLElement; fill: HTMLElement; old: number; value: number }[] = [];
+  for (const { node, from, to } of targets) {
+    if (!node || from.percent === null || to.percent === null || from.percent === to.percent) continue;
+    const text = node.querySelector<HTMLElement>(".percentage");
+    const fill = node.querySelector<HTMLElement>(".track .fill");
+    if (!text || !fill || text.textContent !== `${to.percent}%`) continue;
+    animations.push({ text, fill, old: from.percent, value: to.percent });
+  }
+  if (!animations.length) return;
+  let resolveDone!: () => void;
+  const done = new Promise<void>(resolve => { resolveDone = resolve; });
+  motionDone = done;
+  let left = animations.length;
+  const finish = () => {
+    if (--left === 0) {
+      resolveDone();
+      if (motionDone === done) motionDone = undefined;
+    }
+  };
+  for (const { text, fill, old, value } of animations) {
+    const start = performance.now(), duration = 260;
+    text.textContent = `${old}%`;
+    fill.style.width = `${old}%`;
+    const frame = (now: number) => {
+      if (!text.isConnected || !fill.isConnected) { finish(); return; }
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = progress * (2 - progress);
+      const percent = old + (value - old) * eased;
+      text.textContent = `${Math.round(percent)}%`;
+      fill.style.width = `${percent}%`;
+      if (progress < 1) requestAnimationFrame(frame);
+      else { text.textContent = `${value}%`; fill.style.width = `${value}%`; finish(); }
+    };
+    requestAnimationFrame(frame);
+  }
+}
+
+function feedbackText(context: FeedbackContext) {
+  const { entry, mode, score } = context;
+  if (!isNumeric(mode)) return "";
+  const unit = mode.unit;
+  const value = `${entry.value} ${unit}`;
+  const current = `${score.current} / ${score.total} ${unit} · ${score.percent}%`;
+  return entry.revoked ? t.feedbackUndone(current) : t.feedbackLogged(value, current);
+}
+
+function feedbackBar() {
+  if (feedback) {
+    const bar = el("section", "entry-feedback");
+    bar.id = "entry-feedback";
+    bar.setAttribute("role", "status");
+    bar.append(icon(feedback.entry.revoked ? "rotate-ccw" : "check"));
+    bar.append(el("span", "feedback-text", feedbackText(feedback)));
+    const toggle = el("button", "feedback-action", t[feedback.entry.revoked ? "restoreEntry" : "undoEntry"]) as HTMLButtonElement;
+    toggle.id = "feedback-toggle";
+    toggle.onclick = () => void run(toggleFeedback);
+    bar.append(toggle);
+    return bar;
+  }
+  if (viewFeedback) {
+    const bar = el("section", "entry-feedback");
+    bar.id = "entry-feedback";
+    bar.setAttribute("role", "status");
+    bar.append(icon("info"), el("span", "feedback-text", t.feedbackUnverified));
+    const view = el("button", "feedback-action", t.viewRecord);
+    view.id = "feedback-view";
+    view.onclick = () => {
+      const goalId = viewFeedback!.goalId;
+      clearFeedback();
+      if (selected === goalId) locate("recent");
+      else {
+        const goal = board.goals.find(g => g.id === goalId);
+        if (goal) openGoal(goal);
+      }
+    };
+    bar.append(view);
+    return bar;
+  }
+  if (notice?.type === "completed") {
+    const bar = el("section", "completion-notice");
+    bar.id = "completion-notice";
+    bar.setAttribute("role", "status");
+    bar.append(icon("check"), el("span", "", t.completedNotice));
+    const view = el("button", "", t.viewCompleted);
+    view.id = "view-completed";
+    view.onclick = () => {
+      const goalId = notice!.goalId;
+      notice = undefined;
+      filter = "completed";
+      draw();
+      window.scrollTo(0, 0);
+      const target = document.getElementById(`goal-${goalId}`) ?? document.getElementById("goal-filter") ??
+        document.getElementById("goal-filter-active");
+      target?.focus({ preventScroll: true });
+    };
+    bar.append(view);
+    return bar;
+  }
+}
+
+async function toggleFeedback() {
+  const expected = feedback?.entry;
+  if (!expected) return;
+  const refocus = document.activeElement?.id === "feedback-toggle";
+  let fresh: Board;
+  try { fresh = await loadBoard(); }
+  catch (error) { clearFeedback(); throw error; }
+  const current = verifyFeedback(fresh, expected);
+  if (!current) { clearFeedback(); throw Object.assign(new Error(), { code: "conflict" }); }
+  const next = { ...expected, revoked: !expected.revoked, updatedAt: Math.max(expected.updatedAt, Date.now()) };
+  await store.saveEntry(next, expected);
+  const updated = verifyFeedback(await loadBoard(), next);
+  if (!updated) { clearFeedback(); throw Object.assign(new Error(), { code: "conflict" }); }
+  feedback = updated;
+  await refresh();
+  if (feedback) scheduleFeedbackExpiry();
+  if (refocus && feedback) document.getElementById("feedback-toggle")?.focus({ preventScroll: true });
+}
+
+function confirmBasis(source: Board, goalId: string) {
+  if (source.readError || source.incomplete.has(goalId)) return;
+  const goal = source.goals.find(g => g.id === goalId);
+  if (!goal || goal.status !== "active" || goal.archivedAt !== null || goal.summary) return;
+  if (source.creates.some(p => p.link.goalId === goalId) || source.resultCleanup.some(p => p.goalId === goalId)) return;
+  const links = source.byGoal.get(goalId) ?? [];
+  if (links.some(l => !source.tasks.has(l.taskId) && !source.deleted.has(l.taskId))) return;
+  const results = source.results.get(goalId) ?? [];
+  const evaluation = progressOf(goal, results, inputsFor(goalId, source)).evaluation;
+  if (!canConfirmGoal(goal, evaluation, { recovering: false, restricted: false })) return;
+  return { goal, results, links, entries: source.entries.get(goalId) ?? [], evaluation,
+    tasks: links.map(link => ({ link, task: source.tasks.get(link.taskId), deleted: source.deleted.has(link.taskId) })) };
+}
+
+function confirmable(source: Board, goal: Goal, evaluation: ReturnType<typeof progressOf>["evaluation"]) {
+  const recovering = source.creates.some(p => p.link.goalId === goal.id) || source.resultCleanup.some(p => p.goalId === goal.id);
+  const invisible = (source.byGoal.get(goal.id) ?? []).some(l => !source.tasks.has(l.taskId) && !source.deleted.has(l.taskId));
+  return canConfirmGoal(goal, evaluation, { recovering, restricted: source.readError || invisible || source.incomplete.has(goal.id) });
+}
+
+// A card confirm uses the same guarded freeze as goal details. Preflight and
+// post-confirmation reads must agree on the goal, score inputs and permissions.
+async function confirmGoalFlow(goalId: string): Promise<"done" | "cancelled" | "changed"> {
+  const pre = confirmBasis(board, goalId);
+  if (!pre) return "changed";
+  const first = await loadBoard();
+  const ready = confirmBasis(first, goalId);
+  if (!ready || !same(ready, pre)) return "changed";
+  if (!await ui.confirm(t.completeConfirm(shortName(ready.goal.name)))) return "cancelled";
+  const fresh = await loadBoard();
+  const after = confirmBasis(fresh, goalId);
+  if (!after || !same(after, ready)) return "changed";
+  await store.save(completeGoal(after.goal, after.results, Date.now(), inputsFor(goalId, fresh)), after.goal);
+  return "done";
+}
+
+async function confirmFromCard(goalId: string) {
+  const ids = overviewPlan(board, filter).cards.map(card => card.goal.id);
+  const index = ids.indexOf(goalId);
+  const neighbor = ids[index + 1] ?? ids[index - 1] ?? ids.find(id => id !== goalId);
+  await run(async () => {
+    const result = await confirmGoalFlow(goalId);
+    if (result === "cancelled") return;
+    await refresh();
+    if (result === "changed") {
+      issue = "conflict";
+      draw();
+      return;
+    }
+    clearFeedback();
+    notice = { type: "completed", goalId, neighbor };
+    draw();
+    const target = neighbor ? document.getElementById(`goal-${neighbor}`) :
+      document.getElementById("goal-filter-active") ?? document.getElementById("goal-filter");
+    target?.focus({ preventScroll: true });
+  });
+}
+
 function stamp(at: number) {
   return new Date(at).toLocaleString(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
 }
@@ -112,6 +336,48 @@ function caption(mode: Mode | ResultMode, score: Score) {
   if (mode.kind === "milestone") return mode.doneAt === null ? t.notYet : `${t.reached} · ${stamp(mode.doneAt)}`;
   if (mode.kind === "frequency") return score.current === null ? t.needRepeat : `${t.lifetime} ${score.current} / ${mode.target} ${t[mode.by]}`;
   return `${mode.period ? t.lifetime + " " : ""}${score.current} / ${mode.target} ${mode.unit} · ${t.baseline} ${mode.start}`;
+}
+
+function memorialCard(goal: Goal, items: Result[], parts: Score[], score: Score) {
+  const summary = goal.summary!;
+  const mode = goal.progress;
+  const end = confirmationDay(summary.at, board.zone);
+  const card = el("div", celebrateId === goal.id ? "memorial celebrate" : "memorial");
+  card.append(el("div", "memorial-head", el("span", "memorial-kicker", t.completedOn), end ? day(end) : el("span", "", stamp(summary.at))));
+  card.append(el("h2", "memorial-title", goal.name));
+  const main = el("strong", "memorial-value"), unit = el("span", "memorial-unit"), percent = el("span", "memorial-percent");
+  if (mode?.kind === "results") {
+    main.textContent = `${score.current} / ${score.total}`;
+    unit.textContent = t.memorialResultsUnit(score.total ?? 0);
+  } else if (mode?.kind === "tasks") {
+    main.textContent = `${score.current}`;
+    unit.textContent = t.memorialTasksUnit(score.total ?? 0);
+  } else if (mode && score.current !== null) {
+    main.textContent = String(score.current);
+    unit.textContent = mode.kind === "frequency" ? t[mode.by] : mode.unit;
+  } else main.textContent = scoreText(score);
+  percent.textContent = score.percent === null ? "" : `${score.percent}%`;
+  card.append(el("div", "pair memorial-metric", el("span", "memorial-final", main, unit), percent));
+  if (mode) card.append(el("p", "basis", caption(mode, score)));
+  if (mode?.kind === "sum" && score.current !== null) {
+    card.append(el("p", "memorial-proof", t.memorialCumulative(score.current, mode.unit)));
+  }
+  const days = memorialDays(goal.start, summary.at, board.zone);
+  if (days !== undefined) card.append(el("p", "memorial-days", t.memorialDays(days)));
+  card.append(el("p", "memorial-feedback", t.memorialDone));
+  if (mode?.kind === "results" && items.length) {
+    const details = document.createElement("details");
+    details.className = "memorial-results";
+    details.id = "memorial-results";
+    details.append(el("summary", "", t.memorialSubgoals));
+    const list = el("ul");
+    items.forEach((item, i) => list.append(el("li", "", el("span", "memorial-sub-title", item.title),
+      el("strong", "", `${scoreText(parts[i])} · ${caption(item.progress, parts[i])}`))));
+    details.append(list);
+    card.append(details);
+  }
+  card.append(el("p", "basis", t.frozenBasis));
+  return card;
 }
 
 function stepButton(next: Action, place: "detail" | "focus" | "overview" = "detail") {
@@ -180,7 +446,7 @@ function tileNotice({ goal, view }: OverviewCard) {
   if (goal.summary) return goal.status === "completed" ? { tone: "success", symbol: "check", text: t.completedOn } :
     { tone: "muted", symbol: "folder", text: t.archivedOn };
   if (goal.status === "paused") return { tone: "muted", symbol: "pause", text: t.paused };
-  if (score.achieved) return { tone: "success", symbol: "check", text: t.ready, cls: "met" };
+  if (score.achieved) return { tone: "success", symbol: "check", text: t.readyPending, cls: "met" };
   const health = healthOf(goal, view, board);
   const alert = health && healthSummary(healthText, health);
   if (alert) return { ...alert, cls: "health-summary" };
@@ -207,8 +473,17 @@ function tile(card: OverviewCard) {
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
   const stack = el("div", quick ? "regular has-quick" : "regular", button);
+  if (confirmable(board, goal, view.evaluation)) stack.append(confirmButton(goal));
   if (quick) stack.append(quick);
   return el("nt-card", "", stack);
+}
+
+function confirmButton(goal: Goal) {
+  const button = el("button", "goal-confirm", icon("check"), t.complete);
+  button.id = `confirm-${goal.id}`;
+  button.setAttribute("aria-label", `${t.complete} · ${shortName(goal.name)}`);
+  button.onclick = () => void confirmFromCard(goal.id);
+  return button;
 }
 
 function focusProgress(copy: HTMLElement, goal: Goal, score: Score) {
@@ -246,7 +521,7 @@ function focusTile(card: OverviewCard) {
   focusProgress(copy, goal, score);
   const quick = quickEntry(goal, score);
   if (recovering) copy.append(el("span", "step-hint", t.unfinished));
-  else if (score.achieved) copy.append(el("span", "met", t.ready));
+  else if (score.achieved) copy.append(el("span", "met", t.readyPending));
   else if (split && goal.progress?.kind === "sum") {
     const suggestion = split.left === 1 ? `${healthText.remaining} ${split.amount} ${goal.progress.unit}` :
       dailyLabel(healthText, split, goal.progress.unit);
@@ -264,7 +539,8 @@ function focusTile(card: OverviewCard) {
   face.id = `goal-${goal.id}`;
   face.onclick = () => openGoal(goal);
   const stack = el("div", "tile-stack", face);
-  if (next) stack.append(stepButton(next, "focus"));
+  if (confirmable(board, goal, view.evaluation)) stack.append(confirmButton(goal));
+  else if (next) stack.append(stepButton(next, "focus"));
   if (quick) stack.append(quick);
   return el("div", "focus-goal", el("nt-card", "", stack));
 }
@@ -294,14 +570,75 @@ for (const query of [wideOverview, shortOverview]) query.addEventListener("chang
   if (section) arrangeSteps(section);
 });
 
-function overview() {
-  const create = action("create", "plus", () => void run(() => edit()), "");
-  const more = command("more", "ellipsis", undefined, "overview-more");
-  const review = command("goalReview", "calendar", () => void run(async () => {
+function reviewAction(id: string) {
+  return command("goalReview", "calendar", () => void run(async () => {
     try { await showReview(t.goalReview); }
-    finally { document.getElementById(more.id)?.focus({ preventScroll: true }); }
+    finally { document.getElementById(id)?.focus({ preventScroll: true }); }
+  }), id);
+}
+
+function statusFilter(counts: Record<Filter, number>) {
+  const wide = nt.context.layout === "wide";
+  const wrapper = el("div", "status-filter");
+  const status = document.createElement("select");
+  status.id = "goal-filter";
+  status.setAttribute("aria-label", t.goalStatus);
+  for (const key of Object.keys(counts) as Filter[]) {
+    status.add(new Option(`${t[key]} · ${counts[key]}`, key, false, filter === key));
+  }
+  status.hidden = wide;
+  const choose = (next: Filter) => {
+    if (filter === next) return;
+    filter = next;
+    issue = null;
+    clearFeedback();
+    notice = undefined;
+    draw();
+    window.scrollTo(0, 0);
+    const target = document.getElementById(wide ? `goal-filter-${filter}` : "goal-filter");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  };
+  status.onchange = () => choose(status.value as Filter);
+  wrapper.append(status);
+  if (wide) {
+    const group = el("div", "status-radios");
+    group.id = "goal-filter-wide";
+    group.setAttribute("role", "radiogroup");
+    group.setAttribute("aria-label", t.goalStatus);
+    for (const key of Object.keys(counts) as Filter[]) {
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "goal-status";
+      input.value = key;
+      input.id = `goal-filter-${key}`;
+      input.checked = filter === key;
+      input.onchange = () => { if (input.checked) choose(key); };
+      group.append(el("label", "status-radio", input,
+        el("span", "status-face", el("span", "", t[key]), el("span", "status-count", String(counts[key])))));
+    }
+    group.addEventListener("keydown", event => {
+      if (!(event.target instanceof HTMLInputElement) || (event.key !== "Home" && event.key !== "End")) return;
+      event.preventDefault();
+      const keys = Object.keys(counts) as Filter[];
+      const next = keys[event.key === "Home" ? 0 : keys.length - 1];
+      const input = document.getElementById(`goal-filter-${next}`) as HTMLInputElement | null;
+      if (input) { input.checked = true; choose(next); }
+    });
+    wrapper.append(group);
+  }
+  return wrapper;
+}
+
+function overview() {
+  const wide = nt.context.layout === "wide";
+  const create = action("create", "plus", () => void run(() => edit()), "");
+  const more = wide ? undefined : command("more", "ellipsis", undefined, "overview-more");
+  const review = wide ? reviewAction("goalReview-wide") : command("goalReview", "calendar", () => void run(async () => {
+    try { await showReview(t.goalReview); }
+    finally { document.getElementById(more!.id)?.focus({ preventScroll: true }); }
   }));
-  const actions = el("div", "actions", create, more);
+  const actions = el("div", "actions", create, wide ? review : more!);
   if (!board.goals.length) {
     const empty = el("nt-empty", "", el("span", "empty-title", t.empty));
     empty.setAttribute("role", "status");
@@ -309,11 +646,11 @@ function overview() {
     hint.slot = "sub";
     empty.append(hint);
     const welcome = el("section", "welcome", landscape.content.cloneNode(true), empty, actions);
-    attachMenu(welcome, more, [review]);
+    if (!wide) attachMenu(welcome, more!, [review]);
     return welcome;
   }
   const section = el("section", "overview", el("header", "", el("h1", "", t.title), actions));
-  attachMenu(section, more, [review]);
+  if (!wide) attachMenu(section, more!, [review]);
   const { counts, focus, steps, cards } = overviewPlan(board, filter);
   if (focus) section.append(focusTile(focus));
   if (steps.length) {
@@ -333,19 +670,7 @@ function overview() {
     section.append(el("section", "up-next", heading, el("nt-card", "", list)));
     arrangeSteps(section);
   }
-  const status = document.createElement("select");
-  status.id = "goal-filter";
-  status.setAttribute("aria-label", t.goalStatus);
-  for (const key of Object.keys(counts) as Filter[]) {
-    status.add(new Option(`${t[key]} · ${counts[key]}`, key, false, filter === key));
-  }
-  status.onchange = () => {
-    filter = status.value as Filter;
-    issue = null;
-    draw();
-    window.scrollTo(0, 0);
-    document.getElementById(status.id)?.scrollIntoView({ block: "nearest" });
-  };
+  const status = statusFilter(counts);
   if (focus && !cards.length) section.append(status);
   else section.append(el("div", "pair goal-list-heading", el("h2", "", t.overview), status));
   if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
@@ -393,9 +718,25 @@ async function entryDialog(goalId: string, resultId: string | null, entryId?: st
   const opener = !origin ? `quick-${goalId}` : entryId ? `editEntry-${entryId}` : resultId ? `logEntry-${resultId}` : "logEntry";
   const mode = resultId ? board.results.get(goalId)?.find(r => r.id === resultId)?.progress : board.goals.find(g => g.id === goalId)?.progress;
   const title = entryId ? t.editEntry : isNumeric(mode) ? t[entryAction(mode, board.entries.get(goalId), resultId)] : t.logEntry;
-  await showEntry(title, goalId, resultId, entryId);
+  const before = pairFor(goalId, resultId);
+  const result = await showEntry(title, goalId, resultId, entryId);
   await refresh();
   if (selected !== origin || loadIssue) return;
+  if (!entryId && result) {
+    const receipt = addedReceipt(result);
+    const added = receipt && verifyAdded(board, receipt);
+    clearFeedback();
+    if (added) {
+      feedback = added;
+      scheduleFeedbackExpiry();
+      draw();
+      animateProgress(goalId, resultId, before, added);
+    } else {
+      viewFeedback = { goalId };
+      scheduleFeedbackExpiry();
+      draw();
+    }
+  }
   // Editing can move a row outside the five-entry viewport. Expand the same
   // recent-record list before choosing a fallback, so focus never jumps to an
   // unrelated primary action after a successful save.
@@ -792,12 +1133,15 @@ function details(goal: Goal) {
   if (goal.summary) {
     summary.id = "snapshot";
     summary.tabIndex = -1;
-    summary.append(goal.status === "completed" ? t.completedOn : t.archivedOn, " · ", stamp(goal.summary.at));
-    if (legacy) summary.append(el("p", "basis", legacy.basis));
-    if (goal.status === "completed" && summaryExpanded) {
-      summary.append(el("p", "basis", t.frozenBasis));
-      if (mode) summary.append(el("strong", "", `${goal.name} · ${scoreText(score)} · ${caption(mode, score)}`));
-      items.forEach((item, i) => summary.append(el("p", "basis", `${item.title} · ${scoreText(parts[i])} · ${caption(item.progress, parts[i])}`)));
+    if (goal.status === "completed" && (summaryExpanded || archived) && !legacy) summary.append(memorialCard(goal, items, parts, score));
+    else {
+      summary.append(goal.status === "completed" ? t.completedOn : t.archivedOn, " · ", stamp(goal.summary.at));
+      if (legacy) summary.append(el("p", "basis", legacy.result), el("p", "basis", legacy.basis));
+      if (goal.status === "completed" && summaryExpanded) {
+        summary.append(el("p", "basis", t.frozenBasis));
+        if (mode) summary.append(el("strong", "", `${goal.name} · ${scoreText(score)} · ${caption(mode, score)}`));
+        items.forEach((item, i) => summary.append(el("p", "basis", `${item.title} · ${scoreText(parts[i])} · ${caption(item.progress, parts[i])}`)));
+      }
     }
   }
   let suggestion: HTMLElement | undefined;
@@ -826,6 +1170,9 @@ function details(goal: Goal) {
     case "viewSummary": {
       const show = command(summaryExpanded ? "collapseSummary" : "viewSummary", "file-text", () => {
         summaryExpanded = !summaryExpanded;
+        if (summaryExpanded && goal.status === "completed") {
+          window.setTimeout(() => { celebrateId = undefined; }, 320);
+        }
         draw();
         if (summaryExpanded) locate("snapshot");
       }, "viewSummary");
@@ -835,9 +1182,22 @@ function details(goal: Goal) {
       break;
     }
     case "complete":
-      panel.append(el("span", "met", t.ready));
+      panel.append(el("span", "met", t.readyPending));
       highlight(command("complete", "check", () => void run(async () => {
-        if (await ui.confirm(t.completePrompt)) await freeze("complete");
+        const result = await confirmGoalFlow(goal.id);
+        if (result === "cancelled") return;
+        if (result === "changed") {
+          issue = "conflict";
+          await refresh();
+          draw();
+          return;
+        }
+        clearFeedback();
+        notice = undefined;
+        summaryExpanded = false;
+        celebrateId = goal.id;
+        await refresh();
+        document.getElementById("viewSummary")?.focus({ preventScroll: true });
       })));
       if (isNumeric(mode)) panel.append(log());
       break;
@@ -924,6 +1284,7 @@ function details(goal: Goal) {
       if (!await ui.confirm(t.reopenPrompt)) return;
       await store.save(reopenGoal(goal, Date.now()), goal);
       summaryExpanded = false;
+      celebrateId = undefined;
       await refresh();
     })));
     if (!blockedView) commands.push(change("archive", "flag"));
@@ -993,6 +1354,9 @@ function details(goal: Goal) {
 
 function back() {
   closeDetailMenu();
+  clearFeedback();
+  notice = undefined;
+  celebrateId = undefined;
   const id = selected;
   selected = null;
   managing = null;
@@ -1016,6 +1380,9 @@ function registerBack() {
 
 function openGoal(goal: Goal, section?: string) {
   if (!selected) listOffset = window.scrollY;
+  clearFeedback();
+  notice = undefined;
+  celebrateId = undefined;
   titleExpanded = summaryExpanded = false;
   managing = null;
   entryLimit = pageSize;
@@ -1075,9 +1442,31 @@ function draw() {
     body.append(!records ? el("p", "muted", t.loading) : active ? details(active) : overview());
   }
   main.replaceChildren(body);
+  const bar = feedbackBar();
+  if (bar) {
+    if (active) {
+      const anchor = feedback?.entry.resultId ? document.getElementById(`result-${feedback.entry.resultId}`) :
+        main.querySelector(".detail .score-panel");
+      (anchor ?? main.querySelector(".detail .detail-body"))?.after(bar);
+    } else {
+      const preferred = notice?.neighbor ?? feedback?.goal.id ?? viewFeedback?.goalId;
+      const wanted = notice?.goalId ?? feedback?.goal.id ?? viewFeedback?.goalId;
+      const anchor = (preferred ? document.getElementById(`goal-${preferred}`) : null)?.closest(".regular,.focus-goal") ??
+        (wanted ? document.getElementById(`goal-${wanted}`)?.closest(".regular,.focus-goal") : null) ??
+        [...main.querySelectorAll(".regular,.focus-goal")].at(-1);
+      if (anchor) anchor.after(bar);
+      else {
+        const fallback = main.querySelector(".welcome .actions, .overview > header, .goal-list-heading, .status-filter");
+        if (fallback) fallback.after(bar); else main.prepend(bar);
+      }
+    }
+  }
   if (focusId && focusId !== main.id) {
-    const target = document.getElementById(focusId);
-    if (target?.matches("button, select, [tabindex='-1']")) target.focus({ preventScroll: true });
+    let target = document.getElementById(focusId);
+    if (focusId.startsWith("goal-filter") && (!target || !target.getClientRects().length)) {
+      target = document.getElementById(nt.context.layout === "wide" ? `goal-filter-${filter}` : "goal-filter");
+    }
+    if (target?.matches("input, button, select, [tabindex='-1']")) target.focus({ preventScroll: true });
     else main.focus({ preventScroll: true }); // nt-button has a closed, non-delegating shadow root.
   }
 }
@@ -1087,6 +1476,15 @@ const refresh = boardReader((snapshot, error) => {
     if (board?.clock.day !== snapshot.clock.day) dates.clear();
     snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     board = snapshot;
+    if (feedback) {
+      feedback = verifyFeedback(snapshot, feedback.entry);
+      if (!feedback) window.clearTimeout(feedbackTimer);
+    }
+    if (viewFeedback && (snapshot.readError || !snapshot.goals.some(g => g.id === viewFeedback!.goalId))) {
+      viewFeedback = undefined;
+      window.clearTimeout(feedbackTimer);
+    }
+    if (notice && !snapshot.goals.some(g => g.id === notice!.goalId)) notice = undefined;
     loadIssue = null;
     if (pendingItem) {
       const destination = detailDestination(pendingItem);
@@ -1096,7 +1494,11 @@ const refresh = boardReader((snapshot, error) => {
       if (selected) back();
       issue = "missing";
     }
-  } else loadIssue = errorKey(error);
+  } else {
+    loadIssue = errorKey(error);
+    clearFeedback();
+    notice = undefined;
+  }
   draw();
   if (returnSpot && snapshot) {
     const target = document.getElementById(returnSpot.id) ?? main;
@@ -1149,10 +1551,20 @@ async function run(task: () => Promise<void>) {
     else draw();
     main.querySelector(".alert")?.scrollIntoView({ block: "nearest" });
   } finally {
+    if (motionDone) await motionDone;
     busy = false;
     main.removeAttribute("aria-busy");
   }
 }
+
+document.addEventListener("focusout", () => {
+  if (!feedbackExpired) return;
+  window.setTimeout(() => {
+    if (document.getElementById("entry-feedback")?.contains(document.activeElement)) return;
+    clearFeedback();
+    if (!busy) draw();
+  }, 0);
+});
 
 connect(main, ({ language, layout, theme }) => {
   const changed = t !== strings[language];
@@ -1179,6 +1591,7 @@ connect(main, ({ language, layout, theme }) => {
 window.addEventListener("pagehide", () => {
   closeDetailMenu();
   titleSize.disconnect();
+  window.clearTimeout(feedbackTimer);
   returnSpot = { id: document.activeElement?.id ?? "", offset: window.scrollY };
   unregister?.();
   unregister = undefined;
