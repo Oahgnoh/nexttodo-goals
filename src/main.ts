@@ -535,7 +535,7 @@ function focusTile(card: OverviewCard) {
     copy.append(el("span", "step-hint", reasonText(t, reason)));
   }
   // The face, the native action and the entry dialog are separate tab stops.
-  const face = el("button", "tile", copy);
+  const face = el("button", "tile", copy, landscape.content.cloneNode(true));
   face.id = `goal-${goal.id}`;
   face.onclick = () => openGoal(goal);
   const stack = el("div", "tile-stack", face);

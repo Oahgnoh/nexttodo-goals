@@ -1,0 +1,33 @@
+/* Shared by the independent page, dialog and panel frames. Keep the host
+   canvas transparent and derive contrast from the current NextTodo palette. */
+:root {
+  --line: var(--nt-outline-variant);
+  --wash: var(--nt-surface-container);
+  --accent-wash: var(--nt-primary-container);
+  --control-radius: min(12px, var(--nt-radius-button));
+  --edge: 0 0 0 1px var(--line), 0 3px 10px -5px var(--nt-press);
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  :root {
+    --line: color-mix(in srgb, var(--nt-text) 11%, transparent);
+    --wash: color-mix(in srgb, var(--nt-text) 5%, var(--nt-group));
+    --accent-wash: color-mix(in srgb, var(--nt-primary) 9%, var(--nt-group));
+  }
+}
+:root[data-nt-theme="plain"], :root[data-nt-theme="paper"] { --edge: 0 0 0 1px var(--line); }
+nt-card { --nt-card-edge: var(--edge); }
+main { font-variant-numeric: tabular-nums; }
+main :is(button, nt-button) { --nt-radius-button: var(--control-radius); }
+main :where(button) { border-radius: var(--control-radius); }
+main :is(input:not([type="radio"], [type="checkbox"]), textarea, select):focus:not([aria-invalid="true"]) {
+  border-color: var(--nt-primary);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
+main :is(input, textarea, select) { accent-color: var(--nt-primary); caret-color: var(--nt-primary); }
+main :is(input, textarea)::placeholder { color: var(--nt-text-variant); opacity: .78; }
+main :is(h1, h2, h3) { text-wrap: pretty; }
+@media (prefers-reduced-motion: no-preference) {
+  main :is(button, input, textarea, select, .method-face, .status-face) {
+    transition: box-shadow .16s ease, background-color .16s ease, border-color .16s ease;
+  }
+}

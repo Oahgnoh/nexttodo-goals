@@ -3,6 +3,7 @@ import { topActions, type Action } from "./next";
 import { actionButton } from "./next-view";
 import { el } from "./dom";
 import { strings } from "./strings";
+import "./surfaces.css";
 import "./next.css";
 
 const main = document.querySelector("main")!;

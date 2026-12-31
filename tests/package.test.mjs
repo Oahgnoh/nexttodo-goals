@@ -69,11 +69,12 @@ async function start(t) {
 }
 
 test("ZIP has the Done panel and review dialog; only the review dialog can request a local save", () => {
-  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "cards.css", "create-task.html", "detail.html", "done.html", "editor.html", "entry.html", "folder.html", "icon.svg", "index.html", "link.html", "next.html", "plugin.json", "review.html", "template.html", "weights.html"]);
+  assert.deepEqual(Object.keys(files).sort(), ["README.en.md", "README.md", "background.html", "cards.css", "create-task.html", "detail.html", "done.html", "editor.html", "entry.html", "folder.html", "icon.svg", "index.html", "link.html", "next.html", "overview.png", "plugin.json", "review.html", "template.html", "weights.html"]);
   assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.screens, ["phone", "computer"]);
-  for (const path of [manifest.icon, "README.md", "README.en.md"]) {
+  assert.deepEqual(manifest.screenshots, ["overview.png"]);
+  for (const path of [manifest.icon, ...manifest.screenshots, "README.md", "README.en.md"]) {
     assert.deepEqual(Buffer.from(files[path]), readFileSync(path), `${path} in the ZIP must match the reviewed file`);
   }
   assert.match(strFromU8(files[manifest.icon]), /<svg\b[^>]*stroke="currentColor"/);
@@ -120,6 +121,7 @@ test("ZIP has the Done panel and review dialog; only the review dialog can reque
     assert.doesNotMatch(page, /["'`]completion\.(?:update|delete|restore|undo)["'`]/);
   }
   for (const [path, bytes] of Object.entries(files)) {
+    if (manifest.screenshots.includes(path)) continue; // Binary PNG, checked byte-for-byte above.
     // The focus deadline now legitimately matches the sample plugin's name.
     // Allow only its two localized `today` values, only on the goals page.
     const text = strFromU8(bytes);
@@ -4727,8 +4729,16 @@ test("S17 layouts: Done entry, empty review, normal results, long notes and many
   await form.press("#review-note", "Tab");
   assert.equal(await focus(form), "review-step");
   await form.locator("#review-export-scope").scrollIntoViewIfNeeded();
-  assert.equal(await form.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
-    document.querySelector("#review-export-scope").getBoundingClientRect().bottom <= innerHeight + 1), true);
+  const keyboardLayout = await form.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - innerWidth,
+    scrolled: scrollY > 0,
+    scopeBottom: document.querySelector("#review-export-scope").getBoundingClientRect().bottom,
+    height: innerHeight,
+    outside: [...document.querySelectorAll("#review *")].filter(node => node.getBoundingClientRect().right > innerWidth + 1)
+      .slice(0, 6).map(node => node.id || node.className || node.tagName),
+  }));
+  assert.ok(keyboardLayout.overflow <= 0 && keyboardLayout.scrolled && keyboardLayout.scopeBottom <= keyboardLayout.height + 1,
+    JSON.stringify(keyboardLayout));
   await form.evaluate(() => { document.documentElement.style.fontSize = ""; });
   await native(frame, [], true);
   await seedData(frame, { ...reviewData(), "goal:g": simple, "link:a": rowLink("a") });
@@ -6047,6 +6057,7 @@ test("UI01 scene A: measure first regular goal from the plugin viewport", async 
       return { scrollY, size: getComputedStyle(document.documentElement).fontSize, scale: visualViewport.scale,
         top: rect(".grid nt-card").top, nameBottom: rect(".grid .goal-name").bottom,
         focus: rect(".focus-goal").width, next: rect(".up-next").width,
+        art: rect(".focus-goal .landscape").width > 0,
         aligned: rect(".focus-goal").top === rect(".up-next").top && rect(".focus-goal").right < rect(".up-next").left,
         complete: rows.every((b, i) => b.getBoundingClientRect().bottom <= innerHeight &&
           (!i || rows[i - 1].getBoundingClientRect().bottom <= b.getBoundingClientRect().top) &&
@@ -6058,6 +6069,7 @@ test("UI01 scene A: measure first regular goal from the plugin viewport", async 
     assert.ok(box.top <= (width === 320 ? 520 : width === 390 ? 470 : 400));
     assert.ok(box.nameBottom <= height && box.complete);
     assert.equal(box.aligned, layout === "wide");
+    assert.equal(box.art, box.focus >= 31 * 16);
     if (box.aligned) assert.ok(Math.abs(box.focus / box.next - 1.5) < .01);
     assert.deepEqual(box.steps, ["step-s0", "step-s1", "step-s2"].slice(0, width === 320 ? 1 : width === 390 ? 2 : 3));
     assert.equal(await frame.isVisible("#toggle-steps"), layout !== "wide");

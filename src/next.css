@@ -26,12 +26,16 @@
 #goal-next { color: var(--nt-text); }
 #goal-next:empty { display: none; }
 #goal-next nt-card { display: block; margin: 0; }
-#goal-next h1 { margin: 0; padding: .5rem var(--nt-space) .18rem; font-size: .88rem; font-weight: 600; }
+#goal-next h1 { margin: 0; padding: .65rem var(--nt-space) .18rem; font-size: .92rem; font-weight: 600; }
 .steps { display: grid; grid-template-columns: minmax(0, 1fr); }
 .steps .step { padding-block: .38rem; }
-.steps .step + .step { border-top: 1px solid var(--nt-outline-variant); }
+.steps .step + .step { border-top: 1px solid var(--line); }
+.steps .step { border-radius: 0; }
+.steps .step::before { content: ""; flex: none; width: .4rem; height: .4rem; background: var(--nt-primary); border-radius: 50%; }
+.steps .step nt-icon { color: var(--nt-text-variant); }
+.steps .step:hover nt-icon { color: var(--nt-primary); }
 .steps .step-title, .steps .step-owner { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (min-width: 54rem) {
   .steps { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .steps .step + .step { border-top: 0; border-inline-start: 1px solid var(--nt-outline-variant); }
+  .steps .step + .step { border-top: 0; border-inline-start: 1px solid var(--line); }
 }

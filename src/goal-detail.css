@@ -1,4 +1,19 @@
-.detail .score-panel > .pair > .percentage { font-size: 1.55rem; line-height: 1.2; }
+.detail-body { background: linear-gradient(165deg, var(--accent-wash), transparent 9rem); }
+.detail-body .crest { background: var(--nt-group); box-shadow: var(--edge); }
+.detail-body .status { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; font-size: .82rem; font-weight: 600; }
+.detail-body .status::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: currentColor; }
+.detail-body .status .focus-hint { margin: 0; }
+.detail .score-panel > .pair > .percentage { font-size: 1.6rem; line-height: 1.2; letter-spacing: -.02em; }
+.detail .score-panel > .pair h2 { font-size: .94rem; color: var(--nt-text-variant); }
+.detail .score-panel > .basis:first-of-type { color: var(--nt-text); font-weight: 500; }
+.detail .remaining, .detail .period-summary { background: var(--wash); border-radius: var(--nt-radius-small); }
+.detail .entry, .detail .result, .detail .task-row, .detail .detail-fold { border-color: var(--line); }
+.detail .entry-value { font-size: 1.05rem; }
+.detail .kind { background: var(--wash); }
+.detail .history-plot { background: linear-gradient(transparent, var(--accent-wash)); border-radius: var(--nt-radius-small); }
+.detail .history-bars { opacity: .62; }
+.detail .history-grid { stroke: var(--line); }
+.detail .history-ranges button[aria-pressed="true"], .detail .tab[aria-pressed="true"] { background: var(--accent-wash); color: var(--nt-primary); }
 .detail .score-panel > .track, .detail .score-panel > .track .fill { height: .5rem; }
 .detail .score-panel .pace-status { font-variant-numeric: tabular-nums; }
 .detail .fold-toggle {
@@ -10,7 +25,7 @@
   border: solid var(--nt-text-variant); border-width: 0 2px 2px 0; transform: rotate(45deg);
 }
 .detail .fold-toggle[aria-expanded="true"]::after { transform: rotate(225deg); }
-.detail-body .detail-fold { margin-top: var(--half); border-top: 1px solid var(--nt-outline-variant); }
+.detail-body .detail-fold { margin-top: var(--half); border-top: 1px solid var(--line); }
 .detail-body:has(.detail-fold) { padding-bottom: var(--half); }
 .detail-body .fold-toggle { padding-inline: 0 .25rem; font-size: .875rem; color: var(--nt-text-variant); font-weight: 500; }
 .detail-info { padding-block: var(--half); font-size: .9rem; font-variant-numeric: tabular-nums; }

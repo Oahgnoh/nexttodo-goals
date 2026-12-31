@@ -1,11 +1,21 @@
 /* Only ordinary cards. Keep each card at its own content height in a wide row. */
 .overview .grid { align-items: start; }
+@media (hover: hover) {
+  .overview .grid nt-card:hover { --nt-card-edge: 0 0 0 1px var(--nt-outline-variant), 0 5px 14px var(--nt-press); }
+  .overview .grid .tile:hover { background: transparent; }
+  .overview .grid .tile:hover .goal-name { color: var(--nt-primary); }
+}
 .regular {
   display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
   --inset: calc(1.5 * var(--half));
 }
 .regular > button { grid-area: 1 / 1; }
-.regular > .goal-confirm { grid-area: auto; justify-self: stretch; margin: 0 var(--inset) var(--inset); }
+.regular > .goal-confirm {
+  grid-area: auto; justify-self: stretch; margin: 0 var(--inset) var(--inset);
+  background: var(--accent-wash); color: var(--nt-primary); font-size: .9rem;
+}
+.regular > .goal-confirm:focus-visible { outline-color: var(--nt-primary); }
+.regular > .goal-confirm:is(:hover, :active) { background: var(--nt-primary-container); color: var(--nt-on-primary-container); }
 .regular .tile {
   --signal: var(--nt-primary);
   height: auto; padding: var(--half) var(--inset) var(--inset);
@@ -17,8 +27,8 @@
 .regular [data-tone="muted"] { --signal: var(--nt-text-variant); }
 .regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); }
 .tile-heading { display: flex; align-items: center; gap: var(--half); min-height: max(44px, 2.7rem); }
-.tile-heading .crest { width: 2.15rem; height: 2.15rem; border-radius: var(--nt-radius-small); }
-.tile-heading .goal-name { min-width: 0; line-height: 1.35; }
+.tile-heading .crest { width: 2.15rem; height: 2.15rem; border-radius: var(--control-radius); background: var(--wash); }
+.tile-heading .goal-name { min-width: 0; line-height: 1.35; font-size: 1.03rem; }
 
 /* The second button sits on top of the reserved end of the first row. It is
    a sibling, never part of the navigation button's accessible name or events. */
@@ -28,7 +38,8 @@
   width: auto; max-width: var(--action, 44px); min-height: 44px; padding: 0 .25rem;
   border: 0; gap: .25rem; font-size: .8125rem; line-height: 1.3;
 }
-.regular .quick-entry nt-icon { background: var(--nt-primary-container); color: var(--nt-on-primary-container); border-radius: var(--nt-radius-small); padding: .3rem; }
+.regular .quick-entry nt-icon { background: var(--accent-wash); color: var(--nt-primary); border-radius: var(--nt-radius-small); padding: .3rem; }
+.regular .quick-entry:is(:hover, :active) nt-icon { background: var(--nt-primary); color: var(--nt-on-primary); }
 .regular .quick-entry span { display: var(--caption, none); }
 @container (min-width: 20rem) {
   .regular > button:lang(zh) { --action: 7.5rem; --caption: block; }
@@ -46,6 +57,7 @@
   min-width: 0; font-size: .9375rem; line-height: 1.4; font-weight: 500;
 }
 .regular .tile-left { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 400; }
+.regular .tile-value:not(.placeholder) { font-weight: 600; }
 .regular .percentage { color: var(--signal); }
 .regular .track { margin: 0; }
 .regular .fill { background: var(--signal); }
@@ -58,6 +70,12 @@
 }
 .regular [data-tone="muted"] :is(.tile-notice, .placeholder) { color: var(--nt-text-variant); }
 .regular :is(.tile-notice, .placeholder) nt-icon { color: var(--signal); }
+@media (min-width: 54rem) {
+  .regular { --inset: 1.15rem; }
+  .regular .tile { padding-top: .8rem; }
+  .regular .quick-entry { margin-top: .8rem; }
+  .regular .tile-copy { gap: .7rem; }
+}
 /* Theme warning and success paints need not be text colours. */
 .regular :is([data-tone="warn"], [data-tone="success"]) .percentage {
   color: var(--nt-text); color: color-mix(in srgb, var(--signal) 35%, var(--nt-text));
