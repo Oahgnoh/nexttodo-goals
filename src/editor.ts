@@ -8,21 +8,21 @@ import { measure, type Input, type Mode, type Result, type ResultMode } from "./
 import { isNumeric as numeric, parseNumber, type Entry } from "./entries";
 import { editorStrings, type EditorKey } from "./editor-strings";
 import { measured, measurementDrafts, methodsFor, symbols, type Method } from "./editor-methods";
-import { el, icon } from "./dom";
+import { el, focusControl, icon, type NtSelect } from "./dom";
 import "./style.css";
 import "./editor.css";
 
 const main = document.querySelector("main")!;
 const fields = document.querySelector<HTMLElement>("#fields")!;
-const templates = document.querySelector<HTMLButtonElement>("#templates")!;
+const templates = document.getElementById("templates")!;
 const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
 const start = document.querySelector<HTMLInputElement>("#start")!;
 const due = document.querySelector<HTMLInputElement>("#due")!;
 const clearDue = document.querySelector<HTMLButtonElement>("#clear-due")!;
-const pace = document.querySelector<HTMLSelectElement>("#pace")!;
-const whole = document.querySelector<HTMLInputElement>("#whole")!;
-const countBy = document.querySelector<HTMLSelectElement>("#count-by")!;
+const pace = document.querySelector<NtSelect>("#pace")!;
+const whole = document.querySelector<HTMLElement & { checked: boolean }>("#whole")!;
+const countBy = document.querySelector<NtSelect>("#count-by")!;
 const period = document.querySelector<HTMLSelectElement>("#period")!;
 const quota = document.querySelector<HTMLInputElement>("#period-target")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
@@ -183,7 +183,7 @@ templates.onclick = async () => {
     return explain(templates);
   }
   pending = true;
-  templates.disabled = true;
+  templates.toggleAttribute("disabled", true);
   try { await ui.close({ templateDraft }); }
   catch (e) { pending = false; issue = errorKey(e); explain(templates); }
 };
@@ -317,7 +317,9 @@ function labels() {
   changeMode.hidden = !canSwitch;
   changeMode.textContent = switching ? t.keepMode : t.changeMode;
   for (const field of fields.querySelectorAll<HTMLElement>("[data-goal-only]")) field.hidden = isResult || switching;
-  pace.disabled = whole.disabled = pending || saved;
+  pace.setAttribute("aria-label", t.paceLabel);
+  countBy.setAttribute("aria-label", t.countBy);
+  for (const control of [pace, whole, templates]) control.toggleAttribute("disabled", pending || saved);
   const kind = method;
   const frequency = kind === "frequency";
   const periodic = kind === "sum" || frequency;
@@ -325,7 +327,7 @@ function labels() {
   document.getElementById("pace-help")!.hidden = isResult || switching || pace.value !== "even";
   const slot = document.getElementById(frequency ? "required-period" : "optional-period")!;
   if (periodFields.parentElement !== slot) slot.append(periodFields);
-  countBy.disabled = !!configured || pending || saved;
+  countBy.toggleAttribute("disabled", !!configured || pending || saved);
   period.disabled = pending || saved;
   period.options[0].disabled = frequency;
   document.getElementById("counting")!.hidden = !frequency;
@@ -336,7 +338,7 @@ function labels() {
   baseline.parentElement!.hidden = unit.parentElement!.hidden = frequency;
   target.inputMode = quota.inputMode = frequency ? "numeric" : "decimal";
   target.labels![0].textContent = frequency || (kind === "sum" && period.value) ? t.lifetimeTarget : t.targetValue;
-  document.getElementById("whole-label")!.hidden = measurement.hidden || frequency;
+  whole.hidden = measurement.hidden || frequency;
   help.textContent = t.help[kind];
   help.hidden = !!configured;
   lock.textContent = switching ? t.switching : !configured ? "" : isResult ? (numeric(configured) ? t.lockResultScale : t.lockResult)
@@ -465,7 +467,7 @@ async function load() {
       // its sandbox. Restore the opener (or name) once, without stealing focus.
       const initial = draft && !templates.hidden ? templates : name;
       const focusInitial = () => {
-        if (document.activeElement === document.body) initial.focus();
+        if (document.activeElement === document.body) focusControl(initial);
       };
       if (document.hasFocus()) focusInitial();
       else window.addEventListener("focus", focusInitial, { once: true });
@@ -596,12 +598,19 @@ changeMode.onclick = () => {
   labels();
   (switching ? selectedRadio() : changeMode).focus();
 };
-period.onchange = pace.onchange = labels;
+period.onchange = labels;
+// Host choices emit change, unlike text fields which also emit input.
+for (const field of [pace, countBy, whole]) field.onchange = () => { resetIssue(); labels(); };
+whole.querySelector("span")!.onclick = () => {
+  if (whole.hasAttribute("disabled")) return;
+  whole.checked = !whole.checked;
+  whole.dispatchEvent(new Event("change", { bubbles: true }));
+};
 target.oninput = quota.oninput = previewChange;
 fields.addEventListener("input", resetIssue);
 fields.addEventListener("input", settingsSummary);
 fields.addEventListener("focusin", ({ target }) => {
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) lastInput = target;
+  if (target instanceof HTMLElement && target.matches("input, textarea, select, nt-select, nt-switch")) lastInput = target;
 });
 fields.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target.type === "text") {

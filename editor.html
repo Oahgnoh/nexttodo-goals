@@ -8,7 +8,7 @@
   <body>
     <main id="editor">
       <div id="fields" hidden>
-        <button id="templates" type="button" hidden><nt-icon name="files"></nt-icon><span data-text="fromTemplate"></span></button>
+        <nt-button id="templates" variant="tonal" hidden><nt-icon name="files"></nt-icon><span data-text="fromTemplate"></span></nt-button>
         <label for="name"></label>
         <div class="input-line">
           <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
@@ -29,10 +29,10 @@
         <p id="mode-lock" class="muted" hidden></p>
         <div id="counting" hidden>
           <label for="count-by" data-text="countBy"></label>
-          <select id="count-by">
+          <nt-select id="count-by" value="times">
             <option value="times" data-text="countTimes"></option>
             <option value="days" data-text="countDays"></option>
-          </select>
+          </nt-select>
         </div>
         <div id="measurement" hidden>
           <div>
@@ -71,10 +71,9 @@
           <summary><span data-text="moreSettings"></span><span class="muted" id="settings-hint"></span></summary>
           <div class="settings-body">
             <div id="optional-period"></div>
-            <label id="whole-label" hidden>
-              <input id="whole" type="checkbox" />
+            <nt-switch id="whole" hidden>
               <span data-text="wholeUnits"></span>
-            </label>
+            </nt-switch>
             <label for="description" data-text="description" data-goal-only></label>
             <textarea id="description" rows="3" data-goal-only></textarea>
             <label for="start" data-text="start" data-goal-only></label>
@@ -84,10 +83,10 @@
               <button id="clear-start" type="button"><nt-icon name="x"></nt-icon></button>
             </div>
             <label for="pace" data-text="paceLabel" data-goal-only></label>
-            <select id="pace" aria-describedby="pace-help" data-goal-only>
+            <nt-select id="pace" value="deadlines" aria-describedby="pace-help" data-goal-only>
               <option value="deadlines" data-text="deadlines"></option>
               <option value="even" data-text="evenPace"></option>
-            </select>
+            </nt-select>
             <p id="pace-help" class="muted" data-text="paceHelp" data-goal-only></p>
           </div>
         </details>

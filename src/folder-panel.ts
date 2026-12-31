@@ -1,7 +1,7 @@
 import { boardReader, connect, errorKey } from "./host";
 import { folderGoals } from "./folder";
 import { progressTone } from "./health-view";
-import { el, icon } from "./dom";
+import { el, focusControl, icon } from "./dom";
 import { strings } from "./strings";
 import "./folder.css";
 
@@ -42,15 +42,22 @@ function draw() {
     const info = el("span", "folder-info", el("span", "", t.localCount(count)),
       el("strong", "", `${t.overall} ${total}`));
     const heading = el("span", "folder-heading", name);
-    if (goal.status !== "active") heading.append(el("span", "folder-status", t[goal.status]));
-    const button = el("button", "folder-row", el("span", "folder-copy", heading, info), icon("chevron-right"));
+    if (goal.status !== "active") {
+      const badge = el("nt-badge", "folder-status", t[goal.status]);
+      badge.setAttribute("color", "neutral");
+      heading.append(badge);
+    }
+    info.slot = "sub";
+    const button = el("nt-row", "folder-row", heading, info);
+    button.setAttribute("clickable", "");
+    button.setAttribute("chevron", "");
     button.dataset.tone = progressTone(goal, score);
     button.id = `folder-goal-${goal.id}`;
     button.onclick = () => void open(from, goal.id);
     list.append(button);
   }
   main.replaceChildren(el("nt-card", "", el("h1", "", icon("target"), t.folderGoals), list));
-  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  if (focus) focusControl(document.getElementById(focus));
 }
 
 const refresh = boardReader(snapshot => { rows = folderGoals(folder, snapshot); draw(); });

@@ -1,4 +1,4 @@
-import { el, icon } from "./dom";
+import { el, focusControl, icon, ntButton } from "./dom";
 import type { Goal } from "./goals";
 import type { Board } from "./host";
 import { dailyHistory, historyWindow, plot, seriesFor, type DayPoint, type Evidence, type Series, type WindowSize } from "./history";
@@ -135,15 +135,19 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     render();
     const control = document.getElementById(focus) ?? toggle;
     reveal(control);
-    control.focus({ preventScroll: true });
+    focusControl(control);
     control.scrollIntoView({ block: "nearest" });
   }
   function pages(index: number, last: number, sources: boolean, go: (i: number) => void) {
     const prefix = sources ? "sources" : "history";
-    const prev = button(`${prefix}-prev`, sources ? t.before : t.newer, () => go(index - 1));
-    const next = button(`${prefix}-next`, sources ? t.after : t.older, () => go(index + 1));
-    prev.disabled = index === 0;
-    next.disabled = index === last;
+    const prev = ntButton("text", sources ? t.before : t.newer);
+    const next = ntButton("text", sources ? t.after : t.older);
+    prev.id = `${prefix}-prev`;
+    next.id = `${prefix}-next`;
+    prev.onclick = () => { if (index > 0) go(index - 1); };
+    next.onclick = () => { if (index < last) go(index + 1); };
+    prev.toggleAttribute("disabled", index === 0);
+    next.toggleAttribute("disabled", index === last);
     return el("div", "history-pages", prev, el("span", "basis", `${index + 1} / ${last + 1}`), next);
   }
   function timeline(point: DayPoint, series: Series, unit: string) {
@@ -204,8 +208,10 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     ranges.setAttribute("aria-label", t.range);
     for (const range of [7, 30, 90, "all"] as const) {
       const id = `history-range-${range}`;
-      const option = button(id, range === "all" ? t.all : t.recent(range), () => change({ range, page: 0, day: "" }, id));
-      option.setAttribute("aria-pressed", String(range === state.range));
+      const option = el("nt-chip", "", range === "all" ? t.all : t.recent(range));
+      option.id = id;
+      option.onclick = () => change({ range, page: 0, day: "" }, id);
+      option.toggleAttribute("selected", range === state.range);
       ranges.append(option);
     }
     body.append(ranges);

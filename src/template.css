@@ -5,8 +5,8 @@
 #template-form :is(input, select) {
   width: 100%; min-height: 46px; min-width: 0; padding: .55em .75em; color: var(--nt-text); font: inherit;
   background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
-  scroll-margin-bottom: 5rem;
 }
+#template-form :is(input, select, nt-select) { scroll-margin-bottom: 5rem; }
 #template-form :is(input, select):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 #template-form [aria-invalid] { border-color: var(--nt-error); }
 #template-form .actions { justify-content: end; }

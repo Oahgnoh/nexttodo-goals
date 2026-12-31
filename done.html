@@ -7,11 +7,10 @@
   </head>
   <body>
     <main id="goal-review">
-      <nt-card><button id="open-review">
+      <nt-card><nt-row id="open-review" clickable chevron>
         <nt-icon name="calendar" aria-hidden="true"></nt-icon>
-        <span><strong></strong><small></small></span>
-        <nt-icon name="chevron-right" aria-hidden="true"></nt-icon>
-      </button></nt-card>
+        <strong></strong><small slot="sub"></small>
+      </nt-row></nt-card>
     </main>
     <script type="module" src="/src/done-panel.ts"></script>
   </body>

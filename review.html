@@ -10,14 +10,14 @@
       <header>
         <h1 data-label="title"></h1>
         <div class="review-actions">
-          <button id="review-current" data-label="current"></button>
-          <button id="review-write" class="primary" data-label="write" aria-controls="review-note" disabled></button>
+          <nt-button variant="text" id="review-current" data-label="current"></nt-button>
+          <nt-button variant="tonal" id="review-write" data-label="write" aria-controls="review-note" disabled></nt-button>
         </div>
       </header>
       <div class="units" role="group">
-        <button id="review-week" data-label="week"></button>
-        <button id="review-month" data-label="month"></button>
-        <button id="review-year" data-label="year"></button>
+        <nt-chip id="review-week" data-label="week"></nt-chip>
+        <nt-chip id="review-month" data-label="month"></nt-chip>
+        <nt-chip id="review-year" data-label="year"></nt-chip>
       </div>
       <nav>
         <button id="review-prev"><nt-icon name="chevron-left" aria-hidden="true"></nt-icon></button>
@@ -27,53 +27,53 @@
       <p id="review-calendar" class="subtle"></p>
       <p id="review-warning" role="alert"></p>
       <div id="review-stats" aria-live="polite"></div>
-      <section class="activity" aria-labelledby="activity-title">
+      <nt-card class="activity-card"><section class="activity" aria-labelledby="activity-title">
         <h2 id="activity-title" data-label="activity"></h2>
         <p id="review-activity-help" class="subtle"></p>
         <div id="activity-chart"></div>
         <div id="review-legend" class="subtle" hidden></div>
         <p id="activity-empty" class="subtle" hidden></p>
         <p id="activity-detail" role="status"></p>
-      </section>
+      </section></nt-card>
       <div class="columns">
-        <section class="progress" aria-labelledby="review-goals-title">
+        <nt-card><section class="progress" aria-labelledby="review-goals-title">
           <h2 id="review-goals-title" data-label="records"></h2>
           <div id="review-goals"></div>
-          <button id="review-more" data-label="more" hidden></button>
+          <nt-button variant="text" id="review-more" data-label="more" hidden></nt-button>
           <details id="review-basis-details" class="rules">
             <summary data-label="basisTitle"></summary>
             <p id="review-basis" class="subtle"></p>
             <p id="review-activity-range" class="subtle"></p>
           </details>
-        </section>
+        </section></nt-card>
         <div class="writing">
-          <section class="journal">
+          <nt-card><section class="journal">
             <h2 data-label="journal"></h2>
             <label for="review-note"></label>
             <textarea id="review-note" rows="3" disabled></textarea>
             <label for="review-step"></label>
             <textarea id="review-step" rows="2" disabled></textarea>
             <div class="buttons">
-              <button id="review-reload" data-label="reload"></button>
-              <button id="review-save" data-label="save" class="primary" disabled></button>
+              <nt-button variant="text" id="review-reload" data-label="reload"></nt-button>
+              <nt-button id="review-save" data-label="save" disabled></nt-button>
             </div>
-          </section>
+          </section></nt-card>
           <p id="review-message" role="status"></p>
-          <details id="review-export-details" class="export">
+          <nt-card class="export-card"><details id="review-export-details" class="export">
             <summary data-label="exportTitle"></summary>
             <div class="export-body">
               <label for="review-export-scope" data-label="scope"></label>
               <select id="review-export-scope" disabled></select>
               <p class="subtle" data-label="privacy"></p>
               <div class="buttons">
-                <button id="review-export" data-label="prepare" disabled></button>
-                <button id="review-download" class="primary" data-label="download" hidden></button>
+                <nt-button variant="tonal" id="review-export" data-label="prepare" disabled></nt-button>
+                <nt-button id="review-download" data-label="download" hidden></nt-button>
               </div>
             </div>
-          </details>
+          </details></nt-card>
         </div>
       </div>
-      <button id="review-close" data-label="close"></button>
+      <nt-button variant="text" id="review-close" data-label="close"></nt-button>
     </main>
     <script type="module" src="/src/review-form.ts"></script>
   </body>

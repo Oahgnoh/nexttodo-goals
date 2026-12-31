@@ -16,7 +16,7 @@ import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { canAddEntry, entryAction, isNumeric, type Entry } from "./entries";
 import { addedReceipt, verifyAdded, verifyFeedback, type FeedbackContext } from "./entry-feedback";
 import { taskList, type TaskFilter } from "./task-list";
-import { el, icon } from "./dom";
+import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
 import { strings, type TextKey } from "./strings";
 import "./style.css";
@@ -68,10 +68,9 @@ function crest(goal: Goal) {
   return badge;
 }
 
-function action(key: TextKey, symbol: string, click: () => void, variant = "text") {
-  const button = el("nt-button", "", icon(symbol), t[key]);
-  button.id = key;
-  if (variant) button.setAttribute("variant", variant);
+function action(key: TextKey, symbol: string, click: () => void, variant: "filled" | "text" | "tonal" = "text", id: string = key) {
+  const button = ntButton(variant, icon(symbol), el("span", "", t[key]));
+  button.id = id;
   button.onclick = click;
   return button;
 }
@@ -101,15 +100,6 @@ function day(value: string | null, fallback = t.none) {
 function scoreText(score: Score) {
   if (score.state === "incomplete") return t.incomplete;
   return score.percent === null ? t.unset : `${score.percent}%`;
-}
-
-function track(percent: number) {
-  const rail = el("span", "track");
-  const fill = el("span", "fill");
-  fill.style.width = `${percent}%`;
-  rail.append(fill);
-  rail.setAttribute("aria-hidden", "true");
-  return rail;
 }
 
 function clearFeedback() {
@@ -153,7 +143,7 @@ function animateProgress(goalId: string, resultId: string | null, before: Return
   for (const { node, from, to } of targets) {
     if (!node || from.percent === null || to.percent === null || from.percent === to.percent) continue;
     const text = node.querySelector<HTMLElement>(".percentage");
-    const fill = node.querySelector<HTMLElement>(".track .fill");
+    const fill = node.querySelector<HTMLElement>("nt-progress.track");
     if (!text || !fill || text.textContent !== `${to.percent}%`) continue;
     animations.push({ text, fill, old: from.percent, value: to.percent });
   }
@@ -171,16 +161,16 @@ function animateProgress(goalId: string, resultId: string | null, before: Return
   for (const { text, fill, old, value } of animations) {
     const start = performance.now(), duration = 220;
     text.textContent = `${old}%`;
-    fill.style.width = `${old}%`;
+    fill.setAttribute("value", String(old));
     const frame = (now: number) => {
       if (!text.isConnected || !fill.isConnected) { finish(); return; }
       const progress = Math.min(1, (now - start) / duration);
       const eased = progress * (2 - progress);
       const percent = old + (value - old) * eased;
       text.textContent = `${Math.round(percent)}%`;
-      fill.style.width = `${percent}%`;
+      fill.setAttribute("value", String(percent));
       if (progress < 1) requestAnimationFrame(frame);
-      else { text.textContent = `${value}%`; fill.style.width = `${value}%`; finish(); }
+      else finish();
     };
     requestAnimationFrame(frame);
   }
@@ -203,7 +193,7 @@ function feedbackBar() {
     bar.dataset.tone = feedback.entry.revoked ? "muted" : "success";
     bar.append(icon(feedback.entry.revoked ? "rotate-ccw" : "check"));
     bar.append(el("span", "feedback-text", feedbackText(feedback)));
-    const toggle = el("button", "feedback-action", t[feedback.entry.revoked ? "restoreEntry" : "undoEntry"]) as HTMLButtonElement;
+    const toggle = ntButton("text", t[feedback.entry.revoked ? "restoreEntry" : "undoEntry"]);
     toggle.id = "feedback-toggle";
     toggle.onclick = () => void run(toggleFeedback);
     bar.append(toggle);
@@ -215,7 +205,7 @@ function feedbackBar() {
     bar.setAttribute("role", "status");
     bar.dataset.tone = "warn";
     bar.append(icon("info"), el("span", "feedback-text", t.feedbackUnverified));
-    const view = el("button", "feedback-action", t.viewRecord);
+    const view = ntButton("text", t.viewRecord);
     view.id = "feedback-view";
     view.onclick = () => {
       const goalId = viewFeedback!.goalId;
@@ -235,7 +225,7 @@ function feedbackBar() {
     bar.dataset.tone = "success";
     bar.setAttribute("role", "status");
     bar.append(icon("check"), el("span", "", t.completedNotice));
-    const view = el("button", "", t.viewCompleted);
+    const view = ntButton("text", t.viewCompleted);
     view.id = "view-completed";
     view.onclick = () => {
       const goalId = notice!.goalId;
@@ -269,7 +259,7 @@ async function toggleFeedback() {
   feedback = updated;
   await refresh();
   if (feedback) scheduleFeedbackExpiry();
-  if (refocus && feedback) document.getElementById("feedback-toggle")?.focus({ preventScroll: true });
+  if (refocus && feedback) focusControl(document.getElementById("feedback-toggle"));
 }
 
 function confirmBasis(source: Board, goalId: string) {
@@ -439,7 +429,10 @@ function quickEntry(goal: Goal, score: Score, place: "regular" | "focus" = "focu
   const regular = place === "regular";
   const symbol = regular && goal.progress.kind === "latest" ? "pencil" : "plus";
   const caption = goal.progress.kind === "latest" ? t.quickUpdate : t.quickLog;
-  const quick = el("button", "quick-entry", icon(symbol), regular ? el("span", "", caption) : label);
+  // An ordinary card has a compact, sometimes icon-only hit area. Keep its
+  // accessible name even on hosts predating nt-button's aria-label support.
+  const quick = regular ? el("button", "", icon(symbol), el("span", "", caption)) : ntButton("filled", icon(symbol), label);
+  quick.className = "quick-entry";
   const accessible = `${label} · ${goal.name}`;
   quick.id = `quick-${goal.id}`;
   quick.setAttribute("aria-label", accessible);
@@ -491,7 +484,8 @@ function tile(card: OverviewCard) {
 }
 
 function confirmButton(goal: Goal, regular = false) {
-  const button = el("button", "goal-confirm", icon("check"), el("span", "", regular ? t.quickConfirm : t.complete));
+  const button = regular ? el("button", "", icon("check"), el("span", "", t.quickConfirm)) : ntButton("filled", icon("check"), t.complete);
+  button.className = "goal-confirm";
   button.id = `confirm-${goal.id}`;
   button.setAttribute("aria-label", `${t.complete} · ${goal.name}`);
   if (regular) button.title = t.complete;
@@ -557,7 +551,10 @@ function focusTile(card: OverviewCard) {
   const stack = el("div", "tile-stack", face);
   if (confirmable(board, goal, view.evaluation)) stack.append(confirmButton(goal));
   else if (next) stack.append(stepButton(next, "focus"));
-  if (quick) stack.append(quick);
+  if (quick) {
+    if (stack.childElementCount > 1) quick.setAttribute("variant", "text");
+    stack.append(quick);
+  }
   return el("div", "focus-goal", el("nt-card", "", stack));
 }
 
@@ -587,13 +584,15 @@ for (const query of [wideOverview, shortOverview]) query.addEventListener("chang
 });
 
 function reviewAction(wide: boolean) {
-  const button = el("button", "review-action", icon("calendar"), el("span", "", wide ? t.goalReview : t.quickReview));
+  const button = wide ? ntButton("tonal", icon("calendar"), el("span", "", t.goalReview)) :
+    el("button", "", icon("calendar"), el("span", "", t.quickReview));
+  button.className = "review-action";
   button.id = wide ? "goalReview-wide" : "goalReview";
   button.setAttribute("aria-label", t.goalReview);
   button.title = t.goalReview;
   button.onclick = () => void run(async () => {
     try { await showReview(t.goalReview); }
-    finally { main.querySelector<HTMLElement>(".review-action")?.focus({ preventScroll: true }); }
+    finally { focusControl(main.querySelector(".review-action")); }
   });
   return button;
 }
@@ -601,12 +600,13 @@ function reviewAction(wide: boolean) {
 function statusFilter(counts: Record<Filter, number>) {
   const wide = nt.context.layout === "wide";
   const wrapper = el("div", "status-filter");
-  const status = document.createElement("select");
+  const status = el("nt-select") as NtSelect;
   status.id = "goal-filter";
   status.setAttribute("aria-label", t.goalStatus);
   for (const key of Object.keys(counts) as Filter[]) {
-    status.add(new Option(`${t[key]} · ${counts[key]}`, key, false, filter === key));
+    status.append(new Option(`${t[key]} · ${counts[key]}`, key));
   }
+  status.value = filter;
   status.hidden = wide;
   const choose = (next: Filter) => {
     if (filter === next) return;
@@ -660,12 +660,13 @@ function searchableList(section: HTMLElement, cards: OverviewCard[], tools: List
   search.placeholder = t.searchGoal;
   search.setAttribute("aria-label", t.searchGoal);
   search.value = tools.query;
-  const sort = document.createElement("select");
+  const sort = el("nt-select") as NtSelect;
   sort.id = "goal-sort";
   sort.setAttribute("aria-label", t.sortGoals);
   for (const [key, text] of [["default", t.defaultOrder], ["due", t.dueFirst], ["name", t.name]]) {
-    sort.add(new Option(text, key, false, tools.order === key));
+    sort.append(new Option(text, key));
   }
+  sort.value = tools.order;
   const clear = el("button", "", icon("x"));
   clear.id = "goal-clear";
   clear.title = t.clearSearch;
@@ -698,7 +699,7 @@ function searchableList(section: HTMLElement, cards: OverviewCard[], tools: List
 
 function overview() {
   const wide = nt.context.layout === "wide";
-  const create = action("create", "plus", () => void run(() => edit()), "");
+  const create = action("create", "plus", () => void run(() => edit()), "filled");
   if (!board.goals.length) {
     const empty = el("nt-empty", "", el("span", "empty-title", t.empty));
     empty.setAttribute("role", "status");
@@ -725,7 +726,7 @@ function overview() {
       };
       heading.append(toggle);
     }
-    section.append(el("section", "up-next", heading, el("nt-card", "", list)));
+    section.append(el("nt-card", "up-next", heading, list));
     arrangeSteps(section);
   }
   const status = statusFilter(counts);
@@ -819,7 +820,7 @@ async function entryDialog(goalId: string, resultId: string | null, entryId?: st
   const target = document.getElementById(opener) ?? document.getElementById(`goal-${goalId}`) ??
     main.querySelector<HTMLElement>(".primary") ?? main;
   window.scrollTo(0, offset);
-  target.focus({ preventScroll: true });
+  focusControl(target);
   if (target !== main) target.scrollIntoView({ block: "nearest" });
 }
 
@@ -832,7 +833,7 @@ function focusEntry(goalId: string, id: string, control: string, offset: number)
   }
   const target = document.getElementById(control) ?? document.getElementById(`entry-${id}`) ?? document.getElementById("recent");
   window.scrollTo(0, offset);
-  (target ?? main).focus({ preventScroll: true });
+  focusControl(target ?? main);
   target?.scrollIntoView({ block: "nearest" });
 }
 
@@ -859,7 +860,8 @@ function recentEntries(goal: Goal, items: Result[], rows: Entry[]) {
     if (!goal.summary) {
       const controls = el("div", "actions");
       function button(key: TextKey, fn: () => Promise<void>) {
-        const button = el("button", "row-action", key === "editEntry" ? t.edit : t[key]);
+        const button = ntButton("text", key === "editEntry" ? t.edit : t[key]);
+        button.className = "row-action";
         button.id = `${key}-${row.id}`;
         button.setAttribute("aria-label", `${t[key]} · ${time} · ${shortName(value)}`);
         button.onclick = () => void run(fn);
@@ -928,7 +930,7 @@ function recovery(item: PendingCreate, primary = false) {
     board.deleted.has(taskId) ? t.createUndone : t.checkCreation;
   const buttons = el("div", "actions");
   function control(key: TextKey, action: "dismiss" | "link" | "cleanup") {
-    const button = el("button", "row-action", t[key]);
+    const button = ntButton(action === "dismiss" ? "danger" : "text", el("span", "", t[key]));
     button.id = `${key}-${item.operationId}`;
     button.onclick = () => void run(async () => {
       if (action === "dismiss" && !await ui.confirm(t.dismissPrompt)) return;
@@ -946,7 +948,8 @@ function recovery(item: PendingCreate, primary = false) {
   }
   if (primary) {
     // Never turn discarding a recovery journal into the recommended action.
-    if (conflict) buttons.prepend(command("retry", "rotate-ccw", () => void refresh()));
+    if (conflict) buttons.prepend(action("retry", "rotate-ccw", () => void refresh()));
+    buttons.firstElementChild?.removeAttribute("variant");
     buttons.firstElementChild?.classList.add("primary");
   }
   const notice = el("section", "recovery", el("strong", "", label || t.createTask), el("p", "basis", hint), buttons);
@@ -995,7 +998,8 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, tot
   if (health?.phase === "active") showAdvice(healthText, row, progress, score, board.clock.day, goal.due, item.due);
 
   function control(key: TextKey, onClick: () => void) {
-    const button = el("button", `row-action ${key}`, t[key]);
+    const button = ntButton(key === "deleteResult" ? "danger" : key === "logEntry" || key === "mark" ? "tonal" : "text", t[key]);
+    button.className = `row-action ${key}`;
     button.id = `${key}-${id}`;
     button.setAttribute("aria-label", `${t[key]} · ${shortName(item.title)}`);
     button.onclick = onClick;
@@ -1129,10 +1133,10 @@ function locate(id: string) {
 }
 
 function resultCleanupNotice(cleanup: Board["resultCleanup"][number]) {
-  const retry = command("retryResult", "rotate-ccw", () => void run(async () => {
+  const retry = action("retryResult", "rotate-ccw", () => void run(async () => {
     try { await store.retryResultRemoval(cleanup.goalId, cleanup.id); }
     finally { await refresh(); }
-  }));
+  }), "filled");
   retry.classList.add("primary");
   return el("div", "alert", t.resultCleanup, retry);
 }
@@ -1173,7 +1177,7 @@ function details(goal: Goal) {
   const previous = board.focus, pinned = previous?.goalId === goal.id;
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const more = command("more", "ellipsis");
-  const header = el("header", "", command("back", "chevron-left", back), more);
+  const header = el("header", "", action("back", "chevron-left", back), more);
   const body = el("div", "detail-body", detailHeading(goal, status));
   if (pinned) body.querySelector(".status")!.append(el("span", "focus-hint", ` · ${t.focused}`));
   const page = el("section", "detail", header, el("nt-card", "", body));
@@ -1196,18 +1200,18 @@ function details(goal: Goal) {
     }
   } else panel.append(el("p", "basis", legacy?.result ?? (suppress ? t.incomplete : t.unconfigured)));
 
-  function change(key: Transition, symbol: string) {
-    return command(key, symbol, () => void run(async () => {
+  function change(key: Transition, symbol: string, menu = true) {
+    return (menu ? command : action)(key, symbol, () => void run(async () => {
       if (key === "archive" && !goal.summary) return freeze("archive");
       await store.save(transition(goal, key, Date.now(), items), goal);
       await refresh();
     }));
   }
   const add = () => command("addResult", "plus", () => void run(() => resultDialog(goal.id)));
-  const log = () => command(isNumeric(mode) ? entryAction(mode, entries) : "recordProgress", "plus",
-    () => void run(() => entryDialog(goal.id, null)), "logEntry");
-  const create = () => command("createTask", "plus", () => void run(() => newTask(goal.id)));
-  const link = () => command("linkTask", "link", () => void run(() => linkDialog(goal.id)));
+  const log = () => action(isNumeric(mode) ? entryAction(mode, entries) : "recordProgress", "plus",
+    () => void run(() => entryDialog(goal.id, null)), "text", "logEntry");
+  const create = () => (primary === "addTask" ? command : action)("createTask", "plus", () => void run(() => newTask(goal.id)));
+  const link = () => (primary === "addTask" ? command : action)("linkTask", "link", () => void run(() => linkDialog(goal.id)));
   const summary = el("div", "snapshot");
   if (goal.summary) {
     summary.id = "snapshot";
@@ -1226,6 +1230,7 @@ function details(goal: Goal) {
   let suggestion: HTMLElement | undefined;
   function highlight(control: HTMLElement) {
     control.classList.add("primary");
+    control.removeAttribute("variant");
     panel.append(control);
   }
   if (typeof primary === "object") {
@@ -1241,20 +1246,20 @@ function details(goal: Goal) {
     case "retry": {
       const reason = invisible ? `${t.hiddenTask} · ${board.readError ? t.readError : t.unavailable}` : t.checkData;
       panel.append(el("p", "step-hint alert", reason));
-      highlight(command("retry", "rotate-ccw", () => void refresh()));
+      highlight(action("retry", "rotate-ccw", () => void refresh()));
       break;
     }
-    case "restore": highlight(change("restore", "rotate-ccw")); break;
-    case "resume": highlight(change("resume", "play")); break;
+    case "restore": highlight(change("restore", "rotate-ccw", false)); break;
+    case "resume": highlight(change("resume", "play", false)); break;
     case "viewSummary": {
-      const show = command(summaryExpanded ? "collapseSummary" : "viewSummary", "file-text", () => {
+      const show = action(summaryExpanded ? "collapseSummary" : "viewSummary", "file-text", () => {
         summaryExpanded = !summaryExpanded;
         if (summaryExpanded && goal.status === "completed") {
           window.setTimeout(() => { celebrateId = undefined; }, 320);
         }
         draw();
         if (summaryExpanded) locate("snapshot");
-      }, "viewSummary");
+      }, "filled", "viewSummary");
       show.setAttribute("aria-expanded", String(summaryExpanded));
       show.setAttribute("aria-controls", "snapshot");
       highlight(show);
@@ -1262,7 +1267,7 @@ function details(goal: Goal) {
     }
     case "complete":
       panel.append(el("span", "met", t.readyPending));
-      highlight(command("complete", "check", () => void run(async () => {
+      highlight(action("complete", "check", () => void run(async () => {
         const result = await confirmGoalFlow(goal.id);
         if (result === "cancelled") return;
         if (result === "changed") {
@@ -1276,14 +1281,14 @@ function details(goal: Goal) {
         summaryExpanded = false;
         celebrateId = goal.id;
         await refresh();
-        document.getElementById("viewSummary")?.focus({ preventScroll: true });
+        focusControl(document.getElementById("viewSummary"));
       })));
       if (isNumeric(mode)) panel.append(log());
       break;
-    case "setProgress": highlight(command("setProgress", "pencil", () => void run(() => edit(goal, true)))); break;
+    case "setProgress": highlight(action("setProgress", "pencil", () => void run(() => edit(goal, true)))); break;
     case "recordProgress": case "updateValue": highlight(log()); break;
-    case "addResult": highlight(add()); break;
-    case "linkRepeat": highlight(command("linkRepeat", "link", () => void run(() => linkDialog(goal.id)))); break;
+    case "addResult": highlight(action("addResult", "plus", () => void run(() => resultDialog(goal.id)))); break;
+    case "linkRepeat": highlight(action("linkRepeat", "link", () => void run(() => linkDialog(goal.id)))); break;
     case "openTask": {
       const open = stepButton(next!);
       // Keep the one-tap native shortcut. In a composite, place the actual
@@ -1296,7 +1301,7 @@ function details(goal: Goal) {
       highlight(open);
       break;
     }
-    case "viewTasks": highlight(command("viewTasks", "chevron-down", () => locate("linked-tasks"))); break;
+    case "viewTasks": highlight(action("viewTasks", "chevron-down", () => locate("linked-tasks"))); break;
     case "addTask": {
       const trigger = command("addTask", "plus");
       highlight(trigger);
@@ -1547,8 +1552,7 @@ function draw() {
     if (focusId.startsWith("goal-filter") && (!target || !target.getClientRects().length)) {
       target = document.getElementById(nt.context.layout === "wide" ? `goal-filter-${filter}` : "goal-filter");
     }
-    if (target?.matches("input, button, select, [tabindex='-1']")) target.focus({ preventScroll: true });
-    else main.focus({ preventScroll: true }); // nt-button has a closed, non-delegating shadow root.
+    focusControl(target ?? main);
   }
 }
 
@@ -1585,7 +1589,7 @@ const refresh = boardReader((snapshot, error) => {
     const target = document.getElementById(returnSpot.id) ?? main;
     if (selected) reveal(target);
     window.scrollTo(0, returnSpot.offset);
-    target.focus({ preventScroll: true });
+    focusControl(target);
     if (target !== main) target.scrollIntoView({ block: "nearest" });
     returnSpot = undefined;
   }

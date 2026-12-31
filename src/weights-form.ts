@@ -1,4 +1,4 @@
-import { el } from "./dom";
+import { el, type NtSelect } from "./dom";
 import { isResult, same, type Goal, type RosterEdit } from "./goals";
 import { boardReader, connect, dialogArgs, errorKey, loadBoard, store, ui, type Board } from "./host";
 import { inputsFor, validId } from "./links";
@@ -27,7 +27,7 @@ const en: typeof zh = {
 type Message = { [K in keyof typeof zh]: typeof zh[K] extends string ? K : never }[keyof typeof zh];
 const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
-const selector = document.querySelector<HTMLSelectElement>("#weight-mode")!;
+const selector = document.querySelector<NtSelect>("#weight-mode")!;
 const save = node("weight-save"), cancel = node("weight-cancel"), error = node("weight-error");
 const previewBar = node("weight-preview");
 const raw = dialogArgs();
@@ -112,9 +112,9 @@ function draw() {
   document.title = t.weights;
   node("weight-goal").textContent = owner?.name ?? (unavailable ? "" : t.loading);
   node("weight-label").textContent = t.weights;
-  selector.options[0].text = t.equalMode;
-  selector.options[1].text = t.customMode;
-  selector.disabled = pending || saved;
+  selector.setAttribute("aria-label", t.weights);
+  selector.querySelectorAll("option").forEach(option => { option.text = option.value === "equal" ? t.equalMode : t.customMode; });
+  selector.toggleAttribute("disabled", pending || saved);
   cancel.textContent = saved || unavailable ? t.close : t.cancel;
   cancel.toggleAttribute("disabled", pending);
   save.textContent = pending ? t.saving : !edit ? t.save : "add" in edit ? t.addSave : t.removeSave;

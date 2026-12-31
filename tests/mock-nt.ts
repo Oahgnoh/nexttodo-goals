@@ -261,9 +261,92 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       :host([variant=tonal]) button { color:var(--nt-on-primary-container); background:var(--nt-primary-container) }
       :host(:is([variant=text],[variant=danger])) button { padding:0 14px; color:var(--nt-primary); background:none }
       :host([variant=danger]) button { color:var(--nt-error) } button:disabled { opacity:.45 }
-    </style><button><slot></slot></button>`, ["disabled"], (host, root) => {
-      root.querySelector("button")!.disabled = host.hasAttribute("disabled");
+      button:focus-visible { outline:2px solid var(--nt-primary); outline-offset:2px }
+    </style><button><slot></slot></button>`, ["disabled", "aria-label"], (host, root) => {
+      const button = root.querySelector("button")!;
+      button.disabled = host.hasAttribute("disabled");
+      if (host.hasAttribute("aria-label")) button.setAttribute("aria-label", host.getAttribute("aria-label")!);
+      else button.removeAttribute("aria-label");
     });
+  component("nt-chip", `
+    <style>:host{display:inline-flex}button{min-width:0;flex:auto;border:0;border-radius:var(--nt-radius-button);
+      padding:0 14px;font:inherit;color:var(--nt-text);background:var(--nt-surface-container)}
+      :host([selected]) button{background:var(--nt-primary-container);color:var(--nt-on-primary-container)}</style>
+    <button><slot></slot></button>`, ["selected", "disabled"], (host, root) => {
+      const button = root.querySelector("button")!;
+      button.disabled = host.hasAttribute("disabled");
+      button.setAttribute("aria-pressed", String(host.hasAttribute("selected")));
+    });
+  component("nt-progress", `
+    <style>:host{display:block;height:6px}div{height:100%;border-radius:var(--nt-radius-button);background:var(--nt-press)}
+      .fill{background:var(--nt-primary);transition:width .3s}@media(prefers-reduced-motion:reduce){.fill{transition:none}}</style>
+    <div role="progressbar"><div class="fill"></div></div>`, ["value", "max"], (host, root) => {
+      const max = Number(host.getAttribute("max")) || 1;
+      const value = Math.max(0, Math.min(max, Number(host.getAttribute("value")) || 0));
+      root.querySelector<HTMLElement>(".fill")!.style.width = `${100 * value / max}%`;
+    });
+  component("nt-badge", `<style>:host{display:inline-flex;padding:2px 8px;font-size:13px}</style><slot></slot>`);
+  component("nt-row", `
+    <style>:host{display:block} .row{display:flex;align-items:center;min-height:52px;box-sizing:border-box;padding:8px var(--nt-space);gap:12px}
+      .copy{flex:1;min-width:0}small{display:block;color:var(--nt-text-variant)}:host([chevron]) .row:after{content:'›'}</style>
+    <div class="row"><div class="copy"><slot></slot><small><slot name="sub"></slot></small></div><slot name="end"></slot></div>`, ["clickable"], (host, root) => {
+      const row = root.querySelector<HTMLElement>(".row")!;
+      row.tabIndex = host.hasAttribute("clickable") ? 0 : -1;
+      if (host.hasAttribute("clickable")) row.setAttribute("role", "button");
+      host.onkeydown = event => {
+        if (host.hasAttribute("clickable") && ["Enter", " "].includes(event.key)) { event.preventDefault(); host.click(); }
+      };
+    });
+  customElements.define("nt-switch", class extends HTMLElement {
+    static observedAttributes = ["checked", "disabled"];
+    get checked() { return this.hasAttribute("checked"); }
+    set checked(value: boolean) { this.toggleAttribute("checked", value); }
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:inline-flex;align-items:center;gap:12px}button{width:48px;height:28px}</style>
+        <slot></slot><button role="switch"></button>`;
+      this.shadowRoot!.querySelector("button")!.onclick = () => {
+        this.checked = !this.checked;
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+    }
+    connectedCallback() { this.attributeChangedCallback(); }
+    attributeChangedCallback() {
+      const button = this.shadowRoot!.querySelector("button")!;
+      button.setAttribute("aria-checked", String(this.checked));
+      button.disabled = this.hasAttribute("disabled");
+    }
+  });
+  // A local picker stands in for the host's menu. Only the documented value,
+  // disabled, focus and change contract crosses the component boundary.
+  customElements.define("nt-select", class extends HTMLElement {
+    static observedAttributes = ["value", "disabled", "aria-label"];
+    get value() { return this.getAttribute("value") ?? ""; }
+    set value(value: string) { this.setAttribute("value", value); }
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open", delegatesFocus: true }).innerHTML = `<style>:host{display:inline-flex}
+        select{flex:auto;min-width:0;height:48px;font:inherit;padding:0 14px;border:1px solid var(--nt-outline-variant);
+        background:var(--nt-group);color:var(--nt-text);border-radius:var(--nt-radius-small)}</style><select></select>`;
+      const select = this.shadowRoot!.querySelector("select")!;
+      select.onchange = () => {
+        this.value = select.value;
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      new MutationObserver(() => this.syncOptions()).observe(this, { childList: true, subtree: true, characterData: true });
+    }
+    connectedCallback() { this.syncOptions(); }
+    syncOptions() {
+      this.shadowRoot!.querySelector("select")!.replaceChildren(...[...this.querySelectorAll("option")].map(o => o.cloneNode(true)));
+      this.attributeChangedCallback();
+    }
+    attributeChangedCallback() {
+      const select = this.shadowRoot!.querySelector("select")!;
+      select.value = this.value;
+      select.disabled = this.hasAttribute("disabled");
+      select.setAttribute("aria-label", this.getAttribute("aria-label") ?? "");
+    }
+  });
   for (const name of ["nt-icon", "nt-glyph"]) {
     component(name, `<style>:host { display:inline-flex; vertical-align:middle }</style><span></span>`, ["size"], (host, root) => {
       const icon = root.querySelector("span")!;

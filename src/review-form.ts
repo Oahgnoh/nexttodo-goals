@@ -1,5 +1,5 @@
 import { version } from "../plugin.json";
-import { el, icon } from "./dom";
+import { el, focusControl, icon } from "./dom";
 import { same } from "./goals";
 import { boardReader, connect, errorKey, loadBoard, ui, type Board } from "./host";
 import { periodRange, shiftDay, validDay } from "./periods";
@@ -11,7 +11,7 @@ import "./review.css";
 
 const main = document.querySelector("main")!;
 const node = (name: string) => document.getElementById(`review-${name}`)!;
-const button = (name: string) => node(name) as HTMLButtonElement;
+const button = node;
 const note = node("note") as HTMLTextAreaElement, step = node("step") as HTMLTextAreaElement;
 const scope = node("export-scope") as HTMLSelectElement;
 const units = ["week", "month", "year"] as const;
@@ -44,18 +44,16 @@ function invalidate() {
 }
 function controls() {
   const blocked = busy || reading || !report;
-  for (const key of [...units, "prev", "next", "current", "date"]) button(key).disabled = blocked;
-  if (board && report) {
-    button("next").disabled ||= report.period.to >= board.clock.day;
-    button("prev").disabled ||= report.period.from <= "0001-01-01";
-  }
+  for (const key of [...units, "current", "date"]) button(key).toggleAttribute("disabled", blocked);
+  button("next").toggleAttribute("disabled", blocked || !board || !report || report.period.to >= board.clock.day);
+  button("prev").toggleAttribute("disabled", blocked || !report || report.period.from <= "0001-01-01");
   note.disabled = step.disabled = !journalPeriod || baseline === null;
   note.readOnly = step.readOnly = busy || reading || !report;
-  button("write").disabled = note.disabled || note.readOnly;
-  button("save").disabled = blocked || conflicted || !dirty() || baseline === null;
-  button("reload").disabled = button("close").disabled = busy;
+  button("write").toggleAttribute("disabled", note.disabled || note.readOnly);
+  button("save").toggleAttribute("disabled", blocked || conflicted || !dirty() || baseline === null);
+  for (const key of ["reload", "close"]) button(key).toggleAttribute("disabled", busy);
   scope.disabled = blocked;
-  button("export").disabled = blocked || !scope.value || !!file;
+  button("export").toggleAttribute("disabled", blocked || !scope.value || !!file);
   button("download").hidden = !file;
   if (dirty() && !dropBack) dropBack = ui.onBack(() => { dropBack = undefined; void close(); });
   if (!dirty() && dropBack) { dropBack(); dropBack = undefined; }
@@ -186,7 +184,7 @@ function draw() {
   const list = node("goals"), stats = node("stats");
   const selection = scope.value;
   scope.replaceChildren(new Option(t.select, ""));
-  for (const key of units) button(key).setAttribute("aria-pressed", String(unit === key));
+  for (const key of units) button(key).toggleAttribute("selected", unit === key);
   button("more").hidden = true;
   if (!report) {
     node("legend").hidden = true;
@@ -339,7 +337,7 @@ async function prepare() {
     name: `goals-${period.unit}-${period.from}-${period.to}.json` };
   message(t.ready(expected.goals.length));
   controls();
-  button("download").focus();
+  focusControl(button("download"), { preventScroll: false });
 }
 
 async function download() {
@@ -356,7 +354,7 @@ async function download() {
     await result;
     message(t.requested);
   } catch (error) { message(errorKey(error) === "unsupported" ? common.unsupported : t.notSaved, true); }
-  finally { busy = false; controls(); button("export").focus({ preventScroll: true }); }
+  finally { busy = false; controls(); focusControl(button("export")); }
 }
 
 note.maxLength = limits.note;

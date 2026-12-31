@@ -25,9 +25,9 @@ export function taskList(t: typeof strings.zh, refs: References & { clock: { day
   const tabs = el("nav", "tabs");
   tabs.setAttribute("aria-label", t.taskList);
   for (const key of filters) {
-    const tab = el("button", "tab", t[key]);
+    const tab = el("nt-chip", "tab", t[key]);
     tab.id = `tasks-${key}`;
-    tab.setAttribute("aria-pressed", String(key === selection));
+    tab.toggleAttribute("selected", key === selection);
     tab.onclick = () => actions.filter(key);
     tabs.append(tab);
   }

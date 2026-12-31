@@ -12,17 +12,8 @@ main nt-card { display: block; margin: 0; }
 .detail-value { color: var(--signal-text); font-size: var(--value-size); font-weight: 600; }
 .detail-result { padding-top: var(--half); border-top: 1px solid var(--line); font-size: var(--body-size); }
 .detail-actions { flex-wrap: wrap; margin-top: var(--quarter); }
-.detail-button {
-  display: inline-flex; gap: .3rem; justify-content: center; align-items: center; flex: 1 1 auto;
-  min-height: 44px; min-width: 44px; max-width: 100%; padding: var(--half) var(--inset); cursor: pointer; white-space: normal;
-  color: var(--nt-primary); border: 1px solid var(--line); border-radius: var(--control-radius);
-  background: none; font: inherit; font-size: var(--body-size); font-weight: 600; box-shadow: none;
-}
-#detail-log-entry { background: var(--accent-wash); color: var(--nt-primary); border-color: transparent; }
-.detail-button:hover, #detail-log-entry:hover { border-color: var(--nt-primary); }
-.detail-button:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
-.detail-button:active { opacity: .75; }
+.detail-actions nt-button { flex: 1 1 auto; }
 @media (min-width: 40rem) {
   .detail-actions { justify-content: end; }
-  .detail-button { flex: none; padding-inline: 1rem; }
+  .detail-actions nt-button { flex: none; }
 }

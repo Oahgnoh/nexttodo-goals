@@ -2,6 +2,7 @@ import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type B
 import { canCount, eligible, type Link } from "./links";
 import { TaskGuide } from "./task-guide";
 import { linkStrings, type LinkText } from "./link-strings";
+import type { NtSelect } from "./dom";
 import "./style.css";
 import "./link-form.css";
 
@@ -11,7 +12,7 @@ const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
 const goal = document.querySelector<HTMLSelectElement>("#link-goal")!;
 const result = document.querySelector<HTMLSelectElement>("#link-result")!;
-const role = document.querySelector<HTMLSelectElement>("#link-role")!;
+const role = document.querySelector<NtSelect>("#link-role")!;
 const save = node("link-save"), remove = node("unlink"), cancel = node("link-cancel"), retry = node("link-retry");
 const request = linkRequest();
 const guide = new TaskGuide(node("link-help"), render);
@@ -25,7 +26,7 @@ const slot = ({ goalId, resultId }: Place) => JSON.stringify([goalId, resultId])
 let loadError: LinkText | undefined;
 let issue: LinkText | undefined;
 let reading = false, dirty = false, pending = false, saved = false;
-let lastControl = goal;
+let lastControl: HTMLElement = goal;
 
 function same(a?: Destination, b?: Destination) {
   return a?.goalId === b?.goalId && a?.resultId === b?.resultId && a?.role === b?.role;
@@ -61,9 +62,9 @@ function text(id: string, value = "") {
   element.hidden = !value;
 }
 
-function showSelect(control: HTMLSelectElement, show: boolean) {
+function showSelect(control: HTMLElement, show: boolean) {
   control.hidden = !show;
-  control.labels![0].hidden = !show;
+  main.querySelector<HTMLLabelElement>(`label[for="${control.id}"]`)!.hidden = !show;
 }
 
 function render() {
@@ -152,10 +153,11 @@ function render() {
     (original?.role === "count" && slot(original) === slot(place))));
   showSelect(role, countable);
   role.replaceChildren(new Option(t.action, "action"));
-  if (countable) role.add(new Option(t.count, "count"), 0);
+  if (countable) role.prepend(new Option(t.count, "count"));
   const selected = countable ? roles.get(slot(place)) ?? "count" : "action";
   role.value = selected;
-  role.disabled = pending || !countable;
+  role.setAttribute("aria-label", t.role);
+  role.toggleAttribute("disabled", pending || !countable);
   if (first) {
     guide.show(owner, data, pending || reading, task);
     if (!guide.choice) { node("link-preview").hidden = true; return; }

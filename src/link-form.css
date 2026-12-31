@@ -23,5 +23,5 @@
 #unlink { margin-inline-end: auto; }
 @media (min-height: 460px) {
   #link-form footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }
-  #link-form :is(select, #link-error) { scroll-margin-block-end: 7rem; }
+  #link-form :is(select, nt-select, #link-error) { scroll-margin-block-end: 7rem; }
 }

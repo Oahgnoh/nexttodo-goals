@@ -6,6 +6,7 @@ import { connect, dialogArgs, errorKey, loadBoard, newId, store, ui } from "./ho
 import { inputsFor, validId } from "./links";
 import { measure, type Score } from "./progress";
 import { periodText } from "./period-view";
+import { ntButton } from "./dom";
 import "./style.css";
 import "./entry-form.css";
 
@@ -23,7 +24,7 @@ const current = document.getElementById("entry-current")!;
 const preview = document.getElementById("entry-preview")!;
 const forecast = document.getElementById("entry-forecast")!;
 const hint = document.getElementById("entry-hint")!;
-const fill = forecast.querySelector<HTMLElement>(".fill")!;
+const bar = forecast.querySelector("nt-progress")!;
 const pickDay = document.querySelector<HTMLButtonElement>("#pick-day")!;
 const pickTime = document.querySelector<HTMLButtonElement>("#pick-time")!;
 const error = document.getElementById("entry-error")!;
@@ -113,7 +114,7 @@ function updatePreview() {
     document.getElementById("entry-target")!.textContent = `${period ? t.lifetime + " · " : ""}${t.targetValue} ${score.total} ${mode.unit}`;
     document.getElementById("entry-quantity")!.textContent = `${before.current} → ${score.current} ${mode.unit}`;
     document.getElementById("entry-percent")!.textContent = `${before.percent}% → ${score.percent}%`;
-    fill.style.width = `${score.percent}%`;
+    bar.setAttribute("value", String(score.percent));
     document.getElementById("entry-period")!.textContent = periodText(t, mode, score, false);
     hint.textContent = superseded ? (before.current === score.current ? t.earlier : t.notLatest) :
       !request?.resultId && score.achieved ? t.wouldReach : "";
@@ -128,9 +129,7 @@ function updatePreview() {
 function showPresets() {
   presets.replaceChildren();
   if (target && !previous) for (const value of increments(target.mode)) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = `+${value}`;
+    const button = ntButton("tonal", `+${value}`);
     button.setAttribute("aria-label", `+${value} ${target.mode.unit}`);
     button.onclick = () => {
       if (busy || saved) return;
@@ -173,7 +172,7 @@ function render() {
   save.toggleAttribute("disabled", !!busy);
   cancel.toggleAttribute("disabled", busy === "saving" || busy === "picking");
   for (const input of [amount, day, time, note]) input.readOnly = !!busy || saved;
-  for (const button of fields.querySelectorAll("button")) button.disabled = !!busy || saved;
+  for (const button of fields.querySelectorAll("button, nt-button")) button.toggleAttribute("disabled", !!busy || saved);
 }
 
 function clearIssue() {

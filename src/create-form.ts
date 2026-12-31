@@ -3,6 +3,7 @@ import { TaskGuide } from "./task-guide";
 import { validDay } from "./goals";
 import { codeOf } from "./creation";
 import { createStrings, type CreateText } from "./create-strings";
+import type { NtSelect } from "./dom";
 import "./style.css";
 import "./create-form.css";
 
@@ -14,7 +15,7 @@ const main = document.querySelector("main")!;
 const title = document.querySelector<HTMLInputElement>("#task-title")!;
 const pickFolder = document.querySelector<HTMLButtonElement>("#pick-folder")!;
 const folder = document.querySelector<HTMLElement>("#task-folder")!;
-const role = document.querySelector<HTMLSelectElement>("#task-role")!;
+const role = document.querySelector<NtSelect>("#task-role")!;
 const roleHelp = document.querySelector<HTMLElement>("#role-help")!;
 const due = document.querySelector<HTMLInputElement>("#task-due")!;
 const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
@@ -93,8 +94,9 @@ function render() {
     node.toggleAttribute("disabled", submitting || saved || blocked || loading);
   }
   const kind = destination?.result?.progress.kind ?? destination?.parent.progress?.kind;
-  role.hidden = role.labels![0].hidden = !destination?.countable;
-  role.disabled = role.hidden || submitting || saved || blocked || loading;
+  role.hidden = document.querySelector<HTMLLabelElement>('label[for="task-role"]')!.hidden = !destination?.countable;
+  if (role.hidden) role.toggleAttribute("disabled", true);
+  role.setAttribute("aria-label", t.role);
   if (role.hidden) role.value = "action";
   roleHelp.hidden = !kind;
   roleHelp.textContent = kind === "frequency" ? t.repeat : kind === "results" ? t.root : kind === "milestone" ? t.manual :

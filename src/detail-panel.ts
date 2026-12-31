@@ -7,7 +7,7 @@ import { periodText } from "./period-view";
 import { progressTone } from "./health-view";
 import type { Score } from "./progress";
 import { strings } from "./strings";
-import { el, icon } from "./dom";
+import { el, focusControl, icon, ntButton, progressBar } from "./dom";
 import "./detail.css";
 
 const main = document.querySelector("main")!;
@@ -102,7 +102,7 @@ async function open(link: Link, log: boolean) {
         }
       }
       if (after && after.task.id === link.taskId && samePosition(after.link, link)) {
-        document.getElementById("detail-log-entry")?.focus({ preventScroll: true });
+        focusControl(document.getElementById("detail-log-entry"));
       }
     } else await nt.ui.go("page", { id: "goals", item: link.goalId });
   } catch (error) {
@@ -124,6 +124,11 @@ function draw() {
   const summary = el("div", "detail-progress", el("span", "", `${state} · ${t.progress}`), el("strong", "detail-value", progress));
   const body = el("section", "detail-card", heading, summary);
   summary.dataset.tone = progressTone(goal, total);
+  if (goal.progress && !goal.summary?.legacy && total.state === "ready" && total.percent !== null) {
+    const bar = progressBar(total.percent);
+    body.dataset.tone = summary.dataset.tone;
+    body.append(bar);
+  }
   if (link.resultId !== null) body.append(el("div", "detail-result", result ? `${t.results} · ${result.title}` : t.lostResult));
   const role = link.role === "count" && canCount(goal, result, task) && task.status !== "dropped" ? t.countRole : t.actionRole;
   const period = periodText(t, mode, score, !!goal.summary);
@@ -132,12 +137,12 @@ function draw() {
   body.append(el("div", "detail-basis", result ? `${basis} · ${scoreText(score)}` : basis));
   if (period) body.append(el("div", "detail-period", period));
 
-  const view = el("button", "detail-button", t.viewGoal, icon("chevron-right"));
+  const view = ntButton("text", t.viewGoal, icon("chevron-right"));
   view.id = "view-goal";
   view.onclick = () => void open(link, false);
   const actions = el("div", "detail-actions", view);
   if (logLabel) {
-    const record = el("button", "detail-button", icon("plus"), logLabel);
+    const record = ntButton("tonal", icon("plus"), el("span", "", logLabel));
     record.id = "detail-log-entry";
     record.onclick = () => void open(link, true);
     actions.append(record);
@@ -153,14 +158,14 @@ function draw() {
     const current = `${score.current} / ${score.total} ${mode.unit} · ${score.percent}%`;
     bar.append(icon(entry.revoked ? "rotate-ccw" : "check"),
       el("span", "feedback-text", entry.revoked ? t.feedbackUndone(current) : t.feedbackLogged(value, current)));
-    const toggle = el("button", "feedback-action", t[entry.revoked ? "restoreEntry" : "undoEntry"]);
+    const toggle = ntButton("text", t[entry.revoked ? "restoreEntry" : "undoEntry"]);
     toggle.id = "feedback-toggle";
     toggle.onclick = () => void toggleFeedback();
     bar.append(toggle);
     body.append(bar);
   }
   main.replaceChildren(el("nt-card", "", body));
-  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  if (focus) focusControl(document.getElementById(focus));
 }
 
 const refresh = boardReader(snapshot => {

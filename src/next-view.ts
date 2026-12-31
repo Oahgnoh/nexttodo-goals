@@ -16,7 +16,12 @@ export function actionButton(t: Labels, action: Action, open: () => void, place:
   const title = el("span", "step-title", task.title);
   const meta = el("span", "step-meta", el("span", "step-owner", owner));
   if (when) meta.append(el("span", "step-date", when));
-  const button = el("button", "step", el("span", "step-copy", meta, title), icon("chevron-right"));
+  const copy = el("span", "step-copy", meta, title);
+  const button = place === "panel" ? el("nt-row", "step", copy) : el("button", "step", copy, icon("chevron-right"));
+  if (place === "panel") {
+    button.setAttribute("clickable", "");
+    button.setAttribute("chevron", "");
+  }
   button.dataset.band = band;
   button.id = `step-${task.id}`;
   button.title = `${t.openTask} · ${task.title}`;

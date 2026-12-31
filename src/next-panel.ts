@@ -1,7 +1,7 @@
 import { boardReader, connect, errorKey, openAction, type Board } from "./host";
 import { topActions, type Action } from "./next";
 import { actionButton } from "./next-view";
-import { el } from "./dom";
+import { el, focusControl } from "./dom";
 import { strings } from "./strings";
 import "./surfaces.css";
 import "./next.css";
@@ -32,7 +32,7 @@ function draw() {
   }
   const list = el("div", "steps", ...actions.map(action => actionButton(t, action, () => void open(action), "panel")));
   main.replaceChildren(el("nt-card", "", el("h1", "", t.nextGoals), list));
-  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+  if (focus) focusControl(document.getElementById(focus));
 }
 
 const refresh = boardReader(snapshot => { board = snapshot; draw(); }, true);
