@@ -26,14 +26,6 @@ export type Goal = GoalFields & {
   summary: Summary | null;
 };
 export type Transition = "pause" | "resume" | "archive" | "restore";
-// The language travels with the choice so devices in different locales don't fight over the card.
-export const focusKey = "focus:card";
-export type Focus = { version: 1; goalId: string; language: "zh" | "en" };
-export function isFocus(value: unknown): value is Focus {
-  const f = value as Focus;
-  return !!f && f.version === 1 && validId(f.goalId) && (f.language === "zh" || f.language === "en") && Object.keys(f).length === 3;
-}
-
 function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "unavailable" | "unfinished"): never {
   throw Object.assign(new Error(code), { code });
 }
@@ -162,14 +154,12 @@ function deleting(value: unknown, id: string) {
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
-  async function list(actionsOnly = false, detailTask?: string, includeFocus = false) {
+  async function list(actionsOnly = false, detailTask?: string) {
     // An unlinked detail costs one lookup. A linked one only needs the owner
     // and its task references. Link and journal keys do not encode the owner.
     const position = detailTask && await storage.get(linkPrefix + detailTask);
     const only = detailTask && isLink(position, detailTask) ? position.goalId : undefined;
     const allKeys = detailTask !== undefined && !only ? [] : await storage.keys();
-    const choice = includeFocus && allKeys.includes(focusKey) ? await storage.get(focusKey) : undefined;
-    const focus = isFocus(choice) ? choice : undefined;
     const keys = allKeys.filter(key => (only ? key === prefix + only : key.startsWith(prefix)) || key.startsWith(linkPrefix) ||
       (!actionsOnly && key.startsWith(createPrefix)));
     const records = await Promise.all(keys.map(key => storage.get(key)));
@@ -179,7 +169,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     const invalidLinks = new Set<string>();
     const incomplete = new Set<string>();
     const cleanup: string[] = [];
-    let invalid = choice !== undefined && !focus ? 1 : 0;
+    let invalid = 0;
     records.forEach((record, i) => {
       if (record === undefined) return; // Deleted between keys() and get().
       const key = keys[i];
@@ -209,7 +199,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         invalid++;
       }
     }
-    return { goals, invalid, incomplete, cleanup, links, invalidLinks, creates, ...(includeFocus && { focus }) };
+    return { goals, invalid, incomplete, cleanup, links, invalidLinks, creates };
   }
 
   async function get(id: string): Promise<Goal | undefined> {
@@ -295,36 +285,15 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  function setFocus(goal: Goal, previous: Focus | undefined, language: Focus["language"] | null) {
-    return write(async () => {
-      const next: Focus | undefined = language ? { version: 1, goalId: goal.id, language } : undefined;
-      if (next && (!isFocus(next) || goal.summary || goal.status !== "active" || !same(await get(goal.id), goal))) fail("conflict");
-      if (!next && previous?.goalId !== goal.id) fail("conflict");
-      const actual = await storage.get(focusKey);
-      if (same(actual, next)) return;
-      if (!same(actual, previous)) fail("conflict");
-      try {
-        if (next) await storage.set(focusKey, next);
-        else await storage.remove(focusKey);
-      } catch (error) {
-        if (!same(await storage.get(focusKey), next)) throw error;
-      }
-    });
-  }
-
   // Check ownership before marking a goal for deletion.
   async function ownedRecords(id: string) {
-    const keys = (await storage.keys()).filter(key => key.startsWith(linkPrefix) || key === focusKey);
+    const keys = (await storage.keys()).filter(key => key.startsWith(linkPrefix));
     const rows = await Promise.all(keys.map(key => storage.get(key)));
     const records = new Map<string, Json>();
     rows.forEach((row, i) => {
       const key = keys[i];
-      if (key === focusKey) {
-        if (!isFocus(row) || row.goalId !== id) return;
-      } else {
-        if (!row || typeof row !== "object" || !("goalId" in row) || row.goalId !== id) return;
-        if (!isLink(row, key.slice(linkPrefix.length))) fail("conflict");
-      }
+      if (!row || typeof row !== "object" || !("goalId" in row) || row.goalId !== id) return;
+      if (!isLink(row, key.slice(linkPrefix.length))) fail("conflict");
       records.set(key, row);
     });
     return records;
@@ -356,6 +325,6 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  return { list, get, save, remove, setFocus, saveLink, unlink, linkTarget, checkNoCreate,
+  return { list, get, save, remove, saveLink, unlink, linkTarget, checkNoCreate,
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };
 }

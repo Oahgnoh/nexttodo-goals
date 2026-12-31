@@ -1,22 +1,11 @@
-import { focusPlan } from "./focus-card.ts";
 import { viewOf, type Goal } from "./goals.ts";
-import { healthOf } from "./health.ts";
 import type { Board } from "./host.ts";
 import type { Score } from "./progress.ts";
-import { blocked, nextAction } from "./next.ts";
 
 export type Filter = Goal["status"] | "archived";
-export type OverviewCard = { goal: Goal; score: Score; pinned?: boolean };
+export type OverviewCard = { goal: Goal; score: Score };
 export type ListTools = { query: string; order: "default" | "due" | "name" };
 export const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
-
-export function focusOutlook({ goal, score }: OverviewCard, board: Board) {
-  const health = healthOf(goal, score, board);
-  const next = nextAction(goal, board);
-  const reason = next ? undefined : blocked(goal, board, score);
-  const recovering = board.creates.some(item => item.link.goalId === goal.id);
-  return { health, next, reason, recovering };
-}
 
 // Only the local list is filtered/sorted. Keep the board and its tie order intact.
 export function matchingCards(cards: OverviewCard[], tools: ListTools, language: string) {
@@ -32,24 +21,14 @@ export function matchingCards(cards: OverviewCard[], tools: ListTools, language:
   return matches;
 }
 
-export function overviewPlan(board: Board, filter: Filter, listing = false) {
+export function overviewPlan(board: Board, filter: Filter) {
   const counts = { active: 0, paused: 0, completed: 0, archived: 0 };
   const cards: OverviewCard[] = [];
-  const plan = filter === "active" ? focusPlan(board) : undefined;
-  let focus: OverviewCard | undefined;
   for (const goal of board.goals) {
     const status = category(goal);
     counts[status]++;
     if (status !== filter) continue;
-    const card = { goal, score: viewOf(goal, board) };
-    // The published card requires every link to be visible. Keep the goal
-    // accessible in the list if its card cannot be shown.
-    if (goal === plan?.goal && card.score.state !== "incomplete" &&
-        plan.links.every(link => board.tasks.has(link.taskId))) {
-      if (listing) cards.push({ ...card, pinned: true });
-      else focus = card;
-    }
-    else cards.push(card);
+    cards.push({ goal, score: viewOf(goal, board) });
   }
-  return { counts, focus, cards };
+  return { counts, cards };
 }

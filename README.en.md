@@ -12,9 +12,9 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 
 **Tracking and optional settings**
 
-Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates or enter YYYY-MM-DD. The due date cannot be earlier than the start date. In goal details, open More to edit, set a focus, pause, reopen, archive or delete. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
+Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
-Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes, time calculations and focus card updates. Use the system Back action to return to the overview.
+Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes and time calculations. Use the system Back action to return to the overview.
 
 **Trends & history**
 
@@ -22,14 +22,6 @@ Expand Trends & history in a goal’s details. Select 7, 30 or 90 days including
 
 - One-time tasks need a current counted link, done status and a known completion time. Dates use the current time zone.
 - Only verifiable records up to now are shown. The current task count never determines historical percentages. Relinking, unlinking and changes to access can change available history. Missing evidence means “No records available.” History remains separate from a frozen snapshot after completion or archiving. No daily snapshots are stored.
-
-**Focus card**
-
-Off by default. Open an active goal, choose More → Set as focus and confirm. Choosing another goal replaces the single card. Choose Remove focus to turn it off. The goal name, progress and next task title sync with your account and can appear in widgets and plugins allowed to read cards. Enable it only if you want that information shown.
-
-On supported NextTodo clients, choose Plugin cards in the menu bar panel or desktop widget, or select the card in a supported phone widget. It shows overall progress and the next ready task, or why there is none. With no eligible tasks, progress is not shown as zero. Newer clients can open the goal directly. Older clients may show a text summary or just open Goals; look for “Focus goal” in the overview. Widget availability depends on your client.
-
-The card uses the language in which you selected it. Updates are combined about once a minute while NextTodo is open and rechecked on return to the app. Limited access, offline changes or suspension can delay updates. Return to the app if native changes were not reported. The card hides while the goal is paused, completed, archived or missing linked data, and returns when eligible again. Deleting the goal removes the card without picking a substitute.
 
 **Folders and calendar**
 
@@ -63,9 +55,9 @@ Details show how many tasks remain. A daily suggestion divides remaining tasks b
 
 **Goals overview**
 
-The overview starts with your selected focus goal when visible. Select the card for goal details. The Goals overview does not show its own Next steps section. NextTodo’s built-in Next panel can still show ready tasks recommended by Goals; select one to open it in NextTodo.
+Select a card for goal details. The Goals overview does not show its own Next steps section. NextTodo’s built-in Next panel can still show ready tasks recommended by Goals; select one to open it in NextTodo.
 
-On wide screens, four radio options with counts switch between Active, Paused, Completed and Archived; narrow screens use a compact selector. The hidden control never enters the tab order. Use Tab to enter and arrow keys to switch, with Home/End for first/last; choice and focus survive width changes. The active count includes the focus goal, which appears only once. Paused, completed and archived views omit active goals.
+On wide screens, four radio options with counts switch between Active, Paused, Completed and Archived; narrow screens use a compact selector. The hidden control never enters the tab order. Use Tab to enter and arrow keys to switch, with Home/End for first/last; choice and focus survive width changes. Paused, completed and archived views omit active goals.
 
 Regular cards show completed and total task counts beside the percentage. The bar tracks overall progress. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
 
@@ -81,7 +73,7 @@ Task badges show up to 8 characters. After a rename, relink, unlink, archive or 
 
 **Completing, archiving and deleting goals**
 
-Reaching 100% does not automatically finish a goal. On an active, verifiable goal, the focus card, regular cards and details show Confirm completion as the main action. A click re-reads the goal and scoring evidence, then asks for confirmation. Cancelling, or changes to data or access while prompting, write nothing. Completion refreshes focus, counts and recommendations and offers View completed. Reopening clears the summary and recalculates live; confirming again freezes a new snapshot. Archiving preserves progress and the previous status. Deleting a goal permanently removes the goal and its links, not the native tasks. If cleanup is interrupted, you can resume it later.
+Reaching 100% does not automatically finish a goal. On an active, verifiable goal, cards and details show Confirm completion as the main action. A click re-reads the goal and scoring evidence, then asks for confirmation. Cancelling, or changes to data or access while prompting, write nothing. Completion refreshes counts and recommendations and offers View completed. Reopening clears the summary and recalculates live; confirming again freezes a new snapshot. Archiving preserves progress and the previous status. Deleting a goal permanently removes the goal and its links, not the native tasks. If cleanup is interrupted, you can resume it later.
 
 After you confirm completion, a memorial card shows the goal name, confirmation date and final progress. A valid start date adds inclusive calendar days from start to confirmation in the account time zone. The first confirmation may have a short transition, which is off on later views or with reduced motion. Archiving a completed goal keeps its card. Archiving alone or reaching 100% without confirmation does not create one.
 

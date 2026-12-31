@@ -30,6 +30,18 @@ let saved = false;
 let lastAttempt: { draft: string; next: Goal } | undefined;
 let lastInput: HTMLElement = name;
 
+const pad = (value: number) => String(value).padStart(2, "0");
+function dayString(date: Date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+function addMonths(day: string, months: number) {
+  const [year, month, date] = day.split("-").map(Number);
+  const target = new Date(year, month - 1 + months, 1);
+  const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(date, last));
+  return dayString(target);
+}
+
 // Parse once so retries use the same ID. Never create a goal on malformed dialog arguments.
 function requestFor(): { goalId: string; create: boolean } | null {
   const args = dialogArgs();
@@ -106,6 +118,10 @@ async function load() {
       due.value = owner.due ?? "";
       pace.value = owner.evenPace ? "even" : "deadlines";
       appearance = { icon: owner.icon, color: owner.color };
+    } else {
+      const today = dayString(new Date());
+      start.value = today;
+      due.value = addMonths(today, 3);
     }
     fields.hidden = false;
     // The host may focus the sandbox after rendering. Do not steal focus on return.

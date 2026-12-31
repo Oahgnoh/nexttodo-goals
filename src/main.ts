@@ -1,7 +1,7 @@
 import { completeGoal, reopenGoal, same, transition, viewOf, type Goal, type Transition } from "./goals";
 import { goalAccent } from "./accent";
 import type { Score } from "./progress";
-import { category, focusOutlook, matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
+import { category, matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
 import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, nextAction, type Action } from "./next";
 import { actionButton, reasonText } from "./next-view";
@@ -21,7 +21,6 @@ import "./regular-tile.css";
 import "./goal-detail.css";
 
 const main = document.querySelector("main")!;
-const landscape = document.querySelector<HTMLTemplateElement>("#landscape")!;
 let t = strings.zh;
 let healthText = healthStrings.zh;
 let board: Board;
@@ -145,7 +144,7 @@ async function confirmGoalFlow(goalId: string): Promise<"done" | "cancelled" | "
 }
 
 async function confirmFromCard(goalId: string) {
-  const { cards } = overviewPlan(board, filter, !!listTools);
+  const { cards } = overviewPlan(board, filter);
   const ids = (listTools ? matchingCards(cards, listTools, nt.context.language) : cards).map(card => card.goal.id);
   const index = ids.indexOf(goalId);
   const neighbor = ids[index + 1] ?? ids[index - 1];
@@ -193,11 +192,11 @@ function memorialCard(goal: Goal, score: Score) {
   return card;
 }
 
-function stepButton(next: Action, place: "detail" | "focus" = "detail") {
+function stepButton(next: Action) {
   return actionButton(t, next, () => void run(async () => {
     await refresh();
     if (!loadIssue) await openAction(next, board);
-  }), place);
+  }), "detail");
 }
 
 function taskAmount(cls: string, current: number, total: number) {
@@ -241,7 +240,6 @@ function tile(card: OverviewCard) {
   const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
   const copy = el("span", "tile-copy", title);
   const meta = el("span", "meta");
-  if (card.pinned) meta.append(el("span", "focus-tag", icon("star"), t.focused));
   const notice = tileNotice(card);
   const badge = notice && el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text);
   const pending = notice?.cls === "met";
@@ -267,50 +265,6 @@ function confirmButton(goal: Goal, regular = false) {
   if (regular) button.title = t.complete;
   button.onclick = () => void confirmFromCard(goal.id);
   return button;
-}
-
-function focusProgress(copy: HTMLElement, score: Score) {
-  const { current, total, percent } = score;
-  if (percent === null || current === null || total === null) {
-    copy.append(el("span", "muted", scoreText(t, score)));
-    return;
-  }
-  const amount = taskAmount("focus-amount", current, total);
-  copy.append(el("span", "pair focus-metric", amount, el("span", "percentage", `${percent}%`)), track(percent));
-}
-
-function focusTile(card: OverviewCard) {
-  const { goal, score } = card;
-  const { health, next, reason, recovering } = focusOutlook(card, board);
-  const heading = el("span", "pair focus-heading", el("span", "focus-tag", icon("star"), t.focused));
-  const alert = health && healthSummary(healthText, health);
-  const schedule = el("span", "focus-schedule");
-  if (health && health.phase !== "active") schedule.append(healthText[health.phase]);
-  else if (alert) schedule.append(health?.left && health.left !== 1 ? `${alert.text} · ${healthText.days(health.left)}` : alert.text);
-  else if (health?.left) schedule.append(health.left === 1 ? healthText.today : healthText.days(health.left));
-  else if (goal.due && !score.achieved) schedule.append(day(goal.due));
-  if (schedule.hasChildNodes()) heading.append(schedule);
-  const copy = el("span", "tile-copy", heading, el("span", "goal-name", goal.name));
-  focusProgress(copy, score);
-  const actions = el("div", "focus-actions");
-  if (recovering) copy.append(el("span", "step-hint", t.unfinished));
-  else if (score.achieved) copy.append(el("span", "met", t.readyPending));
-  else if (reason && (reason.key === "notLinked" || reason.key === "noneReady") && score.state === "unset") {
-    copy.append(el("span", "focus-link", t.inDetails(t.addTask), icon("chevron-right")));
-  } else if (reason) {
-    copy.append(el("span", "step-hint", reasonText(t, reason)));
-  }
-  // Keep the goal and the native task shortcut separate tab stops.
-  const face = el("button", "tile", copy, landscape.content.cloneNode(true));
-  accentStyle(face, goal);
-  face.dataset.tone = recovering ? "warn" : progressTone(goal, score, alert?.tone);
-  face.id = `goal-${goal.id}`;
-  face.onclick = () => openGoal(goal);
-  const stack = el("div", "tile-stack", face);
-  if (confirmable(board, goal, score)) actions.append(confirmButton(goal));
-  else if (next) actions.append(stepButton(next, "focus"));
-  if (actions.childElementCount) stack.append(actions);
-  return el("div", "focus-goal", el("nt-card", "", stack));
 }
 
 function selectedFilter() {
@@ -421,10 +375,8 @@ function overview() {
     empty.append(el("span", "hint", t.hint));
     return el("section", "welcome", empty, el("div", "actions", create));
   }
-  const section = el("section", "overview", el("header", "overview-head",
-    el("h2", "overview-title", t.overview), el("div", "actions", create)));
-  const { counts, focus, cards } = overviewPlan(board, filter, !!listTools);
-  if (focus) section.append(focusTile(focus));
+  const section = el("section", "overview");
+  const { counts, cards } = overviewPlan(board, filter);
   const status = statusFilter(counts);
   if (counts[filter] >= 8 || listTools) {
     const toggle = el("button", "", icon(listTools ? "x" : "search"));
@@ -442,8 +394,8 @@ function overview() {
     };
     status.append(toggle);
   }
-  if (focus && !cards.length) section.append(el("div", "goal-list-heading", status));
-  else section.append(el("div", "pair goal-list-heading", status));
+  const bar = el("div", "overview-bar", status, el("div", "actions", create));
+  section.append(bar);
   if (listTools) searchableList(section, cards, listTools);
   else if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
   else if (!counts[filter]) {
@@ -572,7 +524,7 @@ function detailHeading(goal: Goal, status: string) {
 
 // Only explicit choices survive redraws. A new detail starts with its own
 // defaults, and a missing source or an error can bypass the fold altogether.
-function disclosure(id: string, label: string, content: HTMLElement, initial = false) {
+function disclosure(id: string, label: string, content: HTMLElement, initial = false, extra?: HTMLElement) {
   const toggle = el("button", "fold-toggle", label);
   toggle.id = `${id}-toggle`;
   toggle.setAttribute("aria-controls", content.id);
@@ -586,7 +538,8 @@ function disclosure(id: string, label: string, content: HTMLElement, initial = f
     update(open);
   };
   update(detailFolds.get(id) ?? initial);
-  return el("div", "detail-fold", el("h2", "", toggle), content);
+  const heading = el("h2", "", toggle);
+  return el("div", "detail-fold", extra ? el("div", "fold-bar", heading, extra) : heading, content);
 }
 
 function reveal(target: HTMLElement) {
@@ -626,13 +579,10 @@ function details(goal: Goal) {
     await store.save(next, goal);
     await refresh();
   }
-  const previous = board.focus, pinned = previous?.goalId === goal.id;
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const more = command("more", "ellipsis");
-  const header = el("header", "", more);
-  const body = el("div", "detail-body", detailHeading(goal, status));
-  if (pinned) body.querySelector(".status")!.append(el("span", "focus-hint", ` · ${t.focused}`));
-  const page = accentStyle(el("section", "detail", header, el("nt-card", "", body)), goal);
+  const body = el("div", "detail-body", el("div", "detail-top", detailHeading(goal, status), more));
+  const page = accentStyle(el("section", "detail", el("nt-card", "", body)), goal);
   const panel = el("section", "score-panel");
   const guidance = el("div", "action-guidance");
   body.append(panel);
@@ -742,19 +692,6 @@ function details(goal: Goal) {
 
   const commands: HTMLElement[] = [];
   if (!goal.summary) commands.push(command("edit", "pencil", () => void run(() => edit(goal))));
-  const eligible = !archived && goal.status === "active";
-  if (pinned || (eligible && !blockedView && typeof nt.cards?.set === "function" && typeof nt.cards.list === "function")) {
-    const toggle = el("button", "", icon("star"), pinned ? t.unpinFocus : t.pinFocus);
-    toggle.id = "focus-card";
-    toggle.setAttribute("aria-checked", String(pinned));
-    toggle.onclick = () => void run(async () => {
-      if (!pinned && !await ui.confirm(t.focusPrompt(shortName(goal.name)))) return;
-      await store.setFocus(goal, previous, pinned ? null : nt.context.language);
-      await refresh();
-    });
-    commands.push(toggle);
-  }
-  if (pinned) info.append(el("p", "basis", eligible ? t.focusHint : t.focusIdle));
   if (info.childElementCount) {
     const label = health?.time ? `${t.moreInfo} · ${t.calculation}` : t.moreInfo;
     body.append(disclosure("info", label, info));
@@ -782,16 +719,13 @@ function details(goal: Goal) {
   const showChoices = !goal.summary && primary !== "addTask";
   if (showChoices || links.length) {
     const label = `${t.taskList} · ${links.length}`;
-    const bar = el("div", "pair");
-    if (!foldLinks) bar.append(el("h2", "", label));
+    const choices = el("div", "actions");
     if (showChoices) {
-      const choices = el("div", "actions");
       if (canCreate(goal)) choices.append(create());
       choices.append(link());
-      bar.append(choices);
     }
     const section = el("section", "linked-tasks");
-    if (bar.childElementCount) section.append(bar);
+    if (!foldLinks) section.append(el("div", "pair", el("h2", "", label), choices));
     section.id = "linked-tasks";
     section.tabIndex = -1;
     if (goal.summary) section.append(el("p", "basis", t.liveLinks));
@@ -801,7 +735,8 @@ function details(goal: Goal) {
       manage: id => void run(() => linkDialog(undefined, id)),
     }));
     else section.append(el("p", "basis", t.emptyLinks));
-    page.append(el("nt-card", "", foldLinks ? disclosure("links", label, section, true) : section));
+    page.append(el("nt-card", "", foldLinks
+      ? disclosure("links", label, section, true, choices.childElementCount ? choices : undefined) : section));
   }
   const history = historyCard(goal, board, historyState, document.documentElement.lang, disclosure, reveal);
   page.append(el("div", "detail-log", history));
@@ -891,12 +826,12 @@ function draw() {
   if (bar) {
     const preferred = notice?.neighbor;
     const wanted = notice?.goalId;
-    const anchor = (preferred ? document.getElementById(`goal-${preferred}`) : null)?.closest(".regular,.focus-goal") ??
-      (wanted ? document.getElementById(`goal-${wanted}`)?.closest(".regular,.focus-goal") : null) ??
-      [...main.querySelectorAll(".regular,.focus-goal")].at(-1);
+    const anchor = (preferred ? document.getElementById(`goal-${preferred}`) : null)?.closest(".regular") ??
+      (wanted ? document.getElementById(`goal-${wanted}`)?.closest(".regular") : null) ??
+      [...main.querySelectorAll(".regular")].at(-1);
     if (anchor) anchor.after(bar);
     else {
-      const fallback = main.querySelector(".welcome .actions, .overview > header, .goal-list-heading, .status-filter");
+      const fallback = main.querySelector(".welcome .actions, .overview-bar");
       if (fallback) fallback.after(bar); else main.prepend(bar);
     }
   }

@@ -350,8 +350,8 @@ test("interrupted multi-key deletion can be continued after reload, with no writ
   const moved = { ...action, taskId: "x", goalId: "b" };
   map.set("link:x", moved);
   await fresh.retryRemoval("a");
-  assert.deepEqual([...map], [["goal:b", second], ["link:x", moved]]);
-  assert.deepEqual(writes, ["goal:a", "link:t", "focus:card", "goal:a"]);
+  assert.deepEqual([...map], [["goal:b", second], ["link:x", moved], ["focus:card", focus]]);
+  assert.deepEqual(writes, ["goal:a", "link:t", "goal:a"]);
 });
 
 test("propagate storage errors and retry a stable ID after a failed or unacknowledged write", async (t) => {

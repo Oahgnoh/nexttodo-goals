@@ -4,7 +4,8 @@ import { actionClock, annotateTasks, blocked, nextAction, topActions, waitingFor
 import { groupLinks, taskView } from "../src/links.ts";
 import { createGoal, goalStore, viewOf } from "../src/goals.ts";
 import { detailAction, detailDestination, shouldFoldLinks } from "../src/detail-action.ts";
-import { focusOutlook, overviewPlan } from "../src/overview.ts";
+import { overviewPlan } from "../src/overview.ts";
+import { healthOf } from "../src/health.ts";
 
 const now = Date.parse("2026-12-29T02:30:00Z");
 const zone = "Asia/Shanghai";
@@ -165,16 +166,21 @@ function overviewBoard() {
   const links = ids.map(id => link(id, id === "b" ? "a" : id));
   const rows = ids.map(id => task(id, "ready", { date, time: "12:00" }));
   return { ...board(rows, links), goals: ["e", "c", "d", "a"].map(goal), links: new Map(links.map(l => [l.taskId, l])),
-    incomplete: new Set(), focus: { version: 1, goalId: "c", language: "zh" } };
+    incomplete: new Set() };
 }
 
-test("UI01 focus uses inclusive calendar days and live tasks without numeric projections", () => {
+test("UI01 outlook uses inclusive calendar days and live tasks without numeric projections", () => {
   const source = { ...overviewBoard(), creates: [], ...actionClock([], zone, Date.parse("2026-12-30T06:32Z")) };
   const goal = { ...root, start: "2026-12-15", due: "2027-01-04", evenPace: true };
   source.byGoal.set("g", [{ ...link("a"), role: "count" }]);
   function outlook(patch = {}) {
     const record = { ...goal, ...patch };
-    return focusOutlook({ goal: record, score: viewOf(record, source) }, source);
+    const score = viewOf(record, source);
+    const health = healthOf(record, score, source);
+    const next = nextAction(record, source);
+    const reason = next ? undefined : blocked(record, source, score);
+    const recovering = source.creates.some(item => item.link.goalId === record.id);
+    return { health, next, reason, recovering };
   }
   assert.equal(outlook().health.left, 6);
   assert.equal(outlook().health.comparison.status, "behind");
@@ -204,42 +210,31 @@ test("UI01 focus uses inclusive calendar days and live tasks without numeric pro
   assert.equal(outlook().health, undefined);
 });
 
-test("UX04 remove only the displayed focus winner from the panel's three, never refill or reorder", () => {
+test("UX04 overview lists every matching goal once and top actions are stable", () => {
   const source = overviewBoard();
   const panel = () => topActions(source).map(a => a.task.id);
   assert.deepEqual(panel(), ["a", "c", "d"]);
-  for (const id of ["c", "e", "missing", undefined]) {
-    source.focus = id && { ...source.focus, goalId: id };
-    const { counts, focus, cards } = overviewPlan(source, "active");
-    assert.equal(counts.active, 4);
-    assert.equal(focus?.goal.id, ["e", "c"].includes(id) ? id : undefined);
-    assert.deepEqual(cards.map(c => c.goal.id), ["e", "c", "d", "a"].filter(g => g !== id));
-    assert.equal("steps" in overviewPlan(source, "active"), false);
-  }
+  const { counts, cards } = overviewPlan(source, "active");
+  assert.equal(counts.active, 4);
+  assert.equal("focus" in overviewPlan(source, "active"), false);
+  assert.deepEqual(cards.map(c => c.goal.id), ["e", "c", "d", "a"]);
+  assert.equal("steps" in overviewPlan(source, "active"), false);
   assert.deepEqual(panel(), ["a", "c", "d"]);
 });
 
-test("UX04 an ineligible focus stays in its own filter; an invisible reference is not deletion or zero", () => {
+test("UX04 overview keeps incomplete scores and splits goals by status", () => {
   const source = overviewBoard();
   const active = () => overviewPlan(source, "active");
   const row = source.tasks.get("c");
   source.tasks.delete("c");
-  assert.equal(active().focus, undefined);
   assert.equal(active().cards.find(c => c.goal.id === "c").score.percent, null);
-  source.deleted.add("c");
-  assert.equal(active().focus, undefined, "the published card also requires every action-only link");
-  source.deleted.clear();
   source.tasks.set("c", row);
   source.incomplete.add("c");
-  assert.equal(active().focus, undefined);
+  assert.equal(active().cards.find(c => c.goal.id === "c").score.state, "incomplete");
   source.incomplete.clear();
-  assert.equal(active().focus.goal.id, "c");
   for (const status of ["paused", "completed", "archived"]) {
     source.goals[1] = { ...goal("c"), ...(status === "archived" ? { archivedAt: now } : { status }) };
     const other = overviewPlan(source, status);
-    assert.equal(active().focus, undefined);
-    assert.equal(other.focus, undefined);
-    assert.equal("steps" in other, false);
     assert.equal(other.counts.active, 3);
     assert.deepEqual(other.cards.map(c => c.goal.id), ["c"]);
   }

@@ -43,7 +43,7 @@ let sequence = 0;
 export type Board = Awaited<ReturnType<typeof loadBoard>>;
 export async function loadBoard(taskId?: string, actionsOnly = false) {
   const detailTask = nt.context.place === "panel" && nt.context.id === "task-goal" ? nt.context.task ?? "" : undefined;
-  const snapshot = await store.list(actionsOnly, detailTask, nt.context.place === "page");
+  const snapshot = await store.list(actionsOnly, detailTask);
   const tasks = new Map<string, TaskView>();
   const deleted = new Set<string>();
   watched = new Set(snapshot.links.keys());

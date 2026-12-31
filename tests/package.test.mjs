@@ -18,7 +18,6 @@ const panelHtml = panel("goal-next");
 const detailHtml = panel("task-goal");
 const folderHtml = panel("folder-goals");
 const backgroundHtml = strFromU8(files[manifest.background]);
-const cardCss = strFromU8(files[manifest.cards.css]);
 
 const normal = createGoal("g", { name: "阅读计划", description: "周末留一小时", start: null,
   due: "2028-02-29", icon: "book", color: "purple" }, 100);
@@ -89,10 +88,7 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task"]);
   assert.deepEqual(manifest.panels.map(row => row.id), ["goal-next", "task-goal", "folder-goals"]);
   assert.equal(manifest.background, "background.html");
-  assert.deepEqual(manifest.cards, { css: "cards.css" });
-  assert.ok(Buffer.byteLength(cardCss) <= 8192);
-  assert.match(cardCss, /@container/);
-  assert.doesNotMatch(cardCss, /:host|@import|url\s*\(/i);
+  assert.equal(manifest.cards, undefined);
   assert.equal(manifest.badges, undefined);
   assert.equal(manifest.network, undefined);
   assert.match(html, /\.overview\b/);
@@ -449,16 +445,12 @@ test("short editor supports direct date validation, bilingual labels and Enter s
   assert.equal(await host.frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
-test("background deadline marks and focus card remain read-only for task goals", async t => {
+test("background deadline marks remain read-only for task goals", async t => {
   const host = await start(t);
   const due = task("a", "ready", { date: "2028-02-29" });
-  await seed(host.frame, { "goal:g": { ...normal, due: "2028-02-29" }, "link:a": link("a"),
-    "focus:card": { version: 1, goalId: "g", language: "zh" } });
+  await seed(host.frame, { "goal:g": { ...normal, due: "2028-02-29" }, "link:a": link("a") });
   await native(host.frame, [due]);
   await host.openBackground();
   await host.page.waitForFunction(() => mockHost.marks.size >= 1);
-  const card = await host.page.evaluate(() => mockHost.cards.get("focus"));
-  assert.ok(card);
-  assert.equal(card.progress, 0);
   assert.equal(await writes(host.frame), 0);
 });
