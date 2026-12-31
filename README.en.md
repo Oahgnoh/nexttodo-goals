@@ -8,25 +8,15 @@ Track goals by the share of NextTodo tasks completed and open ready tasks from N
 
 1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select New goal, enter “Prepare to move” and save. Every goal uses Complete tasks, so a name is all you need.
 2. **Make progress.** In goal details, create or link two one-time tasks, “Pack boxes” and “Book movers”, and choose Counts toward progress. Complete one to see 1 / 2 (50%).
-3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot. Open More → Goal review in the overview to review your week, month or year.
+3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot.
 
 **Tracking and optional settings**
 
-Enter dates and notes and choose Progress assessment directly when creating or editing a goal. Pick dates or enter YYYY-MM-DD. The due date cannot be earlier than the start date. In goal details, open More to edit, set a focus, copy, save a template, pause, reopen, archive or delete. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
+Enter dates and notes and choose Progress assessment directly when creating or editing a goal. Pick dates or enter YYYY-MM-DD. The due date cannot be earlier than the start date. In goal details, open More to edit, set a focus, pause, reopen, archive or delete. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
-Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes, time calculations and focus card updates.
+Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes, time calculations and focus card updates. Use the system Back action to return to the overview.
 
 **Upgrading from an earlier version:** Opening Goals does not rewrite or delete your data. Active and paused goals now use only counted one-time tasks. Other historical records are no longer displayed or included in progress. Completed and archived goals keep their snapshots. Returning to live tracking recalculates progress from current tasks.
-
-**Weekly, monthly and yearly reviews**
-
-Choose More → Goal review in the overview or Goal review at the top of Done in NextTodo. Both open the same window and share the same notes for each period. On wide screens, select Goal review directly in the overview header. Select a week, month or year. Use the arrows or choose a date to jump to another period. Weeks follow the host setting and times use its fixed time zone if available, falling back to Monday and the device zone. Dates are inclusive, up to now.
-
-- The activity chart counts goals with completed tasks, by day for a week or month and by month for a year. Completing multiple tasks in the same goal and date range counts once. Confirmation without activity does not count. Select a bucket by mouse or keyboard to read its range and goal count. Blank means “No verifiable records”; future dates are not drawn.
-- Expand Period activity for daily task counts from the same sources as the timeline. Only retained confirmations count as completed goals; archiving alone does not.
-- Current stalls follow goal health. An end gap in a past period means at least seven full days without a record since a known observation, not a historical health assessment. Edits, links and access changes affect the available evidence.
-- Save a reflection and next step for each period. Notes sync in plugin storage and never create tasks. Clear both fields and save to remove a note. If the first day of the week changes, saved weekly notes stay with their original date ranges.
-- Expand Local export · JSON to select all content for the period or a single goal, confirm the scope, then choose Save JSON file. Only goals with dated activity or confirmations are included, with daily counts, versions, time zone, calculation rules and missing data flags. All includes the saved period notes; a single goal does not. No native task titles, task IDs or health inferences are exported. The plugin does not upload the file. This is not an account backup. Check the result on your device; cancelling need not return a different response. Calculation details stay folded under How these figures work.
 
 **Trends & history**
 
@@ -50,14 +40,6 @@ Select a goal above the folder list to open its details. The local count include
 On the calendar, 🎯 means a goal is due. One mark counts all goals due on that date, e.g. 🎯2. Counts above 99 show 99+. Pausing keeps deadlines. Rescheduling, completion, archiving or deletion updates the old dates in the background. Only dates in Goals are used. Task dates, filters and marks from other plugins stay untouched.
 
 Goals checks for changes about once a minute while NextTodo is open and on return to the app. Marks cover the first 2,000 distinct dates in chronological order. NextTodo shows only one mark per day and may prioritize a tag or an earlier plugin. Check goal details for full deadlines.
-
-**Copying goals and personal templates**
-
-In goal details, open More and choose Copy goal or Save as template. When you have personal templates, choose New goal → Create from template to select, preview or delete one. Cancel the preview or go back to return to your draft. To start from scratch, just enter a name and save. Templates survive deletion of the source goal. Deleting a template never changes existing copies.
-
-Rename the new goal if needed. Choose Shift dates together and select or type a date (YYYY-MM-DD). The due date moves by the same number of calendar days as the start. Without a start, the reference is the due date. Missing dates stay blank. You can also clear all dates. Review the preview and choose Create goal.
-
-Copies and older templates carry over only the name, description, appearance, dates and progress assessment. Each new goal starts active. Tasks, links, history, reviews and snapshots are excluded. Canceling before creation writes nothing. If saving fails, retry in the same window.
 
 **Creating tasks**
 
@@ -111,7 +93,7 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 ## Permissions
 
-Read tasks, folders and sharing: verify selections and folder access, calculate progress, suggest ready actions and explain waits. Review periods follow the time zone and week start preferences in your account. Links and temporary recovery records store identifiers, role, time and step, never task text.
+Read tasks, folders and sharing: verify selections and folder access, calculate progress, suggest ready actions and explain waits. Links and temporary recovery records store identifiers, role, time and step, never task text.
 
 Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
 

@@ -3,7 +3,6 @@ import { goalStore } from "./goals";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 import { actionClock, annotateTasks, nextAction, type Action } from "./next";
-import type { Calendar } from "./periods";
 
 // Only the appearance fields supported by API 1.2.
 export type Appearance = Pick<Context, "language" | "layout"> & {
@@ -13,7 +12,6 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 // Only the creation dialog needs the native writer. Board recovery uses storage only.
 export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "open"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
-export const showReview = (title: string) => ui.dialog("review", { title });
 export const createDialog = () => taskCreation(nt, store);
 export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>
   resolveCreate(nt.storage, store, item, action);
@@ -54,16 +52,12 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
   for (const id of observedDeletes.keys()) if (!watched.has(id)) observedDeletes.delete(id);
   let readError = false;
   let fixed: string | undefined;
-  let weekStart: Calendar["weekStart"] = "monday";
-  const review = nt.context.place === "dialog" && nt.context.id === "review";
-  // Even an empty review needs the user's week start, time zone and next midnight.
-  const daily = review || (nt.context.place === "page" && snapshot.goals.length > 0);
+  const daily = nt.context.place === "page" && snapshot.goals.length > 0;
   if (watched.size || daily) {
     const started = ++sequence;
     try {
       const data = await nt.data();
       fixed = data.prefs?.fixed_time_zone;
-      if (data.prefs?.week_start === "sunday") weekStart = "sunday";
       for (const task of watched.size ? data.tasks : []) {
         if (!watched.has(task.id)) continue;
         // A read started before a deletion must not cancel that newer signal.
@@ -76,12 +70,11 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
     } catch {
       tasks.clear();
       observedDeletes.clear();
-      readError = review || watched.size > 0;
+      readError = watched.size > 0;
     }
   }
   const timing = actionClock(tasks.values(), fixed, Date.now(), daily);
-  const calendar: Calendar = { today: timing.clock.day, weekStart };
-  return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError, ...timing, calendar };
+  return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError, ...timing };
 }
 
 // Coalesce data bursts for both surfaces. A late reply from a hidden frame

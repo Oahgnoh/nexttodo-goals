@@ -1,7 +1,6 @@
 #goals:has(> .detail) { container-type: inline-size; }
 .detail { --section-gap: var(--inset); }
 .detail > header { padding-bottom: var(--half); border-bottom: 1px solid var(--rule); }
-.detail > header #back { margin-inline-start: calc(-1 * var(--inset)); }
 .detail > header #more { margin-inline-end: calc(-1 * var(--inset)); }
 .detail-body { padding: var(--panel-inset); }
 .detail-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-content: start; }

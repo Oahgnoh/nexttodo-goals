@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
-import { createGoal, transition } from "../src/goals.ts";
-import { makePlan, structureOf } from "../src/templates.ts";
+import { createGoal } from "../src/goals.ts";
 import { launch } from "./harness.mjs";
 
 const files = unzipSync(readFileSync("dist/plugin.zip"));
@@ -15,12 +14,9 @@ const html = page("goals");
 const editorHtml = dialog("editor");
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = dialog("create-task");
-const templateHtml = dialog("template");
-const reviewHtml = dialog("review");
 const panelHtml = panel("goal-next");
 const detailHtml = panel("task-goal");
 const folderHtml = panel("folder-goals");
-const doneHtml = panel("goal-review");
 const backgroundHtml = strFromU8(files[manifest.background]);
 const cardCss = strFromU8(files[manifest.cards.css]);
 
@@ -41,7 +37,7 @@ const waitScore = (frame, text) => waitText(frame, ".score-panel .percentage", t
 
 async function click(frame, id) {
   const target = frame.locator(`#${id}`);
-  if (["edit", "pause", "archive", "remove", "reopen", "focus-card", "copyGoal", "saveTemplate", "restore", "resume",
+  if (["edit", "pause", "archive", "remove", "reopen", "focus-card", "restore", "resume",
     "createTask", "linkTask"].includes(id)) {
     const trigger = await target.evaluate(node => node.closest("[hidden] [role=menu]")?.getAttribute("aria-labelledby"));
     if (trigger) await frame.locator(`#${trigger}`).click();
@@ -49,8 +45,7 @@ async function click(frame, id) {
   await target.click();
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml,
-    templateHtml, folderHtml, doneHtml, reviewHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
@@ -94,15 +89,16 @@ async function closeLink(host, form, button = "link-save", confirm = false) {
 }
 async function editorContract(form, language = "zh") {
   assert.equal(await form.innerText("#mode"), language === "zh" ? "完成事项" : "Complete tasks");
-  assert.equal(await form.locator("#advanced,#change-mode,#reselect-mode,input[type=radio],#measurement,#period,#count-by").count(), 0);
+  assert.equal(await form.locator("#advanced,#change-mode,#reselect-mode,input[type=radio],#measurement,#period,#count-by,#templates").count(), 0);
   assert.doesNotMatch(await form.innerText("#fields"), /更多设置|累计数量|更新数值|重复打卡|拆分子目标|稍后设置|More settings|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/i);
   for (const id of ["name", "start", "due", "description", "pace", "save", "cancel"]) assert.ok(await form.locator(`#${id}`).count(), id);
 }
 
-test("ZIP manifest removes retired progress dialogs and packaged pages have no retired choices", () => {
+test("ZIP manifest and packaged pages exclude retired features", () => {
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.permissions, ["read", "write"]);
-  assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task", "template", "review"]);
+  assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task"]);
+  assert.deepEqual(manifest.panels.map(row => row.id), ["goal-next", "task-goal", "folder-goals"]);
   assert.equal(manifest.background, "background.html");
   assert.deepEqual(manifest.cards, { css: "cards.css" });
   assert.ok(Buffer.byteLength(cardCss) <= 8192);
@@ -110,16 +106,17 @@ test("ZIP manifest removes retired progress dialogs and packaged pages have no r
   assert.doesNotMatch(cardCss, /:host|@import|url\s*\(/i);
   assert.equal(manifest.badges, undefined);
   assert.equal(manifest.network, undefined);
-  assert.equal(files["entry.html"], undefined);
-  assert.equal(files["weights.html"], undefined);
-  for (const source of [html, editorHtml, linkHtml, createHtml, templateHtml, reviewHtml, panelHtml, detailHtml, folderHtml, doneHtml, backgroundHtml]) {
-    const text = source;
+  for (const path of ["entry.html", "weights.html", "review.html", "done.html", "template.html"]) {
+    assert.equal(files[path], undefined, path);
+  }
+  for (const text of [html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, folderHtml, backgroundHtml]) {
     assert.doesNotMatch(text, /累计数量|更新数值|重复打卡|拆分子目标|稍后设置|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/);
   }
   for (const [path, bytes] of Object.entries(files)) {
     if (manifest.screenshots.includes(path) || ["README.md", "README.en.md"].includes(path)) continue;
     const text = strFromU8(bytes);
     assert.doesNotMatch(text, /method-(?:sum|latest|frequency|results|milestone|later)|#(?:measurement|period-target|count-by|link-result)/);
+    assert.doesNotMatch(text, /复盘|复制目标|存为模板|从模板创建|goalReview|copyGoal|saveTemplate|templateDraft|hasTemplates|Goal review|Copy goal|Save as template|Create from template/i, path);
   }
 });
 
@@ -186,23 +183,36 @@ test("date pace selection survives a failed save and retry without hidden settin
   assert.deepEqual([goal.start, goal.due, goal.evenPace, goal.progress], ["2027-01-01", "2027-01-31", true, { kind: "tasks" }]);
 });
 
-test("template cancel returns the complete draft to the direct editor", async t => {
+test("new goal ignores legacy records on cancel and save", async t => {
   const host = await start(t);
-  const template = makePlan(structureOf(normal, []), "个人模板", () => "tpl", 100);
-  await seed(host.frame, { "template:tpl": template });
+  const { name, description, start: startDate, due, icon, color, progress } = normal;
+  const legacy = {
+    "template:tpl": { version: 1, id: "tpl", createdAt: 100, fields: { name, description, start: startDate, due, icon, color, progress } },
+    "review:year:2027-01-01": { version: 1, note: "旧记录" },
+  };
+  await seed(host.frame, legacy);
   const form = await open(host);
+  await editorContract(form);
+  assert.equal(await form.inputValue("#name"), "");
   await form.fill("#name", "未完成草稿");
   await form.fill("#description", "保留说明");
   await form.fill("#start", "2027-01-01");
   await form.fill("#due", "2027-01-06");
-  assert.equal(await form.isVisible("#templates"), true);
-  await click(form, "templates");
-  const restored = await host.openEditor();
-  assert.equal(await restored.inputValue("#name"), "未完成草稿");
-  assert.equal(await restored.inputValue("#description"), "保留说明");
-  assert.deepEqual([await restored.inputValue("#start"), await restored.inputValue("#due")], ["2027-01-01", "2027-01-06"]);
-  await click(restored, "cancel");
+  await click(form, "cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
   assert.equal(await writes(host.frame), 0);
+  assert.deepEqual(await snapshot(host.frame), legacy);
+  const fresh = await open(host);
+  assert.equal(await fresh.inputValue("#name"), "");
+  await fresh.fill("#name", "全新目标");
+  await saveForm(host, fresh);
+  const records = await snapshot(host.frame);
+  const created = Object.values(records).find(row => row.name === "全新目标");
+  assert.ok(created);
+  assert.deepEqual(created.progress, { kind: "tasks" });
+  assert.deepEqual(records, { ...legacy, [`goal:${created.id}`]: created });
+  assert.equal(await writes(host.frame), 1);
 });
 
 test("link form has no result selector and defaults to count; task creation receives only goalId", async t => {
@@ -314,32 +324,35 @@ test("details, Next and folder panels expose only task links and preserve stale-
   assert.equal(await writes(host.frame), 0);
 });
 
-test("templates copy one task goal definition and never create results", async t => {
+test("overview and detail use host back for menus and focus on wide and narrow screens", async t => {
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal });
-  await click(host.frame, "goal-g");
-  await click(host.frame, "saveTemplate");
-  const form = await host.openTemplate();
-  await form.waitForSelector("#template-save");
-  await form.fill("#copy-name", "读书模板");
-  await click(form, "template-save");
-  await host.page.waitForFunction(() => !window.mockHost.editor);
-  const saved = Object.values(await snapshot(host.frame)).find(value => value?.fields);
-  assert.ok(saved);
-  assert.deepEqual(saved.fields.progress, { kind: "tasks" });
-  assert.equal(saved.results, undefined);
-  await click(host.frame, "copyGoal");
-  const copy = await host.openTemplate();
-  await copy.fill("#copy-name", "模板副本");
-  await click(copy, "template-save");
-  await idle(host.frame);
-  const goals = Object.values(await snapshot(host.frame)).filter(value => value?.version === 2);
-  assert.equal(goals.filter(value => value.name === "模板副本").length, 1);
-  assert.ok(goals.every(value => value.progress?.kind === "tasks"));
-  assert.equal(Object.keys(await snapshot(host.frame)).some(key => key.startsWith("result:")), false);
+  const { frame } = host;
+  for (const [width, height, layout, language] of [[1280, 800, "wide", "en"], [320, 568, "narrow", "zh"]]) {
+    await host.page.setViewportSize({ width, height });
+    await frame.evaluate(context => mockNt.setContext(context), { layout, language });
+    await frame.waitForSelector(".overview #goal-g");
+    assert.equal(await frame.locator(".overview h1,#goalReview,#goalReview-wide").count(), 0);
+    assert.ok(await frame.isVisible(".overview #create"));
+    assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await click(frame, "goal-g");
+    assert.equal(await frame.innerText(".detail h1"), normal.name);
+    assert.equal(await frame.locator("#back,#copyGoal,#saveTemplate").count(), 0);
+    assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await click(frame, "more");
+    assert.ok(await frame.isVisible("#more-menu #edit"));
+    assert.equal(await frame.evaluate(() => mockNt.back()), true);
+    assert.equal(await frame.isVisible("#more-menu"), false);
+    assert.equal(await focus(frame), "more");
+    assert.equal(await frame.evaluate(() => mockNt.back()), true);
+    await frame.waitForSelector(".overview #goal-g");
+    assert.equal(await focus(frame), "goal-g");
+    assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
+  }
+  assert.equal(await writes(frame), 0);
 });
 
-test("history and review export use task completion series only", async t => {
+test("history shows only daily task completions", async t => {
   const host = await start(t);
   await host.page.clock.setFixedTime(new Date("2028-03-01T05:30:00Z"));
   const rows = [task("a", "done"), task("b", "done")];
@@ -350,23 +363,10 @@ test("history and review export use task completion series only", async t => {
   await click(host.frame, "goal-g");
   await click(host.frame, "history-toggle");
   assert.equal(await host.frame.locator("#history-series,.trend-preview,.history-title,.history-note").count(), 0);
-  assert.ok(await host.frame.locator("#history-info,#history-days").count());
-  const done = await host.openDone();
-  await click(done, "open-review");
-  const review = await host.openReview();
-  await review.locator("#review-export-details > summary").click();
-  await review.selectOption("#review-export-scope", "all");
-  await review.evaluate(() => mockNt.confirm(true));
-  await click(review, "review-export");
-  await review.waitForSelector("#review-download button:enabled");
-  await click(review, "review-download");
-  const saved = await host.page.evaluate(async () => {
-    const item = mockHost.saves.at(-1);
-    return item && JSON.parse(await item.file.text());
-  });
-  assert.ok(saved);
-  assert.ok(saved.goals.every(goal => goal.series.every(series => series.kind === "tasks")));
-  assert.doesNotMatch(JSON.stringify(saved), /"(?:result|results|entry|entries|reading|weight|weights)(?:Id)?"\s*:/i);
+  assert.equal(await host.frame.locator("#history-info,#history-days").count(), 2);
+  assert.equal(await host.frame.innerText(".history-header strong"), "每日完成事项");
+  assert.match(await host.frame.innerText(".history-value"), /2 项/);
+  assert.equal(await host.frame.locator("#history-days .history-day").count(), 2);
 });
 
 test("short editor supports direct date validation, bilingual labels and Enter save", async t => {

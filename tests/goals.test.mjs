@@ -12,7 +12,7 @@ const snapshot = { result: "300 页", basis: "累计阅读" };
 const metric = { kind: "sum", start: 0, target: 300, unit: "页" };
 const retired = [null, metric, { kind: "latest", unit: "kg", start: 80, target: 70 },
   { kind: "frequency", by: "times", target: 100, period: { unit: "week", target: 3 } }, { kind: "results" }];
-const empty = { incomplete: new Set(), cleanup: [], creates: [], links: new Map(), invalidLinks: new Set(), hasTemplates: false };
+const empty = { incomplete: new Set(), cleanup: [], creates: [], links: new Map(), invalidLinks: new Set() };
 const conflict = { code: "conflict" };
 const invalid = { code: "invalid" };
 const inputs = (...statuses) => ({ root: { tasks: statuses.map((status, i) => ({ id: `private-${i}`, role: "count", status })) } });
@@ -288,7 +288,7 @@ test("UX01 preserve staged legacy information and reject stale edits even at the
   const allocationChange = { id: "one", adding: false, mode: { kind: "results" }, at: 10 };
   const old = { ...first, progress, allocationChange };
   for (const current of [undefined, { ...old, name: "已改名" }, { ...old, version: 9 }, { ...old, allocationChange: { ...allocationChange, at: 11 } },
-    { id: "a", version: 2, deleting: true }, { id: "a", version: 1, copying: true }]) {
+    { id: "a", version: 2, deleting: true }, { id: "a", version: 1 }]) {
     const { store, map, writes } = memory([["goal:a", old]]);
     const active = await store.get("a");
     assert.deepEqual(active.previousTracking, { progress, summary: null, allocationChange });

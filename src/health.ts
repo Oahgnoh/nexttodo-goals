@@ -49,7 +49,7 @@ function stall(goal: Goal, source: Source) {
 }
 
 // Exclude the last observation, the open day and dates before the start.
-export function idleGap(since: string, start: string | null, openDay: string) {
+function idleGap(since: string, start: string | null, openDay: string) {
   const idle = start && since < start ? days(start, openDay) : days(since, openDay) - 1;
   if (idle >= 7) return { since, days: idle };
 }

@@ -1,15 +1,14 @@
 #editor { max-width: min(34rem, 640px); }
 #fields { padding-bottom: var(--gap); }
-.name-heading, .tracking {
+.tracking {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half);
+  padding-block-start: var(--half);
 }
-.tracking { padding-block-start: var(--half); }
 #mode { font-weight: 600; color: var(--nt-primary); }
 #pace { min-width: 0; }
 #pace-help { font-size: var(--aux-size); line-height: 1.5; }
 #fields input:read-only { color: var(--nt-text-variant); }
 #error { display: block; }
-.name-heading #error { flex-basis: 100%; }
 @media (min-height: 360px) {
   #editor footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }
   html:has(#editor) { scroll-padding-bottom: calc(44px + var(--nt-space)); }

@@ -6,8 +6,8 @@ type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | 
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
 type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" | "go" | "badges.set" |
-  "linkWrite" | "countWrite" | "pendingRemove" | "exitAfterApply" | "entryReply" | "copyChild" | "copyCommit" | "copyReply" | "templateReply" |
-  "marks.list" | "marks.set" | "cards.list" | "cards.set" | "files.save";
+  "linkWrite" | "countWrite" | "pendingRemove" | "exitAfterApply" | "entryReply" |
+  "marks.list" | "marks.set" | "cards.list" | "cards.set";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
@@ -135,14 +135,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       }, "cards.") : undefined;
     },
     storage: guarded(storage, "storage."), ui: guarded(ui, "ui."),
-    files: guarded({
-      save(file, name) {
-        // This Chromium fixture only simulates the save call during a real
-        // button gesture. An awaited operation beforehand loses that gesture.
-        if (!window.event?.isTrusted || window.event.type !== "click") return forbidden("files.save outside click");
-        return call("files.save", file, name);
-      },
-    } satisfies Pick<Nt["files"], "save">, "files."),
     format: guarded({
       async date(day: string) {
         return new Intl.DateTimeFormat(context.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day));

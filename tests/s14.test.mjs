@@ -100,22 +100,22 @@ test("S14 one mark per day; active and paused goal counts fit four host characte
   }
 });
 
-test("S14 obsolete marks are cleared without reading milestone records, orphans, templates or unfinished copies' children", async () => {
+test("S14 obsolete marks are cleared without reading milestone records, orphans or unrelated data", async () => {
   const { db, calls, own, reads, sync } = fixture();
   db.set("goal:g", { ...goal("g", null), progress: { kind: "results" } });
   own.set(later, milestone("🚩"));
-  db.set("goal:copy", { version: 1, copying: true, id: "copy", fields: goal("copy") });
-  db.set("result:copy:r", { ...result("r"), goalId: "copy" });
+  db.set("goal:invalid", { version: 1, id: "invalid", fields: goal("invalid") });
+  db.set("result:invalid:r", { ...result("r"), goalId: "invalid" });
   db.set("result:other:q", { ...result("q"), goalId: "other" });
   db.set("result:g:done", result("done", day, 2));
   db.set("result:g:wrong", result("else"));
   db.set("result:g:bad", result("bad", "2026-02-29"));
   db.set("result:g:tasks", { ...result("tasks"), progress: { kind: "tasks" } });
   db.set("result:g:ok", result("ok", later));
-  for (const key of ["entry:g:e", "template:t", "create:x"]) db.set(key, goal("t"));
+  for (const key of ["entry:g:e", "other:t", "create:x"]) db.set(key, goal("t"));
   await sync();
   assert.deepEqual([...own], []);
-  assert.deepEqual(reads, ["goal:g", "goal:copy"]);
+  assert.deepEqual(reads, ["goal:g", "goal:invalid"]);
   db.set("result:g:ok", { version: 1, id: "ok", goalId: "g", deleting: true });
   await sync(false);
   assert.deepEqual(calls, [["marks", { [later]: null }]]);

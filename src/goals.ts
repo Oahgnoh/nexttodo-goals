@@ -92,7 +92,7 @@ function validSummary(goal: Goal) {
 }
 
 function isGoal(value: unknown, id: string): value is Goal {
-  if (!value || typeof value !== "object" || Array.isArray(value) || "copying" in value || "deleting" in value || "allocationChange" in value) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value) || "deleting" in value || "allocationChange" in value) return false;
   const goal = value as Goal;
   const { version, description, color, icon, createdAt, updatedAt, archivedAt, status } = goal;
   if (version !== 2 || !validMode(goal.progress) || !validId(id) || goal.id !== id || validate(goal)) return false;
@@ -106,7 +106,7 @@ function isGoal(value: unknown, id: string): value is Goal {
 
 // Recognize retired storage envelopes only at this boundary. Never load their
 // records, execute their rules or write anything merely because a page opened.
-export function formerDefinition(value: Json) {
+function formerDefinition(value: Json) {
   if (value === null) return true;
   if (typeof value !== "object" || Array.isArray(value)) return false;
   switch (value.kind) {
@@ -240,7 +240,6 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     const allKeys = detailTask !== undefined && !only ? [] : await storage.keys();
     const choice = includeFocus && allKeys.includes(focusKey) ? await storage.get(focusKey) : undefined;
     const focus = isFocus(choice) ? choice : undefined;
-    const hasTemplates = allKeys.some(key => key.startsWith("template:"));
     const keys = allKeys.filter(key => (only ? key === prefix + only : key.startsWith(prefix)) || key.startsWith(linkPrefix) ||
       (!actionsOnly && key.startsWith(createPrefix)));
     const records = await Promise.all(keys.map(key => storage.get(key)));
@@ -281,7 +280,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         invalid++;
       }
     }
-    return { goals, invalid, incomplete, cleanup, links, invalidLinks, creates, hasTemplates, ...(includeFocus && { focus }) };
+    return { goals, invalid, incomplete, cleanup, links, invalidLinks, creates, ...(includeFocus && { focus }) };
   }
 
   async function get(id: string): Promise<Goal | undefined> {

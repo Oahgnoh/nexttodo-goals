@@ -1,7 +1,6 @@
 import { createGoal, editGoal, validate, type Goal, type GoalFields } from "./goals";
 import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
 import { validId } from "./links";
-import { hasUsableTemplate } from "./templates";
 import { editorStrings, type EditorKey } from "./editor-strings";
 import { focusControl, type NtSelect } from "./dom";
 import "./style.css";
@@ -9,7 +8,6 @@ import "./editor.css";
 
 const main = document.querySelector("main")!;
 const fields = document.getElementById("fields")!;
-const templates = document.getElementById("templates")!;
 const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
 const start = document.querySelector<HTMLInputElement>("#start")!;
@@ -31,41 +29,14 @@ let saved = false;
 let lastAttempt: { draft: string; next: Goal } | undefined;
 let lastInput: HTMLElement = name;
 
-function captureDraft(id: string) {
-  return { id, name: name.value, description: description.value, start: start.value, due: due.value,
-    pace: pace.value, appearance, attempt: lastAttempt ?? null };
-}
-
-const args = dialogArgs();
-const creating = args && typeof args === "object" && !Array.isArray(args) && args.newGoal === true &&
-  typeof args.hasTemplates === "boolean" && args.goalId === undefined ? args : undefined;
-const draft = creating?.draft as ReturnType<typeof captureDraft> | null | undefined;
-
 // Parse once so retries use the same ID. Never create a goal on malformed dialog arguments.
 function requestFor(): { goalId: string; create: boolean } | null {
-  if (args == null || (creating && draft === null)) return { goalId: newId(), create: true };
-  if (validId(args)) return { goalId: args, create: false };
-  if (!draft || !validId(draft.id) || !draft.appearance || ![draft.name, draft.description, draft.start, draft.due].every(v => typeof v === "string") ||
-      (draft.pace !== "deadlines" && draft.pace !== "even")) return null;
-  return { goalId: draft.id, create: true };
+  const args = dialogArgs();
+  if (args == null) return { goalId: newId(), create: true };
+  return validId(args) ? { goalId: args, create: false } : null;
 }
 const request = requestFor();
 main.classList.toggle("new-goal", !!request?.create);
-
-templates.onclick = async () => {
-  if (!request || !creating || pending || saved || templates.hidden) return;
-  const templateDraft = captureDraft(request.goalId);
-  // Both the reply and the return arguments must fit the host's 100 KB cap.
-  const returning = { newGoal: true, hasTemplates: false, draft: templateDraft };
-  if (new Blob([JSON.stringify(returning)]).size > 100_000) {
-    issue = "draftTooLarge";
-    return explain(templates);
-  }
-  pending = true;
-  templates.toggleAttribute("disabled", true);
-  try { await ui.close({ templateDraft }); }
-  catch (e) { pending = false; issue = errorKey(e); explain(templates); }
-};
 
 function labels() {
   document.title = request?.create ? t.create : t.editTitle;
@@ -92,7 +63,7 @@ function labels() {
   save.hidden = saved || (fields.hidden && !issue);
   cancel.textContent = saved ? t.close : t.cancel;
   for (const button of [save, cancel]) button.toggleAttribute("disabled", pending);
-  for (const control of [pace, templates]) control.toggleAttribute("disabled", pending || saved);
+  pace.toggleAttribute("disabled", pending || saved);
   for (const control of [name, start, due, description]) control.readOnly = pending || saved;
   for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved;
 }
@@ -120,19 +91,6 @@ async function load() {
   loading = true;
   try {
     if (!request) { issue = "missing"; return; }
-    if (draft) {
-      name.value = draft.name;
-      description.value = draft.description;
-      start.value = draft.start;
-      due.value = draft.due;
-      pace.value = draft.pace;
-      appearance = draft.appearance;
-      lastAttempt = draft.attempt ?? undefined;
-    }
-    if (creating?.hasTemplates) {
-      try { templates.hidden = !await hasUsableTemplate(nt.storage); }
-      catch (e) { issue = errorKey(e); }
-    }
     if (!request.create) {
       const owner = await store.get(request.goalId);
       if (!owner) { issue = "missing"; return; }
@@ -147,9 +105,8 @@ async function load() {
     }
     fields.hidden = false;
     // The host may focus the sandbox after rendering. Do not steal focus on return.
-    const initial = draft && !templates.hidden ? templates : name;
     const focusInitial = () => {
-      if (document.activeElement === document.body) focusControl(initial);
+      if (document.activeElement === document.body) focusControl(name);
     };
     if (document.hasFocus()) focusInitial();
     else window.addEventListener("focus", focusInitial, { once: true });

@@ -55,20 +55,13 @@ header, .alert { justify-content: space-between; flex-wrap: wrap; }
 .landscape { --sun: var(--nt-warn, var(--nt-primary)); color: var(--nt-primary); pointer-events: none; }
 .section-heading { display: flex; align-items: center; gap: var(--half); }
 .section-heading nt-icon { color: var(--nt-primary); }
-.overview > header .actions, .detail > header { gap: var(--half); }
-.overview > header .actions { margin-inline-start: auto; justify-content: flex-end; }
-.overview button.review-action, .detail > header #more {
+.overview > header, .detail > header { justify-content: flex-end; }
+.detail > header #more {
   padding-inline: .875rem; font-size: .875rem; font-weight: 600;
   color: var(--nt-primary); background: transparent;
 }
-.overview button.review-action:is(:hover, :active), .detail > header #more:is(:hover, :active) {
+.detail > header #more:is(:hover, :active) {
   background: var(--nt-press); color: var(--nt-primary);
-}
-@media (max-width: 25rem) {
-  .overview #goalReview { padding-inline: .3rem; gap: .25rem; }
-}
-@media (max-width: 21rem) {
-  .overview #goalReview span { display: none; }
 }
 
 .overview.split {
@@ -188,7 +181,6 @@ header, .alert { justify-content: space-between; flex-wrap: wrap; }
   color: var(--nt-text); border-radius: var(--nt-radius-small);
 }
 .detail-menu #remove { color: var(--error-text); margin-top: var(--half); border-top: 1px solid var(--nt-outline-variant); }
-.detail-menu #saveTemplate + button { border-top: 1px solid var(--nt-outline-variant); }
 .detail .snapshot { padding: var(--half); margin-top: var(--half); }
 .snapshot strong { display: block; margin-top: var(--half); }
 .snapshot .memorial {
@@ -317,7 +309,7 @@ button.row-action { color: var(--nt-primary); font-size: .9rem; padding-inline: 
 main:not(#goals) label { font-weight: 600; }
 main:not(#goals) :is(nt-select, select) { width: 100%; }
 main:not(#goals) footer { z-index: 2; box-shadow: 0 -1px var(--line); }
-main:not(#goals) :is(#preview, #link-preview, .preview-goal) {
+main:not(#goals) #link-preview {
   border-radius: var(--nt-radius-small); background: var(--nt-primary-container); color: var(--nt-on-primary-container);
 }
 #editor { max-width: 34rem; padding: var(--gap); }

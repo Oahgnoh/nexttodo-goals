@@ -1,7 +1,7 @@
 import { completeGoal, progressOf, reopenGoal, same, transition, type Goal, type Transition } from "./goals";
 import type { Score } from "./progress";
 import { category, focusOutlook, matchingCards, overviewPlan, viewOf, type Filter, type ListTools, type OverviewCard } from "./overview";
-import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, showReview, store, ui, type Board } from "./host";
+import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, nextAction, type Action } from "./next";
 import { actionButton, reasonText } from "./next-view";
 import { canConfirmGoal, detailAction, detailDestination, detailLabels, detailLayout } from "./detail-action";
@@ -346,20 +346,6 @@ for (const query of [wideOverview, shortOverview]) query.addEventListener("chang
   if (section) arrangeSteps(section);
 });
 
-function reviewAction(wide: boolean) {
-  const button = wide ? ntButton("text", icon("calendar"), el("span", "", t.goalReview)) :
-    el("button", "", icon("calendar"), el("span", "", t.quickReview));
-  button.className = "review-action";
-  button.id = wide ? "goalReview-wide" : "goalReview";
-  button.setAttribute("aria-label", t.goalReview);
-  button.title = t.goalReview;
-  button.onclick = () => void run(async () => {
-    try { await showReview(t.goalReview); }
-    finally { focusControl(main.querySelector(".review-action")); }
-  });
-  return button;
-}
-
 function statusFilter(counts: Record<Filter, number>) {
   const wide = nt.context.layout === "wide";
   const wrapper = el("div", "status-filter");
@@ -460,7 +446,6 @@ function searchableList(section: HTMLElement, cards: OverviewCard[], tools: List
 }
 
 function overview() {
-  const wide = nt.context.layout === "wide";
   const create = action("create", "plus", () => void run(() => edit()), "filled");
   if (!board.goals.length) {
     const empty = el("div", "welcome-copy", el("h1", "empty-title", t.empty));
@@ -468,8 +453,7 @@ function overview() {
     empty.append(el("span", "hint", t.hint));
     return el("section", "welcome", empty, el("div", "actions", create));
   }
-  const actions = el("div", "actions", reviewAction(wide), create);
-  const section = el("section", "overview", el("header", "", el("h1", "", t.title), actions));
+  const section = el("section", "overview", el("header", "", create));
   const { counts, focus, steps, cards } = overviewPlan(board, filter, !!listTools);
   if (focus) section.append(focusTile(focus));
   if (steps.length) {
@@ -520,14 +504,6 @@ function overview() {
 function shortName(name: string) {
   const chars = Array.from(name);
   return chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : name;
-}
-
-async function templateDialog(action: "copyGoal" | "saveTemplate", id: string) {
-  const result = await ui.dialog("template", { title: t[action], args: { action, id } });
-  await refresh();
-  if (typeof result !== "string" || loadIssue) return;
-  const goal = board.goals.find(g => g.id === result);
-  if (goal) openGoal(goal);
 }
 
 async function linkDialog(goalId?: string, existing?: string) {
@@ -705,7 +681,7 @@ function details(goal: Goal) {
   const previous = board.focus, pinned = previous?.goalId === goal.id;
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const more = command("more", "ellipsis");
-  const header = el("header", "", action("back", "chevron-left", back), more);
+  const header = el("header", "", more);
   const body = el("div", "detail-body", detailHeading(goal, status));
   if (pinned) body.querySelector(".status")!.append(el("span", "focus-hint", ` · ${t.focused}`));
   const page = el("section", "detail", header, el("nt-card", "", body));
@@ -836,8 +812,6 @@ function details(goal: Goal) {
     });
     commands.push(toggle);
   }
-  commands.push(command("copyGoal", "copy", () => void run(() => templateDialog("copyGoal", goal.id))),
-    command("saveTemplate", "bookmark", () => void run(() => templateDialog("saveTemplate", goal.id))));
   if (pinned) info.append(el("p", "basis", eligible ? t.focusHint : t.focusIdle));
   if (info.childElementCount) {
     const label = health?.time ? `${labels.moreInfo} · ${labels.calculation}` : labels.moreInfo;
@@ -989,7 +963,6 @@ function draw() {
   }
   if (focusId && focusId !== main.id) {
     let target = document.getElementById(focusId);
-    if (focusId === "goalReview" || focusId === "goalReview-wide") target = main.querySelector(".review-action");
     if (focusId.startsWith("goal-filter") && (!target || !target.getClientRects().length)) {
       target = document.getElementById(nt.context.layout === "wide" ? `goal-filter-${filter}` : "goal-filter");
     }
@@ -1027,27 +1000,8 @@ const refresh = boardReader((snapshot, error) => {
   }
 });
 
-// The host allows one open dialog. Keep the unsaved form only in this call,
-// never in plugin storage or in the template's arguments.
-async function newGoal() {
-  let draft = null;
-  for (;;) {
-    const answer = await ui.dialog("editor", { title: t.create,
-      args: board.hasTemplates || draft ? { newGoal: true, hasTemplates: board.hasTemplates, draft } : null });
-    if (!answer || typeof answer !== "object" || Array.isArray(answer) || !answer.templateDraft) return answer;
-    draft = answer.templateDraft;
-    try {
-      const id = await ui.dialog("template", { title: t.fromTemplate, args: { action: "templates", id: null } });
-      if (typeof id === "string") return id;
-    } catch (e) { await nt.ui.toast(t[errorKey(e)]).catch(() => {}); }
-    // Cancel, native back, or confirmed template deletion: the library may
-    // have changed, but none of these should discard the ordinary draft.
-    await refresh();
-  }
-}
-
 async function edit(goal?: Goal) {
-  const id = goal ? await ui.dialog("editor", { title: t.editTitle, args: goal.id }) : await newGoal();
+  const id = await ui.dialog("editor", { title: goal ? t.editTitle : t.create, args: goal?.id ?? null });
   if (typeof id !== "string") return;
   await refresh();
   const saved = board?.goals.find((g) => g.id === id);

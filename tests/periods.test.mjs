@@ -1,46 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextDay, periodRange, shiftDay, validDay } from "../src/periods.ts";
+import { nextDay, shiftDay, validDay } from "../src/periods.ts";
 import { evaluate, measure, validMode } from "../src/progress.ts";
 import { completeGoal, createGoal, decodeGoal, editGoal, goalStore, progressOf, transition } from "../src/goals.ts";
 import { canCount, inputsFor, groupLinks } from "../src/links.ts";
 import { actionClock } from "../src/next.ts";
 import { healthOf } from "../src/health.ts";
-import { activityOf, reviewOf, reviewPeriod } from "../src/review.ts";
+import { dailyHistory } from "../src/history.ts";
 
 const now = Date.parse("2027-01-01T02:00:00Z");
 const today = "2027-01-01";
-const calendar = { today, weekStart: "monday" };
 const mode = { kind: "tasks" };
 const goal = createGoal("g", { name: "读书", description: "", start: today, due: "2027-12-31", icon: null, color: null,
   progress: mode }, now);
 const task = (id, day = today) => ({ id, role: "count", repeating: false, status: "done", doneAt: Date.parse(`${day}T00:15:00+08:00`) });
 const link = ({ id, role }) => ({ version: 1, taskId: id, goalId: "g", role, resultId: null, linkedAt: now });
 function board(rows, zone = "Asia/Shanghai", at = now) {
-  const timing = actionClock([], zone, at);
-  return { ...timing, goals: [goal], calendar: { ...calendar, today: timing.clock.day },
+  return { ...actionClock([], zone, at),
     tasks: new Map(rows.map(row => [row.id, row])), byGoal: groupLinks(rows.map(link)),
     incomplete: new Set(), deleted: new Set(), readError: false, invalid: 0 };
 }
-const report = (source, unit = "week") => reviewOf(source, reviewPeriod(unit, source.clock.day, source.calendar.weekStart));
+const history = source => dailyHistory(goal, source);
 const score = source => progressOf(goal, inputsFor(goal.id, source)).evaluation.score;
 
-test("S11 previous and current week counts change with the window, but overall progress never resets", () => {
+test("S11 daily counts span years and overall progress never resets", () => {
   const rows = Array.from({ length: 100 }, (_, i) => i < 30 ? task(String(i), i < 18 ? "2026-12-27" : today) :
     { ...task(String(i)), status: "ready" });
   rows.push({ ...task("not-counted"), role: "action" });
   const source = board(rows), result = score(source);
   assert.deepEqual([result.current, result.total, result.percent], [30, 100, 30]);
-  assert.equal(report(source).active[0].series[0].value, 12);
+  assert.deepEqual(history(source).points.map(p => [p.day, p.value]), [["2026-12-27", 18], [today, 12]]);
   assert.deepEqual(measure(mode, { tasks: [...rows, { ...rows[0] }] }), result);
   const next = board(rows, "Asia/Shanghai", Date.parse("2027-01-04T02:00Z"));
-  assert.deepEqual([report(next).withRecords, score(next).current], [0, 30]);
+  assert.deepEqual(history(next), history(source));
+  assert.equal(score(next).current, 30);
 });
 
-test("S11 same-day completions, correction across years, undo and redo change the review but not the stored goal", () => {
+test("S11 same-day completions, correction across years, undo and redo change history but not the stored goal", () => {
   const source = board([task("a"), task("b"), task("c", "2026-12-31")]);
   const original = structuredClone(goal);
-  const read = () => [report(source, "month").active[0].series[0].value, score(source).current];
+  const read = () => [history(source).points.find(p => p.day === today)?.value, score(source).current];
   assert.deepEqual(read(), [2, 3]);
   source.tasks.get("b").status = "ready";
   assert.deepEqual(read(), [1, 2]);
@@ -48,19 +47,15 @@ test("S11 same-day completions, correction across years, undo and redo change th
   source.tasks.set("c", task("c"));
   assert.deepEqual(read(), [3, 3]);
   source.tasks.get("b").doneAt = undefined;
-  assert.equal(report(source, "month").incomplete, true);
+  assert.equal(history(source).incomplete, true);
   assert.deepEqual(read(), [2, 3]);
   assert.deepEqual(goal, original);
 });
 
-test("S11 local calendar boundaries, Sunday vs Monday, leap month and year rollover", () => {
-  const range = (unit, day, weekStart = "monday") => periodRange(unit, { today: day, weekStart });
-  assert.deepEqual(range("week", "2027-01-03"), { from: "2026-12-28", to: "2027-01-03" });
-  assert.deepEqual(range("week", "2027-01-03", "sunday"), { from: "2027-01-03", to: "2027-01-09" });
-  assert.deepEqual(range("month", "2028-02-27"), { from: "2028-02-01", to: "2028-02-29" });
-  assert.deepEqual(range("month", "2026-12-31"), { from: "2026-12-01", to: "2026-12-31" });
+test("S11 local calendar boundaries, leap day and year rollover", () => {
+  assert.equal(shiftDay("2028-03-01", -1), "2028-02-29");
   assert.equal(shiftDay(today, -1), "2026-12-31");
-  const read = zone => report(board([task("a")], zone), "month").active[0].series[0].days;
+  const read = zone => history(board([task("a")], zone)).points.map(({ day, value }) => ({ day, value }));
   assert.deepEqual(read("Asia/Shanghai"), [{ day: today, value: 1 }]);
   assert.deepEqual(read("America/Los_Angeles"), [{ day: "2026-12-31", value: 1 }]);
   assert.equal(score(board([task("a")], "America/Los_Angeles")).current, 1);
@@ -80,25 +75,14 @@ test("S11 the first instant of a new period need not be midnight, or even the ne
   }
 });
 
-test("S11 review totals count task IDs while activity counts each goal only once per date", () => {
-  const source = board([task("a"), task("b"), task("c"), task("d", "2026-12-27")]);
-  const result = report(source);
-  assert.deepEqual([result.days, result.withRecords, result.active[0].series[0].value], [1, 1, 3]);
-  assert.equal(score(source).current, 4);
-  assert.deepEqual(activityOf(result, today).map(bucket => bucket.count), [0, 0, 0, 0, 1]);
-  source.calendar.weekStart = "sunday";
-  assert.equal(report(source).days, 2);
-  assert.equal(report(source).active[0].series[0].value, 4);
-});
-
-test("S11 repeats never contribute period activity, regardless of status or host counters", () => {
+test("S11 repeats never contribute progress or history, regardless of status or host counters", () => {
   for (const status of ["done", "dropped", "ready", "paused"]) {
     const repeat = { ...task("a"), status, repeating: true, completions: { count: 999 }, completionDays: [today] };
     const source = board([repeat, { ...task("b"), role: "action" }]);
-    assert.equal(report(source).withRecords, 0);
+    assert.deepEqual(history(source).points, []);
     assert.equal(score(source).state, "unset");
     source.tasks.get("a").repeating = false;
-    assert.equal(report(source).withRecords, status === "done" ? 1 : 0);
+    assert.equal(history(source).points.length, status === "done" ? 1 : 0);
     assert.equal(score(source).current, status === "done" ? 1 : status === "dropped" ? null : 0);
   }
 });
@@ -107,11 +91,10 @@ test("S11 no fabricated zeroes on lost scope, conflicting identity or invalid da
   const source = board([task("a"), task("b")]);
   source.tasks.delete("b");
   assert.equal(score(source).state, "incomplete");
-  assert.equal(report(source).incomplete, true);
-  assert.deepEqual(report(source).active, []);
+  assert.deepEqual(history(source), { points: [], incomplete: true });
   source.deleted.add("b");
   assert.equal(score(source).current, 1);
-  assert.equal(report(source).withRecords, 1);
+  assert.equal(history(source).points.length, 1);
   assert.throws(() => measure(mode, { tasks: [task("a"), { ...task("a"), status: "ready" }] }), { code: "invalid" });
   for (const date of ["2027-02-29", "2027-00-01", "2027-04-31", "0000-12-01", "1", NaN]) assert.equal(validDay(date), false);
   assert.equal(validDay("2000-02-29"), true);
@@ -123,13 +106,13 @@ test("S11 a day is lost only after its last counted task is undone, regardless o
   const a = task("a"), b = task("b"), old = task("old", "2026-12-26");
   const read = rows => {
     const source = board(rows);
-    return [report(source).days, score(source).current];
+    return [history(source).points.length, score(source).current];
   };
-  assert.deepEqual(read([a, b, old]), [1, 3]);
+  assert.deepEqual(read([a, b, old]), [2, 3]);
   a.status = "waiting";
-  assert.deepEqual(read([a, b, old]), [1, 2]);
+  assert.deepEqual(read([a, b, old]), [2, 2]);
   b.status = "ready";
-  assert.deepEqual(read([old, b, a]), [0, 1]);
+  assert.deepEqual(read([old, b, a]), [1, 1]);
   assert.deepEqual(read([task("b"), task("old", "2026-12-30")]), [2, 2]);
 });
 
@@ -152,7 +135,7 @@ test("S11 activity never auto-completes a goal while any counted task is open", 
   const source = board([task("a"), { ...task("b"), status: "ready" }]);
   const inputs = inputsFor(goal.id, source);
   const view = evaluate(mode, inputs);
-  assert.equal(report(source).days, 1);
+  assert.equal(history(source).points.length, 1);
   assert.equal(view.score.percent, 50);
   assert.equal(view.score.achieved, false);
   assert.throws(() => completeGoal(goal, now, inputs), { code: "conflict" });
@@ -187,5 +170,5 @@ test("S11 store rejects counted repeats, and stale check-in dates cannot trigger
   const view = progressOf(owner, inputsFor(owner.id, source));
   assert.equal(view.evaluation.score.percent, 50);
   assert.equal(healthOf(owner, view, source).stalled, undefined);
-  assert.equal(report(source).active[0].series[0].value, 1);
+  assert.equal(dailyHistory(owner, source).points[0].value, 1);
 });

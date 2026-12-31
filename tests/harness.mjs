@@ -3,10 +3,10 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
-  let writes = 0, main, editor, detail, done, background, finishDialog;
+  let writes = 0, main, editor, detail, background, finishDialog;
   let tasks = [], dependencies = [], completions = [], denied = false, pickedTask = null;
   let folders = [], shares = [], writable = true, pickedFolder = null;
   let prefs = {};
@@ -30,22 +30,13 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
   }
   function closeEditor(result = null) {
     if (!editor) return;
-    const templateDraft = result && typeof result === "object" && result.templateDraft;
     editor.frame.remove();
     editor = undefined;
     finishDialog?.(result); // A task menu was opened by the host, not by a dialog caller.
     finishDialog = undefined;
-    // NextTodo reopens the editor when the editor hands back a template draft.
-    // Keep this host simulation explicit so the packaged test can verify that
-    // cancelling the template sheet does not lose the original draft.
-    if (templateDraft) {
-      editor = mount(editorHtml, { ...context, place: "dialog", id: "editor",
-        args: { newGoal: true, hasTemplates: true, draft: templateDraft } });
-      editor.frame.title = "目标管理";
-    }
   }
   function broadcast(message) {
-    for (const view of [main, editor, detail, done]) view?.frame.contentWindow.postMessage(message, "*");
+    for (const view of [main, editor, detail]) view?.frame.contentWindow.postMessage(message, "*");
   }
   function notify() {
     broadcast({ event: "data", writes });
@@ -84,9 +75,8 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
     const fromMain = source === main.frame.contentWindow;
     const fromDialog = source === editor?.frame.contentWindow;
     const fromDetail = source === detail?.frame.contentWindow;
-    const fromDone = source === done?.frame.contentWindow;
     const fromBackground = source === background?.frame.contentWindow;
-    if (!fromMain && !fromDialog && !fromDetail && !fromDone && !fromBackground) return;
+    if (!fromMain && !fromDialog && !fromDetail && !fromBackground) return;
     const { id, method, args: [first, second] } = data;
     if (fromBackground) backgroundCalls.push(method);
     const reply = (value, error) => source.postMessage({ id, value, error }, "*");
@@ -100,9 +90,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
     if (failAt(method)) return;
     if (method === "set" && first.startsWith("link:") && failAt("linkWrite")) return;
     if (method === "set" && first.startsWith("link:") && second.role === "count" && failAt("countWrite")) return;
-    const copyWrite = method === "set" && fromDialog && editor.frame.name === "template";
-    const committing = copyWrite && first.startsWith("goal:") && second.version === 2;
-    if (committing && failAt("copyCommit")) return;
     if (method === "remove" && first.startsWith("create:") && failAt("pendingRemove")) return;
     switch (method) {
       case "context":
@@ -110,8 +97,8 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
         if (fromDetail) detail.task = first.task;
         return;
       case "dialog": {
-        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, template: templateHtml, review: reviewHtml }[first];
-        if ((!fromMain && !fromDetail && !fromDone) || !sourceHtml) return reply(undefined, "invalid");
+        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml }[first];
+        if ((!fromMain && !fromDetail) || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
         editor = mount(sourceHtml, { ...context, place: "dialog", id: first, args: second.args, task: fromDetail ? detail.task : undefined });
@@ -124,12 +111,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
         return;
       }
       case "close": if (fromDialog) closeEditor(first); return;
-      case "files.save":
-        if (!fromDialog || editor.frame.name !== "review" || !(first instanceof Blob)) return reply(undefined, "invalid");
-        // Saving and cancelling the native sheet both return void. Keep the
-        // request in memory for assertions, never write a file to disk.
-        window.mockHost.saves.push({ file: first, name: second });
-        return reply();
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, prefs,
         dependencies, completions, shares, people: [], attachments: [] });
       case "apply": {
@@ -190,8 +171,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
         else store.set(first, second);
         writes++;
         notify();
-        if (committing && failAt("copyReply")) return;
-        if (copyWrite && first.startsWith("template:") && failAt("templateReply")) return;
         break;
       case "seed":
         if (second) store.clear();
@@ -257,7 +236,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
     reply();
   });
   window.mockHost = {
-    closeEditor, saves: [],
+    closeEditor,
     restrictSilently() { tasks = []; }, // A scope change before the next data notification.
     get editor() { return editor; },
     get background() { return background; },
@@ -271,15 +250,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
       if (!folderHtml || editor) throw new Error("Folder panel unavailable");
       editor = mount(folderHtml, { ...context, place: "panel", id: "folder-goals", folder });
       return editor.loaded;
-    },
-    openDone() {
-      if (!doneHtml || editor || done) throw new Error("Done panel unavailable");
-      done = mount(doneHtml, { ...context, place: "panel", id: "goal-review" });
-      return done.loaded;
-    },
-    closeDone() {
-      done?.frame.remove();
-      done = undefined;
     },
     openDetail(task) {
       if (!detailHtml || editor) throw new Error("Detail unavailable");
@@ -321,7 +291,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, templateHtml, folderHtml, doneHtml, reviewHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -349,7 +319,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -357,13 +327,6 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtm
     openEditor: () => dialog("editor"),
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),
-    openTemplate: () => dialog("template"),
-    openReview: () => dialog("review"),
-    async openDone() {
-      await page.evaluate(() => window.mockHost.openDone());
-      return ready("goal-review");
-    },
-    closeDone: () => page.evaluate(() => window.mockHost.closeDone()),
     async openPanel() {
       await page.evaluate(() => window.mockHost.openPanel());
       return ready("goal-next");
