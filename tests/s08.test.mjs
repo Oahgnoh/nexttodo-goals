@@ -52,7 +52,7 @@ test("S08 2,501 links: one read per owner, linear delta, no full native polling,
   assert.deepEqual(batches.map(batch => Object.keys(batch).length), [1000, 1000, 501]);
   assert.equal(batches[0].old, null);
   assert.equal(batches.flatMap(Object.keys).includes("t1"), false);
-  assert.equal(reads.filter(key => !key.startsWith("link:")).join(), "goal:g,goal:unrelated,result:g:r,data");
+  assert.equal(reads.filter(key => !key.startsWith("link:")).join(), "goal:g,goal:unrelated,data");
   await Promise.all(Array.from({ length: 100 }, () => sync(false)));
   assert.equal(reads.filter(key => key === "data").length, 1);
   assert.equal(reads.filter(key => key === "goal:g").length, 2);

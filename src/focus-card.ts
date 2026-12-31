@@ -3,7 +3,6 @@ import { calendarZone, localMinute } from "./entry-time.ts";
 import { progressOf, type goalStore } from "./goals.ts";
 import { groupLinks, inputsFor, taskView, type TaskView } from "./links.ts";
 import { annotateTasks, blocked, nextAction } from "./next.ts";
-import { completionDays } from "./periods.ts";
 import { strings } from "./strings.ts";
 
 export const cardName = "focus";
@@ -16,8 +15,7 @@ export function focusPlan(snapshot: Snapshot) {
   const goal = snapshot.goals.find(g => g.id === focus.goalId);
   if (!goal || goal.archivedAt !== null || goal.summary || goal.status !== "active") return;
   const links = [...snapshot.links.values()].filter(link => link.goalId === goal.id);
-  return { goal, language: focus.language, links, results: snapshot.results.get(goal.id) ?? [],
-    entries: snapshot.entries.get(goal.id) ?? [] };
+  return { goal, language: focus.language, links };
 }
 
 function line(value: string, limit: number) {
@@ -30,7 +28,7 @@ const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "
 
 type Plan = NonNullable<ReturnType<typeof focusPlan>>;
 export function focusCard(plan: Plan, data?: Data, now = Date.now()): Card | null {
-  const { goal, links, entries, results, language } = plan;
+  const { goal, links, language } = plan;
   const t = strings[language];
   const tasks = new Map<string, TaskView>();
   if (links.length) {
@@ -40,17 +38,10 @@ export function focusCard(plan: Plan, data?: Data, now = Date.now()): Card | nul
     // Never leave a task title on a synced surface after losing its scope.
     if (tasks.size !== ids.size) return null;
     annotateTasks(data, tasks);
-    if (goal.progress?.kind === "frequency" || results.some(r => r.progress.kind === "frequency")) {
-      if (!Array.isArray(data.completions)) return null;
-      const counted = new Set(links.filter(l => l.role === "count").map(l => l.taskId));
-      for (const [id, days] of completionDays(data.completions, counted)) tasks.get(id)!.completionDays = days;
-    }
   }
-  const source = { tasks, byGoal: groupLinks(links), entries: new Map([[goal.id, entries]]), results: new Map([[goal.id, results]]),
+  const source = { tasks, byGoal: groupLinks(links),
     deleted: new Set<string>(), incomplete: new Set<string>(), clock: localMinute(now, calendarZone(data?.prefs?.fixed_time_zone)) };
-  // Only lifetime progress goes on the card. No countdown, period rollover or
-  // task status inferred from wall time; the host owns the next ready action.
-  const { evaluation } = progressOf(goal, results, inputsFor(goal.id, source));
+  const { evaluation } = progressOf(goal, inputsFor(goal.id, source));
   const { score } = evaluation;
   if (score.state === "incomplete") return null;
   const next = nextAction(goal, source);
@@ -61,7 +52,7 @@ export function focusCard(plan: Plan, data?: Data, now = Date.now()): Card | nul
   const name = line(goal.name, 80) || t.focused;
   const title = line(name, 20);
   const value = score.percent === null ? undefined : `${score.percent}%`;
-  const state = value ?? (goal.progress ? t.unset : t.unconfigured);
+  const state = value ?? t.unset;
   const text = line([!value && state, line(step, 110), name !== title && name].filter(Boolean).join(" · "), 200);
   // Plugin API 1.9+ uses these inert attributes. Earlier hosts ignore them and
   // keep their normal whole-card link to the plugin's first page.

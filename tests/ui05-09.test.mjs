@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addedReceipt } from "../src/entry-feedback.ts";
+import { isPending } from "../src/links.ts";
 import { confirmationDay, memorialDays } from "../src/memorial.ts";
 import { activityOf } from "../src/review.ts";
 
 const active = (id, days) => ({ id, name: id, series: days.length ? [{ days: days.map(day => ({ day, value: 1 })) }] : [] });
 const report = (unit, from, to, rows) => ({ period: { unit, from, to }, active: rows, withRecords: rows.filter(r => r.series.length).length, completed: rows.filter(r => r.completedOn).length, incomplete: false, readError: false });
 
-test("UI05 receipt parser keeps only the new entry identity and rejects malformed acknowledgements", () => {
-  const identity = { version: 1, goalId: "g", resultId: null, id: "e", updatedAt: 20 };
-  assert.deepEqual(addedReceipt({ added: { ...identity, note: "private", value: 99 } }), identity);
-  assert.deepEqual(addedReceipt({ added: { ...identity, resultId: "r" } }), { ...identity, resultId: "r" });
-  for (const bad of [null, true, {}, { added: null }, { added: { ...identity, version: 2 } },
-    { added: { ...identity, goalId: "" } }, { added: { ...identity, id: 7 } }, { added: { ...identity, resultId: "" } },
-    { added: { ...identity, updatedAt: NaN } }]) assert.equal(addedReceipt(bad), undefined);
+test("UI05 only verified task journals can produce recovery feedback; stale receipts and private fields are rejected", () => {
+  const link = { version: 1, goalId: "g", resultId: null, taskId: "t", role: "count", linkedAt: 20 };
+  const receipt = { version: 1, operationId: "op", folderId: "f", step: "verify", link };
+  assert.equal(isPending(receipt, "op"), true);
+  assert.equal(isPending({ ...receipt, step: "link", link: { ...link, resultId: "r" } }, "op"), true);
+  for (const bad of [null, true, {}, { added: link }, { ...receipt, operationId: "other" },
+    { ...receipt, note: "private" }, { ...receipt, link: null }, { ...receipt, version: 2 }]) {
+    assert.equal(isPending(bad, "op"), false);
+  }
+  for (const patch of [{ title: "private" }, { goalId: "" }, { taskId: 7 }, { resultId: "" }, { linkedAt: NaN }]) {
+    assert.equal(isPending({ ...receipt, link: { ...link, ...patch } }, "op"), false);
+  }
 });
 
 test("UI08 activity buckets deduplicate goals per day/month and omit confirmations, amounts and future dates", () => {

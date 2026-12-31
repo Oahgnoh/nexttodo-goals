@@ -1,12 +1,11 @@
 import type { Data } from "@nexttodo/plugin";
 import { calendarZone, effectiveTime, localMinute, nextDayStart } from "./entry-time.ts";
-import { isNumeric } from "./entries.ts";
 import type { Goal } from "./goals.ts";
 import type { References, TaskView } from "./links.ts";
-import type { Evaluation, Result } from "./progress.ts";
+import type { Evaluation } from "./progress.ts";
 
 type Clock = ReturnType<typeof localMinute>;
-type Source = Pick<References, "byGoal" | "tasks" | "deleted"> & { results: Map<string, Result[]>; clock: Clock };
+type Source = Pick<References, "byGoal" | "tasks" | "deleted"> & { clock: Clock };
 type Band = "overdue" | "today" | "upcoming" | "noDue";
 export type Action = { goal: Goal; task: TaskView; band: Band };
 
@@ -66,8 +65,6 @@ export function nextAction(goal: Goal, source: Source): Action | undefined {
   for (const link of source.byGoal.get(goal.id) ?? []) {
     const task = source.tasks.get(link.taskId);
     if (task?.status !== "ready" || task.restricted) continue;
-    const mode = link.resultId === null ? goal.progress : source.results.get(goal.id)?.find(r => r.id === link.resultId)?.progress;
-    if ((link.resultId !== null && !mode) || (link.role === "count" && mode?.kind !== "tasks" && mode?.kind !== "frequency")) continue;
     const action = { goal, task, band: band(task, source.clock) };
     if (!best || byDeadline(action, best) < 0) best = action;
   }
@@ -108,8 +105,6 @@ export function blocked(goal: Goal, source: Source, evaluation: Evaluation) {
     fallback ??= reason;
   }
   if (fallback) return fallback;
-  if (isNumeric(goal.progress) || source.results.get(goal.id)?.some((r, i) =>
-    isNumeric(r.progress) && !evaluation.parts[i]?.achieved)) return { key: "needsValue" as const };
   return { key: links.length ? "noneReady" as const : "notLinked" as const };
 }
 

@@ -1,5 +1,5 @@
-import { connect, createDialog, dialogArgs, errorKey, loadBoard, ui, type Board } from "./host";
-import { TaskGuide } from "./task-guide";
+import { connect, createDialog, dialogArgs, errorKey, ui } from "./host";
+import { validId } from "./links";
 import { validDay } from "./goals";
 import { codeOf } from "./creation";
 import { createStrings, type CreateText } from "./create-strings";
@@ -8,7 +8,6 @@ import "./style.css";
 import "./create-form.css";
 
 const creation = createDialog();
-type Request = { goalId: string; resultId: string | null };
 type Destination = Awaited<ReturnType<typeof creation.destination>>;
 
 const main = document.querySelector("main")!;
@@ -16,7 +15,6 @@ const title = document.querySelector<HTMLInputElement>("#task-title")!;
 const pickFolder = document.querySelector<HTMLButtonElement>("#pick-folder")!;
 const folder = document.querySelector<HTMLElement>("#task-folder")!;
 const role = document.querySelector<NtSelect>("#task-role")!;
-const roleHelp = document.querySelector<HTMLElement>("#role-help")!;
 const due = document.querySelector<HTMLInputElement>("#task-due")!;
 const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
 const clearDue = document.querySelector<HTMLButtonElement>("#clear-due")!;
@@ -24,24 +22,8 @@ const submitButton = document.querySelector<HTMLElement>("#create-submit")!;
 const cancelButton = document.querySelector<HTMLElement>("#create-cancel")!;
 const error = document.querySelector<HTMLElement>("#create-error")!;
 const destinationText = document.querySelector<HTMLElement>("#create-destination")!;
-const guide = new TaskGuide(roleHelp, render);
-let source: Board | undefined;
-let generation = 0;
-
-async function refreshLinks() {
-  if (!destination || destination.parent.progress || saved || blocked || submitting || guide.partial) return;
-  const read = ++generation;
-  source = undefined;
-  guide.hide();
-  try {
-    const board = await loadBoard();
-    if (read === generation) source = board;
-  } catch (e) { if (read === generation) issue = issueFor(e); }
-  if (read === generation) render();
-}
 
 let t = createStrings.zh;
-let request: Request | null = null;
 let destination: Destination | undefined;
 let folderId: string | undefined;
 let folderName = "";
@@ -63,15 +45,7 @@ function issueFor(value: unknown): CreateText {
   if (code === "cleanup") return "cleanup";
   if (code === "rejected") return "rejected";
   const key = errorKey(value);
-  return key === "linked" || key === "unavailable" || key === "unfinished" ? "failed" : key;
-}
-
-function requestFor(value: ReturnType<typeof dialogArgs>): Request | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const { goalId, resultId } = value as Record<string, unknown>;
-  if (typeof goalId !== "string" || !goalId.trim()) return null;
-  if (resultId !== null && typeof resultId !== "string") return null;
-  return { goalId, resultId: resultId as string | null };
+  return key === "unavailable" || key === "unfinished" ? "failed" : key;
 }
 
 function render() {
@@ -93,25 +67,8 @@ function render() {
   for (const node of [submitButton, pickFolder, pickDue, clearDue, title, role, due]) {
     node.toggleAttribute("disabled", submitting || saved || blocked || loading);
   }
-  const kind = destination?.result?.progress.kind ?? destination?.parent.progress?.kind;
-  role.hidden = document.querySelector<HTMLLabelElement>('label[for="task-role"]')!.hidden = !destination?.countable;
-  if (role.hidden) role.toggleAttribute("disabled", true);
   role.setAttribute("aria-label", t.role);
-  if (role.hidden) role.value = "action";
-  roleHelp.hidden = !kind;
-  roleHelp.textContent = kind === "frequency" ? t.repeat : kind === "results" ? t.root : kind === "milestone" ? t.manual :
-    destination?.countable ? t.roleHelp : t.actionOnly;
-  document.getElementById("create-fields")!.hidden = guide.partial;
-  if (guide.partial) {
-    guide.explain();
-    submitButton.hidden = false;
-    submitButton.textContent = submitting ? t.saving : guide.retryLabel;
-    cancelButton.textContent = t.close;
-  } else if (!kind && destination && !blocked && !saved) {
-    if (source) guide.show(destination.parent, source, submitting || loading, "new");
-    submitButton.toggleAttribute("disabled", submitting || loading || !source || !guide.choice);
-  } else guide.hide();
-  error.hidden = guide.partial || (!issue && !saved && !loading);
+  error.hidden = !issue && !saved && !loading;
   error.textContent = saved ? t.saved : loading ? t.loading : issue ? t[issue] : "";
 }
 
@@ -130,8 +87,8 @@ function clearIssue() {
 }
 
 async function load() {
-  request = requestFor(dialogArgs());
-  if (!request) {
+  const args = dialogArgs();
+  if (!args || typeof args !== "object" || Array.isArray(args) || !validId(args.goalId) || args.resultId != null) {
     loading = false;
     blocked = true;
     issue = "destination";
@@ -139,12 +96,10 @@ async function load() {
     return;
   }
   try {
-    destination = await creation.destination(request.goalId, request.resultId);
-    const label = [destination.parent.name, destination.result?.title].filter(Boolean).join(" · ");
-    destinationText.textContent = label;
-    destinationText.hidden = !label;
-    role.value = destination.countable ? "count" : "action";
-    await refreshLinks();
+    destination = await creation.destination(args.goalId);
+    destinationText.textContent = destination.parent.name;
+    destinationText.hidden = false;
+    role.value = "count";
   } catch (value) {
     issue = issueFor(value);
     blocked = true;
@@ -205,16 +160,7 @@ async function chooseDue() {
 }
 
 async function submit() {
-  if (loading || submitting || saved || blocked || !request) return;
-  if (guide.partial) {
-    submitting = true;
-    render();
-    try { await guide.retry(); saved = true; await ui.close(true); }
-    catch (e) { issue = issueFor(e); }
-    finally { submitting = false; render(); }
-    return;
-  }
-  if (!destination || (!destination.parent.progress && (!source || !guide.choice))) return guide.focus();
+  if (loading || submitting || saved || blocked || !destination) return;
   clearIssue();
   const value = title.value.trim();
   if (!value) {
@@ -243,21 +189,14 @@ async function submit() {
   const folder = folderId;
   render();
   try {
-    const setup = !destination.parent.progress && guide.choice === "count" ? guide.prepare() : undefined;
-    if (setup) await setup().verify();
-    // The journal first links a legal action. Once the host has committed,
-    // continuation is storage-only, even on a failure of the very first link.
-    await creation.submit({ goalId: request.goalId, resultId: request.resultId, title: value, expected: destination,
-      folderId: folder, due: due.value.trim() || null, role: destination.countable && role.value === "count" ? "count" : "action" },
-      setup && ((link, finish) => guide.commit(setup({ previous: link, task: { id: link.taskId, folderId: folder, title: value,
-        status: "ready", repeating: false, due: null, start: null } }), finish)));
+    await creation.submit({ goalId: destination.parent.id, title: value, expected: destination,
+      folderId: folder, due: due.value.trim() || null, role: role.value === "count" ? "count" : "action" });
     saved = true;
     await ui.close(true);
   } catch (valueToHandle) {
     issue = issueFor(valueToHandle);
-    blocked = !guide.partial && ["pending", "binding", "cleanup", "destination", "conflict", "unsupported"].includes(issue);
-    if (guide.partial) issue = null;
-    if (issue === "forbidden" || issue === "missing" || issue?.startsWith("folder")) {
+    blocked = ["pending", "binding", "cleanup", "destination", "conflict", "unsupported"].includes(issue);
+    if (issue === "forbidden" || issue === "missing" || issue.startsWith("folder")) {
       folderRead++;
       folderId = undefined;
       folderName = "";
@@ -265,7 +204,6 @@ async function submit() {
     }
   } finally {
     submitting = false;
-    if (!saved && !guide.partial) await refreshLinks();
     render();
     if (issue && !blocked && !saved) lastControl.focus({ preventScroll: true });
     if (issue) error.scrollIntoView({ block: "nearest" });
@@ -290,12 +228,8 @@ main.addEventListener("keydown", event => {
 });
 connect(main, ({ language }) => { t = createStrings[language]; render(); }, () => {
   if (folderId) void checkFolder(folderId);
-  void refreshLinks();
 });
 window.addEventListener("pagehide", () => {
-  generation++;
-  source = undefined;
-  guide.hide();
   folderRead++;
   folderName = folder.textContent = "";
 });

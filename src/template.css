@@ -15,7 +15,6 @@
 #copy-preview .preview-top { display: flex; align-items: center; gap: var(--half); }
 #copy-preview .preview-top h2 { font-size: 1rem; }
 #copy-preview .preview-goal { background: var(--nt-surface-container); border-radius: var(--nt-radius); padding: var(--gap); }
-#copy-preview .preview-result { padding-block: var(--gap); border-bottom: 1px solid var(--nt-outline-variant); }
 #copy-preview .preview-dates { color: var(--nt-primary); margin-top: var(--half); line-height: 1.5; font-size: .9rem; }
 #template-form footer { background: var(--nt-surface); padding-block: var(--half); }
 @media (min-height: 30rem) { #template-form footer { position: sticky; bottom: 0; } }

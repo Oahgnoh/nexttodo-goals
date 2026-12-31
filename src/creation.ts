@@ -1,13 +1,11 @@
 import type { Data, Nt } from "@nexttodo/plugin";
 import { same, validDay, type Goal, type goalStore } from "./goals.ts";
-import type { Result } from "./progress.ts";
-import { canCount, createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate } from "./links.ts";
+import { createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate } from "./links.ts";
 
 type Store = ReturnType<typeof goalStore>;
-type Draft = Pick<Link, "goalId" | "resultId" | "role"> & { title: string; folderId: string; due: string | null;
-  expected?: { parent: Goal; result?: Result } };
+type Draft = Pick<Link, "goalId" | "role"> & { title: string; folderId: string; due: string | null;
+  expected?: { parent: Goal } };
 type Host = Pick<Nt, "context" | "data" | "id" | "apply" | "storage">;
-type ContinueSetup = (link: Link, finishLink: () => Promise<void>) => Promise<void>;
 
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
@@ -43,6 +41,12 @@ async function checkRecord(storage: Nt["storage"], item: PendingCreate) {
   return key;
 }
 
+// Older journals may already have a link, or have resumed with a direct link.
+export function creationLinked(current: Link | undefined, item: PendingCreate): boolean {
+  const { link } = item;
+  return !!current && (samePosition(current, link) || samePosition(current, { ...link, resultId: null }));
+}
+
 // Recovery deliberately has no host write capability. A cleanup retry cannot
 // recreate a link the user has since removed, nor replace a different link.
 export async function resolveCreate(storage: Nt["storage"], store: Store, item: PendingCreate,
@@ -51,8 +55,8 @@ export async function resolveCreate(storage: Nt["storage"], store: Store, item: 
   if (action !== "dismiss") {
     const { link } = item;
     const current = await storage.get("link:" + link.taskId);
-    if (current === undefined && action === "link") await store.saveLink(link);
-    else if (!isLink(current, link.taskId) || !samePosition(current, link)) fail("conflict");
+    if (current === undefined && action === "link") await store.saveLink({ ...link, resultId: null });
+    else if (!isLink(current, link.taskId) || !creationLinked(current, item)) fail("conflict");
   }
   const key = await checkRecord(storage, item);
   try {
@@ -67,28 +71,26 @@ export function taskCreation(host: Host, store: Store) {
   const { storage } = host;
   let submitting = false, retryAt = 0;
 
-  async function destination(goalId: string, resultId: string | null) {
-    if (!validId(goalId) || (resultId !== null && !validId(resultId))) fail("destination");
+  async function destination(goalId: string) {
+    if (!validId(goalId)) fail("destination");
     await store.checkNoCreate(goalId);
-    const { parent, result } = await store.linkTarget(goalId, resultId);
-    return { parent, result, countable: canCount(parent, result, { repeating: false }) };
+    return store.linkTarget(goalId);
   }
 
   async function folder(id: string) {
     return writableFolder(await host.data(), host.context.user, id);
   }
 
-  async function create({ goalId, resultId, role, folderId, title, due, expected }: Draft, continueSetup?: ContinueSetup) {
+  async function create({ goalId, role, folderId, title, due, expected }: Draft) {
     if (!title.trim() || !validDay(due) || !validId(folderId)) fail("invalid");
-    const target = await destination(goalId, resultId);
-    function check({ parent, result }: { parent: Goal; result?: Result }) {
-      if (!same(parent, (expected ?? target).parent) || !same(result, (expected ?? target).result)) fail("conflict");
+    const target = await destination(goalId);
+    function check({ parent }: { parent: Goal }) {
+      if (!same(parent, (expected ?? target).parent)) fail("conflict");
     }
     check(target);
-    if (role === "count" && !target.countable) fail("destination");
     await folder(folderId);
     const operationId = host.id(), taskId = host.id();
-    const link: Link = { version: 1, taskId, goalId, resultId, role, linkedAt: Date.now() };
+    const link: Link = { version: 1, taskId, goalId, resultId: null, role, linkedAt: Date.now() };
     const item: PendingCreate = { version: 1, operationId, folderId, link, step: "verify" };
     const key = createPrefix + operationId;
     if (!isPending(item, operationId) || await storage.get(key) !== undefined ||
@@ -111,7 +113,7 @@ export function taskCreation(host: Host, store: Store) {
 
     try {
       await checkRecord(storage, item);
-      check(await store.linkTarget(goalId, resultId));
+      check(await store.linkTarget(goalId));
       await folder(folderId);
     } catch (error) { return rejected(error); }
     try {
@@ -130,21 +132,15 @@ export function taskCreation(host: Host, store: Store) {
     // Only after a confirmed native commit can a retry continue on this ID.
     // Keep both journal steps recoverable, including lost checkpoint replies.
     const confirmed: PendingCreate = { ...item, step: "link" };
-    let cleanupOnly = false;
-    async function finishLink() {
+    try {
       const current = await storage.get(key);
       if (same(current, item)) await storage.set(key, confirmed);
       else if (!same(current, confirmed)) {
         if (current === undefined && same(await storage.get("link:" + taskId), link)) return;
         fail("conflict");
       }
-      check(await store.linkTarget(goalId, resultId));
-      try { await resolveCreate(storage, store, confirmed, cleanupOnly ? "cleanup" : "link"); }
-      catch (e) { if (codeOf(e) === "cleanup") cleanupOnly = true; throw e; }
-    }
-    if (continueSetup) return continueSetup(link, finishLink);
-    try {
-      await finishLink();
+      check(await store.linkTarget(goalId));
+      await resolveCreate(storage, store, confirmed, "link");
     } catch (error) {
       // Even if the step update failed, the original record still has the ID.
       if (codeOf(error) === "cleanup") throw error;
@@ -152,10 +148,10 @@ export function taskCreation(host: Host, store: Store) {
     }
   }
 
-  async function submit(draft: Draft, continueSetup?: ContinueSetup) {
+  async function submit(draft: Draft) {
     if (submitting || Date.now() < retryAt) fail("too_fast");
     submitting = true;
-    try { await create(draft, continueSetup); }
+    try { await create(draft); }
     catch (error) {
       if (codeOf(error) === "too_fast") retryAt = Date.now() + 2000;
       throw error;

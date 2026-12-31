@@ -1,14 +1,13 @@
 import type { Data, Status } from "@nexttodo/plugin";
 import type { Goal } from "./goals.ts";
-import type { Input, Inputs, Result } from "./progress.ts";
-import { groupEntries, type Entry } from "./entries.ts";
-import type { Calendar, Occurrence } from "./periods.ts";
+import type { Input, Inputs } from "./progress.ts";
 
 // Only Link is persisted. TaskView is a projection of the current authorized snapshot.
 export type Link = {
   version: 1;
   taskId: string;
   goalId: string;
+  // Preserve old storage positions for conflict checks. All new links use null.
   resultId: string | null;
   role: "count" | "action";
   linkedAt: number;
@@ -36,8 +35,6 @@ export type TaskView = {
   title: string;
   status: Status;
   doneAt?: number;
-  completionDays?: string[];
-  occurrences?: Occurrence[];
   repeating: boolean;
   due: string | null;
   dueTime?: string;
@@ -63,14 +60,8 @@ export function samePosition(a: Link, b: Link) {
   return a.taskId === b.taskId && a.goalId === b.goalId && a.resultId === b.resultId && a.role === b.role;
 }
 
-export function canCount(goal: Goal, result: Result | undefined, task: Pick<TaskView, "repeating">) {
-  if (result && (goal.progress?.kind !== "results" || result.goalId !== goal.id)) return false;
-  const mode = result ? result.progress : goal.progress;
-  return task.repeating ? mode?.kind === "frequency" : mode?.kind === "tasks";
-}
-
-export function eligible(task?: TaskView): task is TaskView {
-  return !!task && !task.repeating && task.status !== "dropped";
+export function canCount(goal: Goal, task: Pick<TaskView, "repeating">) {
+  return goal.progress.kind === "tasks" && !task.repeating;
 }
 
 // Compare only what the user approved. Never persist the native projection.
@@ -87,9 +78,7 @@ export function taskView(task: Data["tasks"][number]): TaskView {
 }
 
 export type References = {
-  calendar?: Calendar;
   byGoal: Map<string, Link[]>;
-  entries: Map<string, Entry[]>;
   tasks: Map<string, TaskView>;
   deleted: Set<string>;
   incomplete: Set<string>;
@@ -110,22 +99,13 @@ export function groupLinks(links: Iterable<Link>) {
 // counters or deltas: the host's current status is authoritative, even on undo.
 export function inputsFor(goalId: string, board: References): Inputs {
   type Row = NonNullable<Input["tasks"]>[number];
-  const buckets = new Map<string | null, Row[]>();
+  const tasks: Row[] = [];
   let incomplete = board.incomplete.has(goalId);
   for (const link of board.byGoal.get(goalId) ?? []) {
     const task = board.tasks.get(link.taskId);
     const status = task?.status ?? (board.deleted.has(link.taskId) ? "deleted" : "invisible");
     if (status === "invisible") incomplete = true;
-    const rows = buckets.get(link.resultId) ?? [];
-    rows.push({ id: link.taskId, role: link.role, status, repeating: task?.repeating, completionDays: task?.completionDays });
-    buckets.set(link.resultId, rows);
+    tasks.push({ id: link.taskId, role: link.role, status, repeating: task?.repeating });
   }
-  const byResult = new Map<string, Input>();
-  for (const [id, tasks] of buckets) if (id !== null) byResult.set(id, { tasks });
-  const groups = groupEntries(board.entries.get(goalId) ?? []);
-  const invalidData = board.incomplete.has(goalId);
-  for (const [id, entries] of groups) {
-    if (id !== null) byResult.set(id, { ...byResult.get(id), entries, incomplete: invalidData });
-  }
-  return { incomplete, root: { tasks: buckets.get(null), entries: groups.get(null) }, byResult, calendar: board.calendar };
+  return { incomplete, root: { tasks } };
 }

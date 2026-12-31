@@ -5,17 +5,14 @@ import { focusCard, focusPlan } from "../src/focus-card.ts";
 import { completeGoal, createGoal, focusKey, goalStore, transition } from "../src/goals.ts";
 
 const now = Date.parse("2028-02-29T08:30:00+08:00");
-const goal = (progress = null, id = "g") => createGoal(id, { name: "读完一本书", description: "private description",
-  start: null, due: null, icon: null, color: null, progress }, now);
+const goal = (id = "g") => createGoal(id, { name: "读完一本书", description: "private description",
+  start: null, due: null, icon: null, color: null }, now);
 const choice = { version: 1, goalId: "g", language: "zh" };
 const link = (taskId, role = "count", resultId = null) => ({ version: 1, taskId, goalId: "g", resultId, role, linkedAt: now });
 const task = (id, status = "ready") => ({ id, title: `任务 ${id}`, description: "private body", status });
 const native = (...tasks) => ({ user: { id: "me" }, tasks, folders: [], shares: [], dependencies: [], completions: [],
   prefs: { fixed_time_zone: "Asia/Shanghai" } });
-const sum = { kind: "sum", start: 0, target: 300, unit: "页" };
-const entry = { version: 1, goalId: "g", resultId: null, id: "e", kind: "sum", value: 150, note: "private note",
-  day: "2028-02-29", time: "08:30", at: now, createdAt: now, updatedAt: now, revoked: false };
-const plan = (progress, links = []) => ({ goal: goal(progress), results: [], entries: [], links, language: "zh" });
+const plan = (links = []) => ({ goal: goal(), links, language: "zh" });
 
 function fixture(g = goal()) {
   const db = new Map([["goal:g", g]]), cards = new Map(), reads = [], writes = [], shown = [];
@@ -52,7 +49,7 @@ function fixture(g = goal()) {
 
 test("S15 a single explicit choice survives lost receipts, stale switches cannot overwrite or clear it", async () => {
   const { nt, db, store, writes } = fixture();
-  const other = goal(null, "h");
+  const other = goal("h");
   db.set("goal:h", other);
   const save = nt.storage.set;
   nt.storage.set = async (...args) => { await save(...args); throw { code: "failed" }; };
@@ -72,7 +69,7 @@ test("S15 a single explicit choice survives lost receipts, stale switches cannot
 
 test("S15 unselected, malformed, missing, paused, completed or archived goals never surface; no automatic replacement", async () => {
   const { db, cards, store, sync, shown, writes } = fixture();
-  db.set("goal:h", goal(null, "h"));
+  db.set("goal:h", goal("h"));
   cards.set("other", { title: "keep", text: "other card" });
   await sync();
   assert.deepEqual(shown, []);
@@ -85,7 +82,7 @@ test("S15 unselected, malformed, missing, paused, completed or archived goals ne
   assert.deepEqual(writes, []);
   db.set(focusKey, choice);
   for (const disabled of [transition(goal(), "archive", now), transition(goal(), "pause", now),
-    completeGoal(goal(sum), [], now, { root: { entries: [{ ...entry, value: 300 }] } }), undefined]) {
+    completeGoal(goal(), now, { root: { tasks: [{ ...task("a", "done"), role: "count" }] } }), undefined]) {
     if (disabled) db.set("goal:g", disabled); else db.delete("goal:g");
     assert.equal(focusPlan(await store.list(true, undefined, true)), undefined);
     await sync(false);
@@ -104,7 +101,7 @@ test("S15 interrupted deletion hides immediately, resumes cleanup without removi
   assert.equal(db.get("goal:g").deleting, true);
   await sync(false);
   assert.equal(shown.at(-1), null);
-  db.set("goal:h", goal(null, "h"));
+  db.set("goal:h", goal("h"));
   await store.setFocus(db.get("goal:h"), choice, "en");
   await store.retryRemoval("g");
   assert.equal(db.has("goal:g"), false);
@@ -113,7 +110,7 @@ test("S15 interrupted deletion hides immediately, resumes cleanup without removi
 
 test("S15 title, text and progress stand alone, even for long multilingual input and unsafe identifiers", () => {
   const raw = '<img src="x">&\n📚'.repeat(100);
-  const p = plan({ kind: "tasks" }, [link("a"), link("b")]);
+  const p = plan([link("a"), link("b")]);
   p.goal.name = raw;
   const data = native(task("a", "done"), { ...task("b"), title: raw });
   const card = focusCard(p, data, now);
@@ -128,15 +125,15 @@ test("S15 title, text and progress stand alone, even for long multilingual input
   assert.doesNotMatch(JSON.stringify(card), /<img src=\\?"x\\?">&\\n|private/);
   assert.doesNotMatch(card.html, /<img|data-action|data-shortcut/);
   for (const id of ['x" data-open="bad', "x".repeat(65)]) {
-    assert.doesNotMatch(focusCard({ ...plan(null), goal: goal(null, id) }, undefined, now).html, /data-open|data-item/);
+    assert.doesNotMatch(focusCard({ ...plan(), goal: goal(id) }, undefined, now).html, /data-open|data-item/);
   }
 });
 
 test("S15 distinguish setup from zero, hide missing data and never export prerequisite names", () => {
-  const unset = focusCard({ ...plan(null), language: "en" }, undefined, now);
-  assert.equal(unset.text, "Progress not set · No tasks linked");
+  const unset = focusCard({ ...plan(), language: "en" }, undefined, now);
+  assert.equal(unset.text, "No progress yet · No tasks linked");
   assert.ok(!("value" in unset) && !("progress" in unset));
-  const p = { ...plan({ kind: "tasks" }, [link("b")]), language: "en" };
+  const p = { ...plan([link("b")]), language: "en" };
   assert.equal(focusCard(p, native(), now), null);
   const data = native(task("b", "waiting"), { ...task("x"), title: "private predecessor" });
   data.dependencies.push({ before: "x", after: "b" });
@@ -148,43 +145,48 @@ test("S15 distinguish setup from zero, hide missing data and never export prereq
   assert.equal(done.progress, 1);
 });
 
-test("S15 weighted and frequency progress use lifetime values, not the current period or task counter", () => {
-  const p = plan({ kind: "results", weights: { pages: 60, runs: 40 } }, [link("r", "count", "runs")]);
-  p.results = [{ goalId: "g", id: "pages", progress: sum }, { goalId: "g", id: "runs",
-    progress: { kind: "frequency", by: "days", target: 4, period: { unit: "week", target: 2 } } }];
-  p.entries = [{ ...entry, resultId: "pages" }];
-  const data = native({ ...task("r"), completions: 99, due: { date: entry.day, repeat: {} } });
-  data.completions = [0, 1, 2].map(again => ({ task_id: "r", due: "2028-01-05", done: "2028-01-05", again, deleted: again === 2 }));
+test("S15 historical links contribute once per ordinary task, never per repeat or completion record", () => {
+  const p = plan([link("a", "count", "old"), link("b"), link("r", "count", "runs")]);
+  const data = native(task("a", "done"), task("b"), { ...task("r"), completions: 99, due: { date: "2028-02-29", repeat: {} } });
+  Object.defineProperty(data, "completions", { get() { assert.fail("must not read the completion ledger"); } });
   const card = focusCard(p, data, now);
-  assert.equal(card.value, "40%"); // 50% × 60% + 25% × 40%
-  assert.equal(card.progress, .4);
+  assert.equal(card.value, "50%");
+  assert.equal(card.progress, .5);
   assert.doesNotMatch(JSON.stringify(card), /private/);
-  assert.equal(focusCard(p, { ...data, completions: undefined }, now), null);
+  data.tasks[0].status = "ready";
+  assert.equal(focusCard(p, data, now).value, "0%");
+  data.tasks.pop();
+  assert.equal(focusCard(p, data, now), null);
 });
 
-test("S15 read only the chosen goal's entries; changes, undo, malformed rows and remote cancellation converge", async () => {
-  const { db, reads, sync, shown, writes } = fixture(goal(sum));
+test("S15 retired data is never read; task changes, undo, loss of visibility and remote cancellation converge", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const { db, reads, sync, shown, writes, state } = fixture();
   db.set(focusKey, choice);
-  db.set("entry:g:e", entry);
-  db.set("entry:h:e", { ...entry, goalId: "h" });
+  db.set("entry:g:e", { note: "private" });
+  db.set("result:g:r", { title: "private" });
+  db.set("link:a", link("a"));
+  db.set("link:b", link("b"));
+  state.data = native(task("a", "done"), task("b"));
   await sync();
-  db.set("entry:g:e", { ...entry, note: "private change" });
+  db.set("entry:g:e", { note: "private change" });
   await sync(false);
-  db.set("entry:g:e", { ...entry, revoked: true });
-  await sync(false);
-  db.set("entry:g:e", { ...entry, value: -1 });
-  await sync(false);
-  db.set("entry:g:e", entry);
-  await sync(false);
+  assert.equal(reads.filter(k => k === "native").length, 1);
+  for (const data of [native(task("a"), task("b")), native(task("a")), native(task("a", "done"), task("b"))]) {
+    state.data = data;
+    state.revision++;
+    await sync(false);
+  }
+  t.mock.timers.tick(60_000);
   db.delete(focusKey);
   await sync(false);
   assert.deepEqual(shown.map(c => c?.value ?? null), ["50%", "0%", null, "50%", null]);
-  assert.ok(!reads.includes("entry:h:e") && !reads.includes("native"));
-  assert.deepEqual(writes, []);
+  assert.ok(!reads.some(k => /^(entry|result):/.test(k)));
+  assert.deepEqual(writes, ["badges"]);
 });
 
 test("S15 200 invalidations, one shared snapshot, no quiet polling or replay on restart", async () => {
-  const { db, state, nt, sync, reads, shown } = fixture(goal({ kind: "tasks" }));
+  const { db, state, nt, sync, reads, shown } = fixture();
   db.set(focusKey, choice);
   for (const id of ["a", "b"]) db.set(`link:${id}`, link(id));
   await sync();
@@ -199,7 +201,7 @@ test("S15 200 invalidations, one shared snapshot, no quiet polling or replay on 
 });
 
 test("S15 stale native reads cannot republish a deselected goal or overwrite a newer task state", async () => {
-  const { db, nt, state, sync, shown } = fixture(goal({ kind: "tasks" }));
+  const { db, nt, state, sync, shown } = fixture();
   db.set(focusKey, choice);
   db.set("link:a", link("a"));
   const read = nt.data;
@@ -231,14 +233,16 @@ test("S15 read denial and scoped absence remove private titles, recovery recompu
   t.mock.timers.tick(60_000);
   state.data = native({ ...task("a"), title: "重新开始" });
   await sync();
-  assert.deepEqual(shown.map(c => c?.text ?? null), ["未设置进度 · 下一步 · 任务 a", null, "未设置进度 · 下一步 · 重新开始"]);
+  assert.deepEqual(shown.map(c => c?.text ?? null), ["暂无进度 · 下一步 · 任务 a", null, "暂无进度 · 下一步 · 重新开始"]);
   assert.deepEqual(db.get("link:a"), link("a", "action"));
 });
 
 test("S15 a host rejecting rich cards gets plain fields once; no card support never blocks marks", async () => {
-  const { db, nt, sync, shown, writes } = fixture(goal(sum));
+  const { db, nt, sync, shown, writes, state } = fixture();
   db.set(focusKey, choice);
-  db.set("entry:g:e", entry);
+  db.set("link:a", link("a"));
+  db.set("link:b", link("b"));
+  state.data = native(task("a"), task("b", "done"));
   const set = nt.cards.set;
   let tries = 0;
   nt.cards.set = async (name, card) => {
@@ -247,14 +251,15 @@ test("S15 a host rejecting rich cards gets plain fields once; no card support ne
   };
   await sync();
   await sync();
-  db.set("entry:g:e", { ...entry, value: 75 });
+  state.data = native(task("a"), task("b"));
+  state.revision++;
   await sync(false);
   assert.equal(tries, 1);
-  assert.deepEqual(shown, [50, 25].map(n => ({ title: "读完一本书", text: "进度需手动记录", value: `${n}%`, progress: n / 100 })));
+  assert.deepEqual(shown, [50, 0].map(n => ({ title: "读完一本书", text: "下一步 · 任务 a", value: `${n}%`, progress: n / 100 })));
   nt.cards = undefined;
-  db.set("goal:g", { ...goal(sum), due: entry.day });
+  db.set("goal:g", { ...goal(), due: "2028-02-29" });
   await sync();
-  assert.deepEqual(writes, ["marks"]);
+  assert.deepEqual(writes, ["badges", "marks"]);
 });
 
 test("S15 list failure, lost receipt and too_fast: do not clear blindly, double publish or spin", async t => {

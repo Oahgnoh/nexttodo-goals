@@ -2,24 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { completeGoal, createGoal, progressOf, reopenGoal, transition } from "../src/goals.ts";
 import { healthOf } from "../src/health.ts";
-import { dailyHistory, seriesFor } from "../src/history.ts";
+import { dailyHistory } from "../src/history.ts";
 import { groupLinks, inputsFor } from "../src/links.ts";
-import { completionRecords } from "../src/periods.ts";
-import { reviewExport, reviewOf, reviewPeriod } from "../src/review.ts";
+import { activityOf, reviewExport, reviewOf, reviewPeriod } from "../src/review.ts";
 import { reviewKey, reviewNotes } from "../src/review-note.ts";
 
-const today = "2027-01-03", at = Date.parse("2027-01-03T12:00:00+08:00");
+const today = "2027-01-03", at = Date.parse("2027-01-03T20:00:00+08:00");
 const week = reviewPeriod("week", today, "monday");
-const sum = { kind: "sum", start: 5, target: 500, unit: "页" };
-const latest = { kind: "latest", start: 80, target: 70, unit: "kg" };
-const frequency = { kind: "frequency", by: "times", target: 50, period: { unit: "week", target: 4 } };
-const goal = (id, progress = sum) => createGoal(id, { name: `目标 ${id}`, description: "not exported", start: null,
-  due: null, icon: null, color: null, progress }, 100);
-const entry = (id, day, value, resultId = null) => ({ id, goalId: "g", resultId, day, value, kind: resultId === "l" ? "latest" : "sum",
-  at: Date.parse(`${day}T00:00Z`), time: "08:00", revoked: false, note: "sensitive entry note" });
-const link = (taskId, role = "count") => ({ taskId, role, goalId: "g", resultId: null, linkedAt: 100 });
-function board(parent = goal("g"), entries = []) {
-  return { goals: [parent], results: new Map(), entries: new Map([["g", entries]]), tasks: new Map(), byGoal: new Map(),
+const goal = id => createGoal(id, { name: `目标 ${id}`, description: "not exported", start: null,
+  due: null, icon: null, color: null, progress: { kind: "tasks" } }, 100);
+const task = (id, day = today) => ({ id, title: `private-title:${id}`, status: "done", repeating: false, doneAt: Date.parse(`${day}T08:00Z`) });
+const link = (taskId, goalId = "g", role = "count") => ({ taskId, role, goalId, resultId: null, linkedAt: 100 });
+function board(parent = goal("g"), tasks = []) {
+  return { goals: [parent], tasks: new Map(tasks.map(row => [row.id, row])), byGoal: groupLinks(tasks.map(row => link(row.id, parent.id))),
     incomplete: new Set(), deleted: new Set(), readError: false, invalid: 0, clock: { day: today }, at,
     calendar: { today, weekStart: "monday" }, zone: "Asia/Shanghai" };
 }
@@ -35,35 +30,32 @@ test("S17 host calendar weeks include both years, Sunday start, leap day and ful
   assert.throws(() => reviewPeriod("year", "2026-02-29", "sunday"), RangeError);
 });
 
-test("S17 daily rows exactly match S16 deltas and winning readings for independent results; one goal, two days", () => {
-  const source = board(goal("g", { kind: "results" }), [entry("before", "2026-12-27", 55, "s"),
-    entry("a", week.from, .1, "s"), entry("b", today, .2, "s"), entry("old", week.from, 78, "l"),
-    entry("y", today, 74, "l"), entry("z", today, 75, "l"), { ...entry("revoked", today, 111, "s"), revoked: true },
-    entry("future", "2027-01-04", 3, "s")]);
-  const children = [sum, latest].map((progress, i) => ({ goalId: "g", id: i ? "l" : "s", title: `r${i}`, progress }));
-  source.results.set("g", children);
+test("S17 daily rows exactly match S16 dated one-offs; one goal, two days, three tasks", () => {
+  const source = board(goal("g"), [task("before", "2026-12-27"), task("a", week.from), task("b"), task("c"),
+    { ...task("undone"), status: "ready" }, task("future", "2027-01-04")]);
   const before = structuredClone(source);
   const result = report(source);
   assert.equal(result.withRecords, 1);
   assert.equal(result.days, 2);
   const actual = result.active[0].series;
-  assert.deepEqual(actual.map(s => s.value), [.3, 75]);
-  const expected = seriesFor(source.goals[0], children).map(series => dailyHistory(source.goals[0], series, source).points
-    .filter(p => p.day >= week.from && p.day <= week.to).map(p => ({ day: p.day, value: p.delta ?? p.value })));
-  assert.deepEqual(actual.map(s => s.days), expected);
+  const expected = dailyHistory(source.goals[0], source).points.filter(p => p.day >= week.from && p.day <= week.to)
+    .map(p => ({ day: p.day, value: p.value }));
+  assert.deepEqual(actual, [{ kind: "tasks", value: 3, days: expected }]);
+  assert.deepEqual(expected, [{ day: week.from, value: 1 }, { day: today, value: 2 }]);
+  assert.deepEqual(activityOf(result, today).map(day => day.count), [1, 0, 0, 0, 0, 0, 1]);
   assert.deepEqual(source, before);
-  source.entries.get("g").find(e => e.id === "z").revoked = true;
-  assert.equal(report(source).active[0].series[1].value, 74);
+  source.tasks.get("c").status = "ready";
+  assert.equal(report(source).active[0].series[0].value, 2);
 });
 
 test("S17 achievement uses retained confirmation, not the scoring threshold, archive time or current goal health", () => {
-  const original = goal("g"), rows = [entry("a", week.from, 495)];
+  const original = goal("g"), rows = [task("a", week.from)];
   const source = board(original, rows);
   const input = inputsFor("g", source);
   assert.equal(report(source).completed, 0);
-  source.goals[0] = transition(original, "archive", at, [], input);
+  source.goals[0] = transition(original, "archive", at, input);
   assert.equal(report(source).completed, 0);
-  const confirmed = completeGoal(original, [], Date.parse("2026-12-27T16:00Z"), input);
+  const confirmed = completeGoal(original, Date.parse("2026-12-27T16:00Z"), input);
   source.goals[0] = transition(confirmed, "archive", at);
   assert.equal(report(source).active[0].completedOn, week.from);
   source.zone = "America/Los_Angeles";
@@ -74,50 +66,47 @@ test("S17 achievement uses retained confirmation, not the scoring threshold, arc
   assert.equal(report(source).completed, 0);
 });
 
-test("S17 finite daily values whose period addition overflows become a missing series, never a JSON null", () => {
-  const source = board(goal("g", { ...sum, start: -Number.MAX_VALUE }), [
-    entry("a", week.from, Number.MAX_VALUE), entry("b", today, Number.MAX_VALUE),
-  ]);
-  assert.equal(dailyHistory(source.goals[0], seriesFor(source.goals[0], [])[0], source).points.length, 2);
+test("S17 impossible timestamps become missing data, never a JSON null or invented day", () => {
+  const source = board(goal("g"), [NaN, Number.MAX_VALUE, -1].map((doneAt, i) => ({ ...task(`bad-${i}`), doneAt })));
+  assert.deepEqual(dailyHistory(source.goals[0], source), { points: [], incomplete: true });
   const data = json(source);
   assert.deepEqual(data.goals, []);
   assert.ok(data.missing.includes("incomplete_sources"));
+  assert.doesNotMatch(JSON.stringify(data), /bad-|null/);
 });
 
 test("S17 real-time stalls use S10; past gaps ignore later records and are not historical health scores", () => {
-  const source = board(goal("g"), [entry("a", "2026-12-26", 10)]);
+  const open = { id: "open", status: "waiting", repeating: false };
+  const source = board(goal("g"), [task("a", "2026-12-26"), open]);
   const g = source.goals[0];
-  const health = healthOf(g, progressOf(g, [], inputsFor(g.id, source)), source);
+  const health = healthOf(g, progressOf(g, inputsFor(g.id, source)), source);
   assert.equal(report(source).gaps[0].idle, health.stalled.days);
   assert.equal(health.stalled.days, 7);
   assert.deepEqual(json(source).goals, []); // No activity within this week.
-  source.entries.get("g")[0] = entry("a", "2026-12-27", 10);
+  source.tasks.set("a", task("a", "2026-12-27"));
   assert.deepEqual(report(source).gaps, []);
-  source.entries.set("g", [entry("b", "2026-12-24", 1), entry("c", today, 1)]);
+  source.tasks.set("a", task("a", "2026-12-24"));
+  source.tasks.set("c", task("c"));
+  source.byGoal = groupLinks([link("a"), link("c"), link("open")]);
   const past = reviewOf(source, reviewPeriod("month", "2026-12-31", "monday"));
   assert.equal(past.current, false);
   assert.equal(past.gaps[0].idle, 7);
   assert.equal(report(source).gaps.length, 0);
-  source.entries.clear();
+  source.byGoal.clear();
   assert.deepEqual(report(source).gaps, []);
-  source.entries.set("g", [entry("b", "2026-12-24", 1)]);
+  source.byGoal = groupLinks([link("a"), link("open")]);
   source.goals[0] = transition(g, "pause", at);
   assert.deepEqual(report(source).gaps, []);
 });
 
-test("S17 native records use done day, deduplication and distinct days; inaccessible links remove unverifiable series", () => {
-  const source = board(goal("g", frequency));
-  const base = { task_id: "secret-id", due: "2026-11-01", done: week.from, again: 0 };
-  const rows = completionRecords([base, base, { ...base, again: 1 }, { ...base, again: 2, deleted: true },
-    { ...base, again: 3, done: today }, { ...base, again: 4, done: "2026-12-01" }], new Set([base.task_id])).get(base.task_id);
-  source.tasks.set(base.task_id, { id: base.task_id, title: "private-title", status: "ready", occurrences: rows,
-    repeating: true, completionDays: rows.map(row => row.done) });
-  source.byGoal = groupLinks([link(base.task_id)]);
-  assert.equal(json(source).goals[0].series[0].value, 3);
-  source.goals[0] = goal("g", { ...frequency, by: "days" });
-  assert.equal(json(source).goals[0].series[0].value, 2);
+test("S17 native records use actual done day; inaccessible links remove unverifiable series", () => {
+  const source = board(goal("g"), [{ ...task("secret-id", week.from), due: "2026-11-01" }, task("b"), task("old", "2026-12-01"),
+    { ...task("repeat"), repeating: true }, task("action")]);
+  const links = [link("secret-id"), link("b"), link("old"), link("repeat"), link("action", "g", "action")];
+  source.byGoal = groupLinks(links);
+  assert.deepEqual(json(source).goals[0].series, [{ kind: "tasks", value: 2, days: [{ day: week.from, value: 1 }, { day: today, value: 1 }] }]);
   assert.doesNotMatch(JSON.stringify(json(source)), /secret-id|private-title|2026-11-01|2026-12-01/);
-  source.byGoal = groupLinks([link(base.task_id), link("hidden")]);
+  source.byGoal = groupLinks([...links, link("hidden")]);
   assert.deepEqual(json(source).goals, []);
   assert.ok(json(source).missing.includes("incomplete_sources"));
   assert.throws(() => json(source, "goal:g"), RangeError);
@@ -125,25 +114,26 @@ test("S17 native records use done day, deduplication and distinct days; inaccess
   assert.equal(json(source).goals[0].series[0].value, 2);
 });
 
-test("S17 only dated one-offs, retained milestones and in-range data are projected; no foreign fields or journal in one goal", () => {
-  const source = board(goal("g", { kind: "tasks" }));
+test("S17 only dated one-offs and in-range data are projected; no foreign fields or journal in one goal", () => {
+  const source = board(goal("g"));
   source.tasks.set("task", { id: "task", title: "native-title", status: "done", doneAt: at, repeating: false });
-  source.byGoal = groupLinks([link("task")]);
-  source.goals.push(goal("other", { kind: "results" }));
-  source.results.set("other", [{ id: "m", goalId: "other", title: "milestone-title", progress: { kind: "milestone", doneAt: at } }]);
+  source.byGoal = groupLinks([link("task"), link("b", "other")]);
+  source.goals.push(goal("other"));
+  source.tasks.set("b", task("b"));
   const journal = { version: 1, note: "private reflection\n\"字\"", step: "next step" };
   const all = json(source, "all", journal);
-  assert.deepEqual(all.goals.map(g => g.series[0].kind), ["tasks", "milestone"]);
+  assert.deepEqual(all.goals.map(g => g.series[0].kind), ["tasks", "tasks"]);
+  assert.deepEqual(Object.keys(all.basis), ["range", "tasks", "completedOn", "omitted"]);
   assert.equal(all.review.note, journal.note);
   assert.equal(all.weekStart, "monday");
   assert.equal(all.timeZone, "Asia/Shanghai");
   const single = json(source, "goal:g", journal);
   assert.equal(single.goals.length, 1);
-  assert.doesNotMatch(JSON.stringify(single), /private reflection|next step|other|not exported|native-title|milestone-title/);
+  assert.doesNotMatch(JSON.stringify(single), /private reflection|next step|other|not exported|native-title|private-title/);
   source.tasks.get("task").doneAt = undefined;
   assert.ok(json(source).missing.includes("incomplete_sources"));
   assert.equal(json(source, "goal:other").missing.length, 0);
-  source.results.get("other")[0].progress.doneAt = null;
+  source.tasks.get("b").status = "waiting";
   assert.deepEqual(json(source).goals, []);
 });
 

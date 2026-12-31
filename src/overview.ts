@@ -1,6 +1,6 @@
 import { focusPlan } from "./focus-card.ts";
 import { progressOf, type Goal } from "./goals.ts";
-import { advice, healthOf } from "./health.ts";
+import { healthOf } from "./health.ts";
 import type { Board } from "./host.ts";
 import { inputsFor } from "./links.ts";
 import { blocked, nextAction, topActions } from "./next.ts";
@@ -11,7 +11,7 @@ export type ListTools = { query: string; order: "default" | "due" | "name" };
 export const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
 
 export function viewOf(goal: Goal, source: Board) {
-  return progressOf(goal, source.results.get(goal.id) ?? [], inputsFor(goal.id, source));
+  return progressOf(goal, inputsFor(goal.id, source));
 }
 
 export function focusOutlook({ goal, view }: OverviewCard, board: Board) {
@@ -19,12 +19,7 @@ export function focusOutlook({ goal, view }: OverviewCard, board: Board) {
   const next = nextAction(goal, board);
   const reason = next ? undefined : blocked(goal, board, view.evaluation);
   const recovering = board.creates.some(item => item.link.goalId === goal.id);
-  // A ready task or a concrete blocker takes precedence. Only a cumulative
-  // amount can be split into work for today, never a latest reading.
-  const mode = goal.progress;
-  const split = !recovering && reason?.key === "needsValue" && mode?.kind === "sum" && health?.left
-    ? advice(mode, view.evaluation.score, board.clock.day, goal.due) : undefined;
-  return { health, next, reason, recovering, split };
+  return { health, next, reason, recovering };
 }
 
 // Only the local list is filtered/sorted. Keep the board and its tie order intact.

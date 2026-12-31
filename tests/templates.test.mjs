@@ -3,21 +3,16 @@ import test from "node:test";
 import { createGoal, editGoal, goalStore, progressOf, transition } from "../src/goals.ts";
 import { dateAnchor, hasUsableTemplate, makePlan, previewDates, structureOf, templateStore } from "../src/templates.ts";
 
-const sum = { kind: "sum", start: 10, target: 300, unit: "页", wholeUnits: true, period: { unit: "week", target: 20 } };
 const fields = { name: "读书", start: "2024-02-28", due: "2024-03-04", description: "每晚阅读", icon: "book", color: "green",
-  evenPace: true, progress: { kind: "results", weights: { read: 70, send: 30 } } };
+  evenPace: true, progress: { kind: "tasks" } };
 const original = createGoal("source", fields, 10);
-const results = [
-  { version: 1, id: "read", goalId: original.id, title: "阅读", order: -1, due: "2024-02-29", progress: sum },
-  { version: 1, id: "send", goalId: original.id, title: "交稿", order: 2, due: null, progress: { kind: "milestone", doneAt: 20 } },
-];
-const source = structureOf(original, results);
+const source = structureOf(original);
 function plan(structure = source, prefix = "new") {
   let n = 0;
   return makePlan(structure, " 副本 ", () => prefix + n++, 100);
 }
 function fixture() {
-  const db = new Map([["goal:source", original], ...results.map(r => [`result:source:${r.id}`, r])]);
+  const db = new Map([["goal:source", original]]);
   const writes = [], fail = new Map();
   function change(key, value) {
     const site = fail.get(writes.push(key));
@@ -47,67 +42,68 @@ test("UX06 new goal offers only usable templates and stops reading at the first 
   assert.deepEqual(db.get("template:old"), { version: 999 });
 });
 
-test("S13 copies only the displayed definition, resetting milestones, notes, entries and archived status", async () => {
-  const { db, repo, goals } = fixture();
-  const archive = transition(original, "archive", 30, results);
+test("S13 copy only goal fields, excluding links, private notes, snapshots and archived status", async () => {
+  const { db, repo, goals, writes } = fixture();
+  const archive = transition(original, "archive", 30);
   archive.review = "private review";
-  archive.summary.results[0].progress.period.memo = "private note";
   db.set("goal:source", archive);
-  db.delete("result:source:send"); // frozen structure, not today's children
+  db.set("link:private", { taskId: "private", goalId: "source" });
   const template = plan(await repo.source("source"), "template");
   await repo.saveTemplate(template);
   const copy = plan((await repo.list()).templates[0]);
   await repo.create(copy);
   const fresh = await goals.get(copy.id);
-  assert.deepEqual([fresh.status, fresh.archivedAt, fresh.summary, fresh.createdAt, fresh.updatedAt], ["active", null, null, 100, 100]);
-  assert.deepEqual(fresh.progress.weights, { new1: 70, new2: 30 });
-  assert.deepEqual(template.fields.progress.weights, { template1: 70, template2: 30 });
-  assert.deepEqual(copy.results.map(r => [r.id, r.goalId, r.order]), [["new1", "new0", -1], ["new2", "new0", 2]]);
-  assert.equal(copy.results[1].progress.doneAt, null);
-  assert.equal(progressOf(fresh, copy.results).evaluation.score.percent, 0);
+  assert.deepEqual(fresh, createGoal("new0", { ...fields, name: "副本" }, 100));
+  assert.deepEqual(template, { version: 1, id: "template0", createdAt: 100, fields: { ...fields, name: "副本" } });
+  assert.deepEqual(copy, { ...template, id: "new0" });
+  assert.equal(progressOf(fresh).evaluation.score.percent, null);
   assert.doesNotMatch(JSON.stringify([template, copy]), /private|source|summary|archivedAt|completedAt|review/);
-  assert.deepEqual(await repo.pending("new0").catch(e => e.code), "conflict");
+  assert.deepEqual(writes, ["template:template0", "goal:new0"]);
   assert.equal(db.get("goal:source"), archive);
 });
 
 test("S13 shift and clear all dates, preserve missing dates, cross leap day, year and DST; reject overflows", () => {
   const shifted = previewDates(source, "2026-12-30");
-  assert.deepEqual([shifted.fields.start, shifted.fields.due, ...shifted.results.map(r => r.due)],
-    ["2026-12-30", "2027-01-04", "2026-12-31", null]);
+  assert.deepEqual([shifted.fields.start, shifted.fields.due], ["2026-12-30", "2027-01-04"]);
   assert.equal(previewDates(source, "2025-03-08").fields.due, "2025-03-13");
   const blank = previewDates(source, null);
-  assert.deepEqual([blank.fields.start, blank.fields.due, ...blank.results.map(r => r.due)], [null, null, null, null]);
+  assert.deepEqual([blank.fields.start, blank.fields.due], [null, null]);
   assert.equal(dateAnchor(blank), null);
-  assert.equal(source.results[0].due, "2024-02-29");
+  assert.throws(() => previewDates(blank, "2024-01-01"), { code: "invalid" });
+  assert.deepEqual(source.fields, fields);
   const sparse = structuredClone(source);
   sparse.fields.start = null;
   assert.equal(dateAnchor(sparse), "2024-03-04");
-  assert.equal(previewDates(sparse, "2024-01-01").results[0].due, "2023-12-28");
-  assert.throws(() => previewDates(sparse, "0001-01-01"));
+  assert.deepEqual(previewDates(sparse, "0001-01-01").fields, { ...fields, start: null, due: "0001-01-01" });
+  sparse.fields.start = fields.start;
   sparse.fields.due = null;
-  assert.equal(dateAnchor(sparse), "2024-02-29");
+  assert.equal(dateAnchor(sparse), fields.start);
+  assert.deepEqual(previewDates(sparse, "2024-02-29").fields, { ...fields, start: "2024-02-29", due: null });
   for (const bad of ["", "2025-02-29", "9999-12-31"]) assert.throws(() => previewDates(source, bad));
 });
 
-test("S13 legacy simple and equal modes require no optional settings; preserve units, pace, period and frequency", async () => {
-  for (const progress of [null, { kind: "tasks" }, sum, { kind: "latest", start: 80, target: 70, unit: "kg" },
-    { kind: "frequency", by: "days", target: 12, period: { unit: "week", target: 3 } }, { kind: "results" }]) {
-    const { repo, goals, db } = fixture();
-    const goal = createGoal("g", { ...fields, progress }, 8);
-    if (!progress) goal.version = 1;
-    db.set("goal:g", goal);
-    const next = plan(await repo.source("g"));
+test("S13 historical templates yield only task goals while retaining original settings in storage", async () => {
+  for (const progress of [null, { kind: "tasks" }, { kind: "sum", start: 0, target: 300, unit: "页" },
+    { kind: "latest", start: 80, target: 70, unit: "kg" }, { kind: "frequency", by: "days", target: 12, period: { unit: "week", target: 3 } },
+    { kind: "results" }]) {
+    const { repo, goals, db, writes } = fixture();
+    const old = { ...plan(source, "tpl"), fields: { ...fields, progress }, results: [] };
+    db.set("template:tpl0", structuredClone(old));
+    const { templates, invalid } = await repo.list();
+    assert.equal(invalid, 0);
+    assert.deepEqual(templates, [{ version: 1, id: "tpl0", createdAt: 100, fields }]);
+    await repo.checkTemplate(templates[0]);
+    assert.deepEqual(writes, []);
+    const next = plan(templates[0]);
     await repo.create(next);
     const live = await goals.get(next.id);
-    assert.deepEqual(live.progress, progress);
+    assert.deepEqual(live.progress, { kind: "tasks" });
     assert.equal(live.evenPace, true);
-    assert.ok([null, 0].includes(progressOf(live, []).evaluation.score.percent));
-    assert.deepEqual(db.get("goal:g"), goal);
+    assert.equal(progressOf(live).evaluation.score.percent, null);
+    assert.deepEqual(writes, ["goal:new0"]);
+    assert.deepEqual(db.get("template:tpl0"), old);
+    assert.notEqual(next.fields.progress, templates[0].fields.progress);
   }
-  const copy = plan();
-  copy.results[0].progress.period.target = 500;
-  assert.equal(sum.period.target, 20);
-  assert.throws(() => structureOf(original, results.slice(1)), { code: "conflict" });
 });
 
 test("S13 one template can make multiple independent goals; editing and deleting any one leaves the others intact", async () => {
@@ -120,97 +116,100 @@ test("S13 one template can make multiple independent goals; editing and deleting
   const before = await goals.get(one.id);
   const changed = editGoal(before, { ...before, name: "修改副本" }, 120);
   await goals.save(changed, before);
-  await goals.saveResult({ ...one.results[1], progress: { kind: "milestone", doneAt: 130 } }, one.results[1]);
+  assert.deepEqual(await goals.get(one.id), changed);
   await goals.remove(changed);
   assert.equal(await goals.get(one.id), undefined);
-  assert.deepEqual(await goals.getResults(one.id), []);
   assert.deepEqual((await repo.list()).templates, [template]);
   await repo.removeTemplate(template);
-  assert.deepEqual(await goals.getResults(two.id), two.results);
-  assert.equal((await goals.get(two.id)).name, "副本");
+  assert.deepEqual(await repo.list(), { templates: [], invalid: 0 });
+  assert.deepEqual(await goals.get(two.id), createGoal(two.id, two.fields, two.createdAt));
   assert.deepEqual(db.get("goal:source"), original);
-  assert.deepEqual(await goals.getResults(original.id), results);
+  assert.deepEqual([...db.keys()], ["goal:source", "goal:second0"]);
 });
 
-test("S13 interruption before each write, reload and retry publish exactly one complete copy, never a partial goal", async () => {
-  for (const step of [1, 2, 3, 4]) {
-    const { repo, goals, fail, writes, reload } = fixture();
+test("S13 denied copy and template writes can retry after reload, with no partially created records", async () => {
+  for (const method of ["create", "saveTemplate"]) {
+    const { repo, goals, fail, writes, db, reload } = fixture();
     const p = plan();
-    fail.set(step, "before");
-    await assert.rejects(repo.create(p), { code: "forbidden" });
+    fail.set(1, "before");
+    await assert.rejects(repo[method](p), { code: "forbidden" });
     const board = await goals.list();
     assert.deepEqual(board.goals, [original]);
     assert.equal(board.invalid, 0);
-    assert.equal(board.results.has(p.id), false);
-    assert.equal(board.copies.has(p.id), step > 1);
-    const recovered = step > 1 ? await reload().pending(p.id) : p;
-    assert.equal(writes.length, step);
-    await reload().create(recovered, step > 1);
-    await repo.create(p);
-    assert.equal(writes.length, 5);
-    assert.equal((await goals.list()).goals.length, 2);
-    assert.deepEqual(await goals.getResults(p.id), p.results);
+    assert.deepEqual([...db.keys()], ["goal:source"]);
+    assert.equal(writes.length, 1);
+    await reload()[method](p);
+    await repo[method](p);
+    assert.equal(writes.length, 2);
+    assert.deepEqual((await goals.list()).goals, method === "create" ? [original, createGoal(p.id, p.fields, p.createdAt)] : [original]);
+    assert.deepEqual((await repo.list()).templates, method === "create" ? [] : [p]);
   }
 });
 
-test("S13 lost replies and identical saves do not duplicate any template, result or goal", async () => {
+test("S13 lost replies and identical saves do not duplicate any template or goal", async () => {
   const { repo, fail, writes } = fixture();
   const tpl = plan(source, "t"), p = plan(tpl);
-  for (let i = 1; i <= 5; i++) fail.set(i, "after");
+  fail.set(1, "after");
+  fail.set(2, "after");
   await repo.saveTemplate(tpl);
   await repo.saveTemplate(tpl);
   await repo.create(p);
   await repo.create(p);
-  assert.deepEqual(writes, ["template:t0", "goal:new0", "result:new0:new1", "result:new0:new2", "goal:new0"]);
+  assert.deepEqual(writes, ["template:t0", "goal:new0"]);
 });
 
-test("S13 a large plan stops below the write limit; continuing writes only missing children", async () => {
-  const { repo, goals, writes, reload } = fixture();
-  const large = { fields: { ...fields, progress: { kind: "results" } },
-    results: Array.from({ length: 65 }, (_, order) => ({ ...results[1], id: `m${order}`, order })) };
-  const copy = plan(large, "batch");
-  await assert.rejects(repo.create(copy), { code: "too_fast" });
-  assert.equal(writes.length, 55);
-  assert.deepEqual((await goals.list()).goals, [original]);
-  await reload().create(await repo.pending(copy.id), true);
-  assert.equal(writes.length, 67);
-  assert.deepEqual(await goals.getResults(copy.id), copy.results);
+test("S13 copying a large old template is a single write that never duplicates historical details", async () => {
+  const { repo, goals, db, writes } = fixture();
+  const old = { version: 1, id: "batch", createdAt: 90, fields: { ...fields, progress: { kind: "results" } },
+    results: Array.from({ length: 65 }, (_, order) => ({ id: `m${order}`, order, title: "private" })) };
+  db.set("template:batch", structuredClone(old));
+  const { templates } = await repo.list();
+  assert.deepEqual(templates[0].fields, fields);
+  assert.doesNotMatch(JSON.stringify(templates), /private|results/);
+  const copy = plan(templates[0], "batch");
+  await repo.create(copy);
+  assert.deepEqual(writes, ["goal:batch0"]);
+  assert.deepEqual(db.get("template:batch"), old);
+  assert.deepEqual(await goals.get(copy.id), createGoal(copy.id, copy.fields, 100));
 });
 
-test("S13 interrupted discard can resume cleanup only, without recreating a deleted result", async () => {
-  const { repo, goals, fail, db } = fixture();
-  const p = plan();
-  fail.set(4, "before");
-  await assert.rejects(repo.create(p));
-  fail.set(7, "before");
-  await assert.rejects(repo.discard(p));
-  const list = await goals.list();
-  assert.deepEqual(list.cleanup, [p.id]);
-  assert.equal(list.copies.size, 0);
-  await assert.rejects(repo.create(p, true), { code: "conflict" });
-  await goals.retryRemoval(p.id);
-  assert.deepEqual([...db.keys()], ["goal:source", "result:source:read", "result:source:send"]);
+test("S13 deleting an old template checks invisible remote changes; interrupted deletion leaves other data intact", async () => {
+  const { repo, fail, db, writes, reload } = fixture();
+  const old = { ...plan(), fields: { ...fields, progress: { kind: "results" } }, results: [{ title: "first" }] };
+  db.set("template:new0", old);
+  const { templates: [selected] } = await repo.list();
+  old.results[0].title = "remote";
+  await assert.rejects(repo.checkTemplate(selected), { code: "conflict" });
+  await assert.rejects(repo.removeTemplate(selected), { code: "conflict" });
+  assert.equal(writes.length, 0);
+  fail.set(1, "before");
+  const { templates: [updated] } = await repo.list();
+  await assert.rejects(repo.removeTemplate(updated), { code: "forbidden" });
+  assert.deepEqual(db.get("template:new0"), old);
+  const fresh = reload();
+  await fresh.removeTemplate((await fresh.list()).templates[0]);
+  assert.deepEqual(writes, ["template:new0", "template:new0"]);
+  assert.deepEqual([...db], [["goal:source", original]]);
 });
 
-test("S13 malformed, changed or colliding data is not overwritten; discard removes only staged entities", async () => {
-  const { db, repo, fail, writes } = fixture();
+test("S13 malformed, changed or colliding data is never overwritten, including old interrupted copies", async () => {
+  const { db, repo, writes } = fixture();
   const p = plan();
   db.set("template:new0", { ...p, version: 2 });
   db.set("template:tampered", { ...p, id: "tampered", links: ["secret"] });
-  assert.deepEqual(await repo.list(), { templates: [], invalid: 2 });
+  db.set("template:bad", { ...p, id: "bad", fields: { ...fields, due: "2024-01-01" }, results: [] });
+  db.set("template:unknown", { ...p, id: "unknown", fields: { ...fields, progress: { kind: "unknown" } }, results: [] });
+  assert.deepEqual(await repo.list(), { templates: [], invalid: 4 });
   await assert.rejects(repo.saveTemplate(p), { code: "conflict" });
   await assert.rejects(repo.removeTemplate(p), { code: "conflict" });
+  await assert.rejects(repo.create({ ...p, results: [] }), { code: "invalid" });
+  await assert.rejects(repo.saveTemplate({ ...p, fields: { ...fields, progress: null } }), { code: "invalid" });
+  for (const key of ["result:new0:child", "entry:new0:detail", "goal:new0"]) {
+    db.set(key, { copying: true });
+    await assert.rejects(repo.create(p), { code: "conflict" });
+    assert.deepEqual(db.get(key), { copying: true });
+    db.delete(key);
+  }
   assert.equal(writes.length, 0);
-  const next = plan(source, "other");
-  fail.set(3, "before");
-  await assert.rejects(repo.create(next));
-  const k = "result:other0:other1";
-  db.set(k, { ...next.results[0], title: "changed elsewhere" });
-  await assert.rejects(repo.create(next, true), { code: "conflict" });
-  await assert.rejects(repo.discard(next), { code: "conflict" });
-  db.set(k, next.results[0]);
-  await repo.discard(next);
-  assert.equal(db.has(k) || db.has("goal:other0"), false);
-  await assert.rejects(repo.create(next, true), { code: "conflict" });
   assert.deepEqual(db.get("goal:source"), original);
 });

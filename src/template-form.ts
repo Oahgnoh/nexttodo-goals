@@ -3,7 +3,6 @@ import { editorStrings } from "./editor-strings";
 import { same } from "./goals";
 import { connect, dialogArgs, errorKey, newId, ui } from "./host";
 import { validId } from "./links";
-import type { Mode, ResultMode } from "./progress";
 import { dateAnchor, makePlan, previewDates, templateStore, type Plan, type Structure } from "./templates";
 import "./style.css";
 import "./template.css";
@@ -11,49 +10,43 @@ import "./template.css";
 const zh = {
   ...editorStrings.zh, suffix: "（副本）", templateName: "模板名称", confirmCreate: "确认创建",
   emptyLibrary: "还没有个人模板。打开任一目标，在详情中选择「更多 → 存为模板」。",
-  hintCopy: "新目标从头开始，不复制事项、关联、进度记录、复盘或完成状态。请核对下方结构和日期。",
-  hintSave: "仅保存目标和子目标的设置，不含事项、关联、进度或历史。使用模板时可以平移或清空日期。",
-  hintResume: "将按上次确认的结构补齐缺少的子目标，不会重复创建。",
-  dates: "目标和子目标的日期", shift: "整体平移", clearAll: "清空全部日期", anchorStart: "新开始日期", anchorDue: "新截止日期",
-  anchorResult: "新的最早子目标截止日期", noDates: "无日期", badShift: "请输入有效日期（YYYY-MM-DD），平移后的年份须在 0001–9999 之间。",
-  requiredName: "名称不能为空。", deleteTemplate: "删除模板", discard: "放弃副本", preview: "结构预览",
+  hintCopy: "请核对目标设置和日期。新目标不复制事项、关联、进度或复盘。",
+  hintSave: "只保存目标设置，不含事项、关联、进度或历史。使用模板时可以平移或清空日期。",
+  dates: "目标日期", shift: "整体平移", clearAll: "清空全部日期", anchorStart: "新开始日期", anchorDue: "新截止日期",
+  noDates: "无日期", badShift: "请输入有效日期（YYYY-MM-DD），平移后的年份须在 0001–9999 之间。",
+  requiredName: "名称不能为空。", deleteTemplate: "删除模板", preview: "目标预览",
   confirmRemove: (name: string) => `删除个人模板「${name}」？原目标和已创建的副本不受影响。`,
-  confirmDiscard: (name: string) => `放弃「${name}」？仅清理本次尚未创建完毕的副本及其子目标。`,
-  interrupted: "尚未创建完毕。请在此重试，或返回目标页点「继续创建」。", later: "写入较多，请在一分钟后继续创建。",
-  stale: "来源已更改或不可用。请关闭后重新打开核对。", whole: "整单位", savedTemplate: "模板已保存，请关闭此窗口。",
+  stale: "来源已更改或不可用。请关闭后重新打开核对。", savedTemplate: "模板已保存，请关闭此窗口。",
 };
 const en: typeof zh = {
   ...editorStrings.en, suffix: " (copy)", templateName: "Template name", confirmCreate: "Create goal",
   emptyLibrary: "No templates yet. Open a goal and choose More → Save as template in its details.",
-  hintCopy: "Review the structure and dates. The new goal starts fresh, without tasks, links, entries, reviews or completion history.",
-  hintSave: "Only goal and subgoal settings are saved. Tasks, links and history are excluded. Shift or clear dates when using the template.",
-  hintResume: "Continue the confirmed copy. Only missing subgoals will be added.",
-  dates: "Goal and subgoal dates", shift: "Shift dates together", clearAll: "Clear all dates", anchorStart: "New start date", anchorDue: "New due date",
-  anchorResult: "New earliest subgoal due date", noDates: "No dates", badShift: "Enter a valid date (YYYY-MM-DD). All shifted years must be between 0001 and 9999.",
-  requiredName: "Enter a name.", deleteTemplate: "Delete template", discard: "Discard copy", preview: "Structure preview",
+  hintCopy: "Review the settings and dates. The new goal starts without tasks, links, progress or reviews.",
+  hintSave: "Only goal settings are saved. Tasks, links and history are excluded. Shift or clear dates when using the template.",
+  dates: "Goal dates", shift: "Shift dates together", clearAll: "Clear all dates", anchorStart: "New start date", anchorDue: "New due date",
+  noDates: "No dates", badShift: "Enter a valid date (YYYY-MM-DD). All shifted years must be between 0001 and 9999.",
+  requiredName: "Enter a name.", deleteTemplate: "Delete template", preview: "Goal preview",
   confirmRemove: name => `Delete the template “${name}”? Existing goals and copies won't change.`,
-  confirmDiscard: name => `Discard “${name}”? This removes only the unfinished copy and its subgoals.`,
-  interrupted: "Creation is unfinished. Retry here or choose Resume creation on the Goals page.", later: "Many writes. Wait one minute, then resume creation.",
-  stale: "The source changed or is unavailable. Close and reopen to check it.", whole: "Whole units", savedTemplate: "Template saved. You can close this window.",
+  stale: "The source changed or is unavailable. Close and reopen to check it.", savedTemplate: "Template saved. You can close this window.",
 };
 type Message = { [K in keyof typeof zh]: typeof zh[K] extends string ? K : never }[keyof typeof zh];
-type Action = "copyGoal" | "saveTemplate" | "templates" | "resumeCopy";
+type Action = "copyGoal" | "saveTemplate" | "templates";
 function requestFor(raw: ReturnType<typeof dialogArgs>): { action: Action; id: string } | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
   const { action, id } = raw;
   if (action === "templates" && id === null) return { action, id: "" };
-  if ((action === "copyGoal" || action === "saveTemplate" || action === "resumeCopy") && validId(id)) return { action, id };
+  if ((action === "copyGoal" || action === "saveTemplate") && validId(id)) return { action, id };
 }
 
 const request = requestFor(dialogArgs());
-const savingTemplate = request?.action === "saveTemplate", library = request?.action === "templates", resume = request?.action === "resumeCopy";
+const savingTemplate = request?.action === "saveTemplate", library = request?.action === "templates";
 const repository = templateStore(nt.storage);
 const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
 const name = document.querySelector<HTMLInputElement>("#copy-name")!, date = document.querySelector<HTMLInputElement>("#copy-date")!;
 const list = document.querySelector<HTMLSelectElement>("#template-list")!, dates = document.querySelector<NtSelect>("#copy-dates")!;
 const cancel = node("template-cancel"), submit = node("template-save"), error = node("template-error"), preview = node("copy-preview");
-const discard = node("copy-discard"), remove = node("template-delete"), pick = node("template-pick");
+const remove = node("template-delete"), pick = node("template-pick");
 let t = zh;
 let source: Structure | undefined, attempt: Plan | undefined;
 let templates: Plan[] = [], invalid = 0;
@@ -69,44 +62,26 @@ function select(value: Structure | undefined) {
   lastField = name;
 }
 
-function modeText(mode: Mode | ResultMode | null) {
-  if (!mode) return t.unconfigured;
-  if (mode.kind === "results") return mode.weights ? t.weighted : t.equal;
-  if (mode.kind === "tasks" || mode.kind === "milestone") return t[mode.kind];
-  const unit = mode.kind === "frequency" ? t[mode.by] : mode.unit;
-  const from = mode.kind === "frequency" ? "" : `${mode.start} → `;
-  const parts = [t[mode.kind], `${from}${mode.target} ${unit}`];
-  if (mode.period) parts.push(`${{ day: t.perDay, week: t.perWeek, month: t.perMonth }[mode.period.unit]} ${mode.period.target} ${unit}`);
-  if ("wholeUnits" in mode && mode.wholeUnits) parts.push(t.whole);
-  return parts.join(" · ");
-}
-
 function showPreview(before: Structure, after: Structure) {
-  const { fields, results } = after;
+  const { fields } = after;
   const glyph = el("nt-glyph");
   glyph.setAttribute("icon", fields.icon ?? "target");
   if (fields.color) glyph.setAttribute("color", fields.color);
   const top = el("div", "preview-top", el("span", "crest", glyph), el("h2", "", name.value.trim() || t.preview));
   const card = el("div", "preview-goal", top);
   if (fields.description) card.append(el("p", "basis", fields.description));
-  card.append(el("p", "basis", `${modeText(fields.progress)} · ${fields.evenPace ? t.evenPace : t.deadlines}`));
+  card.append(el("p", "basis", `${t.tasks} · ${fields.evenPace ? t.evenPace : t.deadlines}`));
   function showDate(label: string, from: string | null, to: string | null) {
     const change = from && from !== to ? `${from} → ` : "";
     return el("p", "preview-dates", `${label} · ${change}${to ?? t.none}`);
   }
   if (!dateAnchor(before)) card.append(el("p", "basis", t.noDates));
   else card.append(showDate(t.start, before.fields.start, fields.start), showDate(t.due, before.fields.due, fields.due));
-  if (fields.progress?.kind === "results") card.append(el("p", "basis", `${t.results} · ${results.length}`));
   preview.replaceChildren(card);
-  results.forEach((row, i) => {
-    const weight = fields.progress?.kind === "results" && fields.progress.weights?.[row.id];
-    const text = modeText(row.progress) + (weight ? ` · ${t.weight} ${weight}%` : "");
-    preview.append(el("article", "preview-result", el("b", "", row.title), el("p", "basis", text), showDate(t.due, before.results[i].due, row.due)));
-  });
 }
 
 function draft() {
-  if (!source || resume || savingTemplate || !dateAnchor(source)) return source;
+  if (!source || savingTemplate || !dateAnchor(source)) return source;
   return previewDates(source, dates.value === "clear" ? null : date.value.trim());
 }
 
@@ -115,7 +90,7 @@ function draw() {
   document.title = request ? t[request.action] : t.templates;
   node("template-title").textContent = library && source ? t.fromTemplate : document.title;
   node("template-hint").textContent = !loaded ? busy ? t.loading : "" : !source ? t.emptyLibrary :
-    savingTemplate ? t.hintSave : resume ? t.hintResume : t.hintCopy;
+    savingTemplate ? t.hintSave : t.hintCopy;
   node("template-invalid").hidden = !invalid;
   node("template-invalid").textContent = invalid ? t.invalid(invalid) : "";
   node("template-library").hidden = !library || !source;
@@ -123,22 +98,20 @@ function draw() {
   remove.textContent = t.deleteTemplate;
   node("template-fields").hidden = !source;
   node("copy-label").textContent = savingTemplate ? t.templateName : t.name;
-  node("date-policy").hidden = !source || savingTemplate || resume || !dateAnchor(source);
+  node("date-policy").hidden = !source || savingTemplate || !dateAnchor(source);
   node("dates-label").textContent = t.dates;
   dates.setAttribute("aria-label", t.dates);
   dates.querySelectorAll("option").forEach(option => { option.text = option.value === "shift" ? t.shift : t.clearAll; });
   node("date-shift").hidden = dates.value === "clear";
-  const label = source?.fields.start ? t.anchorStart : source?.fields.due ? t.anchorDue : t.anchorResult;
+  const label = source?.fields.start ? t.anchorStart : t.anchorDue;
   node("date-label").textContent = label;
   pick.setAttribute("aria-label", t.pick + label);
   name.readOnly = date.readOnly = list.disabled = locked;
   for (const control of [dates, pick, remove]) control.toggleAttribute("disabled", locked);
-  for (const control of [cancel, submit, discard]) control.toggleAttribute("disabled", busy);
-  discard.hidden = !resume || !source || saved;
-  discard.textContent = t.discard;
+  for (const control of [cancel, submit]) control.toggleAttribute("disabled", busy);
   cancel.textContent = saved || attempt || !source ? t.close : t.cancel;
   submit.hidden = saved || (!source && (loaded || !issue));
-  submit.textContent = busy ? t.saving : !loaded || attempt && !resume ? t.retry : resume ? t.resumeCopy : savingTemplate ? t.saveTemplate : t.confirmCreate;
+  submit.textContent = busy ? t.saving : !loaded || attempt ? t.retry : savingTemplate ? t.saveTemplate : t.confirmCreate;
   let warning = issue;
   let view: Structure | undefined;
   try { view = draft(); } catch { warning = "badShift"; }
@@ -166,9 +139,6 @@ async function load() {
       ({ templates, invalid } = await repository.list());
       list.replaceChildren(...templates.map(row => new Option(row.fields.name, row.id)));
       select(templates[0]);
-    } else if (resume) {
-      attempt = await repository.pending(request.id);
-      select(attempt);
     } else select(await repository.source(request.id));
     loaded = true;
   } catch (e) { issue = errorKey(e); }
@@ -199,21 +169,19 @@ async function save() {
       attempt = makePlan(view, name.value, newId, Date.now());
     }
     if (savingTemplate) await repository.saveTemplate(attempt);
-    else await repository.create(attempt, resume);
+    else await repository.create(attempt);
     saved = true;
     await ui.close(savingTemplate ? true : attempt.id);
   } catch (e) {
     const key = errorKey(e);
     if (saved) issue = savingTemplate ? "savedTemplate" : "saved";
     else if (key === "conflict" || key === "missing") issue = "stale";
-    else if (key === "slowDown") issue = "later";
     else issue = key === "failed" ? "saveFailed" : key;
-    if (!saved && attempt && !savingTemplate && !resume) {
+    if (!saved && attempt) {
       // Only unlock a draft if we know the first write didn't happen.
       try {
-        const record = await nt.storage.get(`goal:${attempt.id}`);
+        const record = await nt.storage.get(`${savingTemplate ? "template" : "goal"}:${attempt.id}`);
         if (record === undefined) attempt = undefined;
-        else if (issue === "saveFailed") issue = "interrupted";
       } catch { /* unknown outcome: retain IDs for the retry */ }
     }
   } finally {
@@ -227,17 +195,16 @@ async function save() {
 }
 
 async function destroy() {
-  if (busy || saved || !source) return;
-  const item = resume ? attempt : templates[list.selectedIndex];
+  if (busy || saved || !library || !source || attempt) return;
+  const item = templates[list.selectedIndex];
   if (!item) return;
   busy = true;
   issue = undefined;
   draw();
   try {
     const label = Array.from(item.fields.name).slice(0, 80).join("");
-    if (!await ui.confirm(resume ? t.confirmDiscard(label) : t.confirmRemove(label))) return;
-    if (resume) await repository.discard(item);
-    else await repository.removeTemplate(item);
+    if (!await ui.confirm(t.confirmRemove(label))) return;
+    await repository.removeTemplate(item);
     saved = true;
     await ui.close(true);
   } catch (e) { issue = saved ? "saved" : errorKey(e); }
@@ -260,7 +227,7 @@ main.addEventListener("keydown", event => {
   }
 });
 submit.onclick = () => void save();
-remove.onclick = discard.onclick = () => void destroy();
+remove.onclick = () => void destroy();
 cancel.onclick = () => { if (!busy) void ui.close(null).catch(e => { issue = errorKey(e); draw(); }); };
 connect(main, ({ language }) => { t = language === "zh" ? zh : en; draw(); });
 void load();

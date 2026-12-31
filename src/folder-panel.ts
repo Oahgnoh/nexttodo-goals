@@ -35,7 +35,7 @@ function draw() {
   const focus = document.activeElement?.id;
   const list = el("div", "folder-list");
   for (const { goal, count, score, legacy } of rows) {
-    const total = legacy ?? (score.state === "incomplete" ? t.incomplete : !goal.progress ? t.unconfigured :
+    const total = legacy ?? (score.state === "incomplete" ? t.incomplete :
       score.percent === null ? t.unset : `${score.percent}%`);
     const name = el("span", "folder-name", goal.name);
     name.title = goal.name;

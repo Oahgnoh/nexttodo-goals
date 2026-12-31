@@ -61,20 +61,15 @@ function controls() {
 
 function goalRow(row: Report["active"][number], current: boolean) {
   const card = el("article");
-  const single = row.series.length === 1;
-  if (!single) card.append(el("h3", "", row.name));
-  for (const s of row.series) {
-    const label = s.kind === "tasks" ? t.oneOff : t[s.kind];
-    const unitName = s.unit ?? (s.kind === "tasks" ? t.tasks : s.by === "days" ? t.days : t.times);
-    const format = (value: number) => s.kind === "milestone" ? t.milestone : `${s.kind === "sum" ? "+" : ""}${value} ${unitName}`;
-    const caption = [s.title, s.kind !== "milestone" && label].filter(Boolean).join(" · ");
-    const source = el("span", "series-source");
-    if (single) source.append(el("span", "goal-name", row.name));
-    if (caption) source.append(el("span", single ? "subtle" : "", caption));
+  const [s] = row.series;
+  if (!s) card.append(el("h3", "", row.name));
+  else {
+    const format = (value: number) => `${value} ${t.tasks(value)}`;
+    const source = el("span", "series-source", el("span", "goal-name", row.name), el("span", "subtle", t.oneOff));
     const summary = el("summary", "", source, el("strong", "", format(s.value)), icon("chevron-right"));
     const detail = document.createElement("details");
     detail.append(summary);
-    // Long years stay compact until a user opens a specific series.
+    // Long years stay compact until a user opens a specific goal.
     detail.ontoggle = () => {
       if (!detail.open || detail.childElementCount > 1) return;
       const list = el("ul");

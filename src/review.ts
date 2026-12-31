@@ -1,11 +1,10 @@
 import { clockIn } from "./entry-time.ts";
 import { progressOf } from "./goals.ts";
 import { healthOf, idleGap } from "./health.ts";
-import { dailyHistory, seriesFor, type DayPoint, type Series } from "./history.ts";
+import { dailyHistory } from "./history.ts";
 import type { Board } from "./host.ts";
 import { inputsFor } from "./links.ts";
 import { periodRange, shiftDay, validDay, type Calendar } from "./periods.ts";
-import { runningAmount } from "./progress.ts";
 import type { Journal } from "./review-note.ts";
 
 export type Unit = "week" | "month" | "year";
@@ -19,20 +18,7 @@ export function reviewPeriod(unit: Unit, today: string, weekStart: Calendar["wee
     { unit, ...periodRange(unit, { today, weekStart }) };
 }
 
-// Use the same sparse observations as the timeline, not the difference between
-// two progress scores. Never pass through evidence, cumulative values or IDs of
-// native tasks to the review/export projection.
-function rollup({ mode, id, title }: Series, points: DayPoint[]) {
-  const days = points.map(p => ({ day: p.day, value: p.delta ?? p.value }));
-  const value = mode.kind === "latest" ? days.at(-1)!.value : mode.kind === "sum" ?
-    runningAmount(0)(days.map(d => d.value)).value : days.reduce((sum, d) => sum + d.value, 0);
-  return {
-    ...(id !== null && { resultId: id, title }), kind: mode.kind,
-    ...("unit" in mode && { unit: mode.unit }), ...(mode.kind === "frequency" && { by: mode.by }), value, days,
-  };
-}
-
-type Source = Pick<Board, "goals" | "results" | "byGoal" | "entries" | "tasks" | "incomplete" | "deleted" |
+type Source = Pick<Board, "goals" | "byGoal" | "tasks" | "incomplete" | "deleted" |
   "zone" | "clock" | "calendar" | "at" | "invalid" | "readError">;
 export type Report = ReturnType<typeof reviewOf>;
 export function reviewOf(board: Source, period: Span) {
@@ -41,25 +27,19 @@ export function reviewOf(board: Source, period: Span) {
   const inRange = (day: string) => from <= day && day <= to;
   const local = clockIn(board.zone);
   const rows = board.goals.map(goal => {
-    const results = board.results.get(goal.id) ?? [];
-    const series: ReturnType<typeof rollup>[] = [];
-    let missing = board.incomplete.has(goal.id);
+    const { points, incomplete: missing } = dailyHistory(goal, board);
+    // Preserve the v1 export shape without passing task IDs or titles through.
+    const days: { day: string; value: number }[] = [];
     let last = "";
-    for (const item of seriesFor(goal, results)) {
-      const { points, incomplete } = dailyHistory(goal, item, board);
-      missing ||= incomplete;
-      const visible: DayPoint[] = [];
-      for (const point of points) {
-        if (point.day > to) break;
-        if (point.day > last) last = point.day;
-        if (point.day >= from) visible.push(point);
-      }
-      if (visible.length) {
-        const metric = rollup(item, visible);
-        if (Number.isFinite(metric.value)) series.push(metric);
-        else missing = true; // JSON would turn an overflowing period total into null.
-      }
+    let value = 0;
+    for (const point of points) {
+      if (point.day > to) break;
+      last = point.day;
+      if (point.day < from) continue;
+      days.push({ day: point.day, value: point.value });
+      value += point.value;
     }
+    const series = days.length ? [{ kind: "tasks" as const, value, days }] : [];
     // A frozen archive can also have a score of 100%. Only a retained explicit
     // confirmation has a completion date. Reopening removes that evidence.
     const confirmed = goal.status === "completed" && goal.summary && goal.summary.at <= board.at ?
@@ -69,10 +49,10 @@ export function reviewOf(board: Source, period: Span) {
     if (!missing) {
       const inputs = inputsFor(goal.id, board);
       if (current) {
-        idle = healthOf(goal, progressOf(goal, results, inputs), board)?.stalled?.days;
+        idle = healthOf(goal, progressOf(goal, inputs), board)?.stalled?.days;
       } else if (!inputs.incomplete && last && to < board.clock.day && (!confirmed || confirmed > to) &&
           (goal.archivedAt === null || local(goal.archivedAt).split("T")[0] > to)) {
-        // No historical lifecycle/target snapshots. A gap in observations is
+        // No historical lifecycle snapshots. A gap in observations is
         // knowable; the health status of a past goal is not.
         idle = idleGap(last, null, shiftDay(to, 1))?.days;
       }
@@ -91,7 +71,7 @@ export function reviewOf(board: Source, period: Span) {
   };
 }
 
-// Count distinct goals with dated observations, never amounts or completions.
+// Count distinct goals with dated observations, not individual tasks.
 // A week/month bucket is one day; a year bucket is one month. Past days with no
 // observations stay visible as empty buckets, while future buckets are omitted.
 export function activityOf(report: Report, today: string): ActivityBucket[] {
@@ -138,12 +118,9 @@ export function reviewExport(report: Report, scope: string, journal: Journal, pl
     period: report.period, scope, missing,
     basis: {
       range: "Inclusive calendar dates; only observed days up to now, no zero filling or historical percentages.",
-      sum: "Daily additions, excluding start and earlier increments; value is the period sum.",
-      latest: "Last effective reading per saved day, ties by ID; value is the last observed day.",
-      frequency: "Current counted links, deduplicated live completions by actual day, counted by times or distinct days.",
       tasks: "Currently completed counted one-off tasks with known completion time.",
-      milestone: "Retained manual achievement date.", completedOn: "Retained goal confirmation date, not archive date.",
-      omitted: "No task details, source notes, out-of-period records or health inferences.",
+      completedOn: "Retained goal confirmation date, not archive date.",
+      omitted: "No task details, out-of-period records or health inferences.",
     },
     goals: selected.map(({ id, name, completedOn, series }) => ({ id, name, completedOn, series })),
     ...(all && journal && { review: { note: journal.note, step: journal.step } }),

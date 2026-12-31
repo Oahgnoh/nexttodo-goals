@@ -1,37 +1,23 @@
 import type { Mark, Nt } from "@nexttodo/plugin";
 import type { Goal } from "./goals.ts";
-import type { Result } from "./progress.ts";
 
 // Marks sync across devices. Use the same symbols in every locale so two
 // devices never rewrite each other's translations. NextTodo counts code points.
-function label(goals: number, milestones: number): Mark {
-  const kind = (goals ? "🎯" : "") + (milestones ? "🚩" : "");
-  const count = goals + milestones, limit = goals && milestones ? 9 : 99;
-  const suffix = count === 1 ? "" : count > limit ? `${limit}+` : String(count);
-  return { text: kind + suffix, color: goals ? "primary" : "warn" };
+function label(count: number): Mark {
+  const suffix = count === 1 ? "" : count > 99 ? "99+" : String(count);
+  return { text: "🎯" + suffix, color: "primary" };
 }
 
-export function deadlines(goals: Goal[], results: Map<string, Result[]>) {
-  const days = new Map<string, { goals: number; milestones: number }>();
-  function add(day: string | null, kind: "goals" | "milestones") {
-    if (!day) return;
-    const counts = days.get(day) ?? { goals: 0, milestones: 0 };
-    counts[kind]++;
-    days.set(day, counts);
-  }
+export function deadlines(goals: Goal[]) {
+  const days = new Map<string, number>();
   for (const goal of goals) {
-    if (goal.archivedAt !== null || goal.status === "completed") continue;
-    add(goal.due, "goals");
-    if (goal.progress?.kind !== "results") continue;
-    for (const result of results.get(goal.id) ?? []) {
-      if (result.progress.kind === "milestone" && result.progress.doneAt === null) add(result.due, "milestones");
-    }
+    if (goal.archivedAt !== null || goal.status === "completed" || !goal.due) continue;
+    days.set(goal.due, (days.get(goal.due) ?? 0) + 1);
   }
   // Stable selection at the host's per-plugin limit, independent of key order.
   const wanted = new Map<string, Mark>();
   for (const day of [...days.keys()].sort().slice(0, 2000)) {
-    const { goals, milestones } = days.get(day)!;
-    wanted.set(day, label(goals, milestones));
+    wanted.set(day, label(days.get(day)!));
   }
   return wanted;
 }

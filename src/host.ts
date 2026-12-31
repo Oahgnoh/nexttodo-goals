@@ -3,8 +3,7 @@ import { goalStore } from "./goals";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 import { actionClock, annotateTasks, nextAction, type Action } from "./next";
-import { completionRecords, type Calendar } from "./periods";
-import type { Mode, ResultMode } from "./progress";
+import type { Calendar } from "./periods";
 
 // Only the appearance fields supported by API 1.2.
 export type Appearance = Pick<Context, "language" | "layout"> & {
@@ -12,14 +11,9 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 };
 
 // Only the creation dialog needs the native writer. Board recovery uses storage only.
-export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTime" | "pickTask" | "pickFolder" | "open"> = nt.ui;
+export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "open"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
 export const showReview = (title: string) => ui.dialog("review", { title });
-export function showEntry(title: string, goalId: string, resultId: string | null, entryId?: string) {
-  const args: Record<string, string | null> = { goalId, resultId };
-  if (entryId) args.entryId = entryId;
-  return ui.dialog("entry", { title, args });
-}
 export const createDialog = () => taskCreation(nt, store);
 export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>
   resolveCreate(nt.storage, store, item, action);
@@ -28,14 +22,14 @@ export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;
 export const formatDate = (value: string) => nt.format.date(value).catch(() => value);
 
-export function linkRequest(): { taskId: string; goalId?: string; resultId?: string | null } | undefined {
+export function linkRequest(): { taskId: string; goalId?: string } | undefined {
   const { place, task, args } = nt.context;
   if (place === "menu") return validId(task) ? { taskId: task } : undefined;
   if (place !== "dialog" || !args || typeof args !== "object" || Array.isArray(args)) return;
-  const { taskId, goalId, resultId } = args;
+  const { taskId, goalId } = args;
   if (!validId(taskId)) return;
   if (goalId === undefined) return { taskId };
-  if (validId(goalId) && (resultId === null || validId(resultId))) return { taskId, goalId, resultId };
+  if (validId(goalId)) return { taskId, goalId };
 }
 
 export async function readTask(id: string) {
@@ -49,13 +43,11 @@ let watched = new Set<string>();
 const observedDeletes = new Map<string, number>();
 let sequence = 0;
 export type Board = Awaited<ReturnType<typeof loadBoard>>;
-const periodic = (mode: Mode | ResultMode | null) => mode && "period" in mode && !!mode.period;
-export async function loadBoard(taskId?: string, actionsOnly = false, entryGoal?: string) {
+export async function loadBoard(taskId?: string, actionsOnly = false) {
   const detailTask = nt.context.place === "panel" && nt.context.id === "task-goal" ? nt.context.task ?? "" : undefined;
-  const snapshot = await store.list(actionsOnly, detailTask, nt.context.place === "page", entryGoal);
+  const snapshot = await store.list(actionsOnly, detailTask, nt.context.place === "page");
   const tasks = new Map<string, TaskView>();
   const deleted = new Set<string>();
-  // A link dialog also previews the other direct links of an unconfigured goal.
   watched = new Set(snapshot.links.keys());
   if (taskId) watched.add(taskId);
   if (!taskId) for (const item of snapshot.creates) watched.add(item.link.taskId);
@@ -63,14 +55,9 @@ export async function loadBoard(taskId?: string, actionsOnly = false, entryGoal?
   let readError = false;
   let fixed: string | undefined;
   let weekStart: Calendar["weekStart"] = "monday";
-  const periods = !actionsOnly && !taskId && snapshot.goals.some(g => !g.summary &&
-    (periodic(g.progress) || snapshot.results.get(g.id)?.some(r => periodic(r.progress))));
-  // Paused and frozen goals also have a rolling history window, separate from their score.
   const review = nt.context.place === "dialog" && nt.context.id === "review";
-  const history = nt.context.place === "page" || review;
   // Even an empty review needs the user's week start, time zone and next midnight.
-  const daily = !!entryGoal || periods || review || history && snapshot.goals.some(g => g.progress && (g.start || g.due ||
-    snapshot.entries.has(g.id) || snapshot.results.has(g.id) || g.progress.kind === "tasks"));
+  const daily = review || (nt.context.place === "page" && snapshot.goals.length > 0);
   if (watched.size || daily) {
     const started = ++sequence;
     try {
@@ -85,21 +72,6 @@ export async function loadBoard(taskId?: string, actionsOnly = false, entryGoal?
         tasks.set(task.id, taskView(task));
       }
       for (const id of observedDeletes.keys()) deleted.add(id);
-      if ((periods || history) && tasks.size && Array.isArray(data.completions)) {
-        const counted = new Set<string>();
-        const owners = new Map(snapshot.goals.map(g => [g.id, g]));
-        for (const link of snapshot.links.values()) {
-          if (link.role !== "count" || !tasks.has(link.taskId)) continue;
-          const owner = owners.get(link.goalId);
-          const mode = link.resultId === null ? owner?.progress : snapshot.results.get(link.goalId)?.find(r => r.id === link.resultId)?.progress;
-          if (owner && (history || !owner.summary) && mode?.kind === "frequency") counted.add(link.taskId);
-        }
-        if (counted.size) for (const [id, rows] of completionRecords(data.completions, counted)) {
-          const task = tasks.get(id)!;
-          task.completionDays = rows.map(row => row.done);
-          if (history) task.occurrences = rows;
-        }
-      }
       if (!taskId && tasks.size) annotateTasks(data, tasks);
     } catch {
       tasks.clear();
@@ -205,7 +177,6 @@ export function errorKey(error: unknown) {
     case "conflict": return "conflict";
     case "not_found": return "missing";
     case "unavailable": return "unavailable";
-    case "linked": return "linked";
     case "unfinished": return "unfinished";
     case "forbidden": return "forbidden";
     case "too_fast": return "slowDown";

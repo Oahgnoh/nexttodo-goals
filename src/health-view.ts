@@ -1,7 +1,7 @@
 import { el } from "./dom.ts";
 import type { Goal } from "./goals";
 import { advice, type Health } from "./health.ts";
-import type { Mode, ResultMode, Score } from "./progress";
+import type { Score } from "./progress";
 
 const zh = {
   time: (n: number, total: number) => `时间进度 · 已过 ${n} / ${total} 天`,
@@ -10,11 +10,10 @@ const zh = {
   upcoming: "尚未开始", overdue: "已逾期", near: "临近截止", stalled: "停滞",
   ahead: "领先", behind: "落后", onTrack: "正常", points: "个百分点",
   pace: { ahead: "进度领先", behind: "进度落后", onTrack: "进度正常" },
-  milestones: (n: number) => `${n} 个子目标到期未完成`, due: "今日到期，尚未完成", late: "已逾期，尚未完成",
   days: (n: number) => `含今天还剩 ${n} 天`,
   today: "今天截止",
   idle: (date: string, n: number) => `最近进展 ${date}，已连续 ${n} 个完整自然日无进展。`,
-  tasks: (_n: number) => "项", times: "次", daysUnit: "天", remaining: "还剩", decrease: "还需减少", rounded: "向上取整",
+  tasks: (_n: number) => "项", remaining: "还剩", rounded: "向上取整",
   daily: (v: string) => `若均分，建议每天 ${v}`,
 };
 const en: typeof zh = {
@@ -24,11 +23,10 @@ const en: typeof zh = {
   upcoming: "Not started", overdue: "Overdue", near: "Due soon", stalled: "Stalled",
   ahead: "Ahead", behind: "Behind", onTrack: "On track", points: "percentage points",
   pace: { ahead: "Ahead of schedule", behind: "Behind schedule", onTrack: "On track" },
-  milestones: n => `${n} unfinished subgoal${n === 1 ? "" : "s"} due`, due: "Incomplete · deadline is today", late: "Overdue and incomplete",
   days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
   today: "Due today",
   idle: (date, n) => `Last progress: ${date}. No progress for ${n} full calendar days.`,
-  tasks: n => n === 1 ? "task" : "tasks", times: "times", daysUnit: "days", remaining: "Remaining:", decrease: "Decrease needed:", rounded: "rounded up",
+  tasks: n => n === 1 ? "task" : "tasks", remaining: "Remaining:", rounded: "rounded up",
   daily: v => `Even split: ${v} per day`,
 };
 export const healthStrings = { zh, en };
@@ -60,14 +58,13 @@ export function progressTone(goal: Goal, score: Score, schedule = "normal") {
 export function healthSummary(t: Labels, health: Health) {
   if (health.phase === "overdue") return { tone: "error", symbol: "clock", text: t.overdue };
   if (health.phase === "upcoming") return { tone: "muted", symbol: "clock", text: t.upcoming };
-  if (health.dueMilestones.size) return { tone: "warn", symbol: "flag", text: t.milestones(health.dueMilestones.size) };
   if (health.near) return { tone: "warn", symbol: "clock", text: health.near === 1 ? t.today : t.near };
   if (health.comparison?.status === "behind") return { tone: "warn", symbol: "triangle-alert", text: t.pace.behind };
   if (health.stalled) return { tone: "warn", symbol: "clock", text: t.stalled };
 }
 
 export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goal: Goal, health: Health, track: (percent: number) => HTMLElement) {
-  const { time, comparison, near, stalled, dueMilestones } = health;
+  const { time, comparison, near, stalled } = health;
   const section = el("div", "health");
   if (time) {
     info.append(el("div", "pair", el("span", "", t.time(time.elapsed, time.total)),
@@ -85,29 +82,19 @@ export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goa
   if (comparison) info.append(pace("pace-detail", verdict(t, health)!), el("p", "basis", t.rule));
   if (near) section.append(el("p", "health-flag", panel.querySelector(".remaining") ?
     (near === 1 ? t.today : t.near) : `${t.near} · ${t.days(near)}`));
-  if (dueMilestones.size) section.append(el("p", "health-flag", t.milestones(dueMilestones.size)));
   if (stalled) section.append(el("p", "health-flag", `${t.stalled} · ${t.idle(stalled.since, stalled.days)}`));
   if (section.childElementCount) panel.append(section);
 }
 
-export function dailyLabel(t: Labels, split: NonNullable<ReturnType<typeof advice>>, unit: string | null) {
-  const { amount, daily, left, whole } = split;
-  if (!daily || !left) return "";
-  const value = whole || Number.isInteger(daily) ? daily : Number(daily.toPrecision(4));
-  const rounded = whole && daily !== amount / left ? ` (${t.rounded})` : "";
-  return t.daily(`${value !== daily ? "≈" : ""}${value} ${unit ?? t.tasks(value)}`) + rounded;
-}
-
-export function showAdvice(t: Labels, container: HTMLElement, mode: Mode | ResultMode, score: Score,
-    today: string, due: string | null, childDue?: string | null) {
-  const split = advice(mode, score, today, due, childDue);
+export function showAdvice(t: Labels, container: HTMLElement, score: Score, today: string, due: string | null) {
+  const split = advice(score, today, due);
   if (!split) return;
-  const { amount, left, daily, decrease } = split;
-  const unit = mode.kind === "frequency" ? (mode.by === "times" ? t.times : t.daysUnit) : "unit" in mode ? mode.unit : null;
-  const quantity = (value: number) => `${value} ${unit ?? t.tasks(value)}`;
-  const line = el("p", "remaining", `${decrease ? t.decrease : t.remaining} ${quantity(amount)}`);
+  const { amount, left, daily } = split;
+  const line = el("p", "remaining", `${t.remaining} ${amount} ${t.tasks(amount)}`);
   if (left) line.append(` · ${t.days(left)}`);
-  // A reading describes a state, not a workload that can be divided into days.
-  if (mode.kind !== "latest" && daily && left) line.append(el("span", "daily", dailyLabel(t, split, unit)));
+  if (daily && left) {
+    const rounded = daily !== amount / left ? ` (${t.rounded})` : "";
+    line.append(el("span", "daily", t.daily(`${daily} ${t.tasks(daily)}`) + rounded));
+  }
   container.append(line);
 }

@@ -27,7 +27,7 @@ function matches(badge: Badge | undefined, name: string) {
 }
 
 // One background writer and retry window for all surfaces. Reserve 55 of
-// the host's 60 writes/minute for user actions (including resumable copies).
+// the host's 60 writes/minute for user actions.
 export function createBackgroundSync(nt: Pick<Nt, "data" | "storage" | "badges" | "marks" | "cards">,
   active = () => true, nativeRevision = () => 0) {
   const store = goalStore(nt.storage);
@@ -124,10 +124,9 @@ export function createBackgroundSync(nt: Pick<Nt, "data" | "storage" | "badges" 
   }
 
   async function reconcile(checkAccess: boolean) {
-    // A single authorized read per pass, shared by the card and badges. Only
-    // the chosen goal's entries are read; no templates or creation journals.
+    // A single authorized read per pass, shared by the card and badges.
     const snapshot = await store.list(true, undefined, true);
-    const { goals, results, links } = snapshot;
+    const { goals, links } = snapshot;
     let data: ReturnType<Nt["data"]> | undefined;
     const read = () => data ??= nt.data();
     try { await reconcileCard(snapshot, checkAccess, read); }
@@ -137,7 +136,7 @@ export function createBackgroundSync(nt: Pick<Nt, "data" | "storage" | "badges" 
       // A host without cards can still render marks and badges.
     }
     try {
-      const changes = await markChanges(nt.marks, deadlines(goals, results));
+      const changes = await markChanges(nt.marks, deadlines(goals));
       await publish(changes, batch => nt.marks.set(batch));
     } catch (error) {
       if (throttled(error)) throw error;

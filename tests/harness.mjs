@@ -3,7 +3,7 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, done, background, finishDialog;
@@ -30,10 +30,19 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   }
   function closeEditor(result = null) {
     if (!editor) return;
+    const templateDraft = result && typeof result === "object" && result.templateDraft;
     editor.frame.remove();
     editor = undefined;
     finishDialog?.(result); // A task menu was opened by the host, not by a dialog caller.
     finishDialog = undefined;
+    // NextTodo reopens the editor when the editor hands back a template draft.
+    // Keep this host simulation explicit so the packaged test can verify that
+    // cancelling the template sheet does not lose the original draft.
+    if (templateDraft) {
+      editor = mount(editorHtml, { ...context, place: "dialog", id: "editor",
+        args: { newGoal: true, hasTemplates: true, draft: templateDraft } });
+      editor.frame.title = "目标管理";
+    }
   }
   function broadcast(message) {
     for (const view of [main, editor, detail, done]) view?.frame.contentWindow.postMessage(message, "*");
@@ -92,7 +101,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
     if (method === "set" && first.startsWith("link:") && failAt("linkWrite")) return;
     if (method === "set" && first.startsWith("link:") && second.role === "count" && failAt("countWrite")) return;
     const copyWrite = method === "set" && fromDialog && editor.frame.name === "template";
-    if (copyWrite && first.startsWith("result:") && failAt("copyChild")) return;
     const committing = copyWrite && first.startsWith("goal:") && second.version === 2;
     if (committing && failAt("copyCommit")) return;
     if (method === "remove" && first.startsWith("create:") && failAt("pendingRemove")) return;
@@ -102,7 +110,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         if (fromDetail) detail.task = first.task;
         return;
       case "dialog": {
-        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, entry: entryHtml, weights: weightsHtml, template: templateHtml, review: reviewHtml }[first];
+        const sourceHtml = { editor: editorHtml, link: linkHtml, "create-task": createHtml, template: templateHtml, review: reviewHtml }[first];
         if ((!fromMain && !fromDetail && !fromDone) || !sourceHtml) return reply(undefined, "invalid");
         if (editor) return reply(null);
         finishDialog = reply;
@@ -110,7 +118,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         editor.frame.title = second.title;
         // NextTodo v1.8.1491 plugins/host.tsx focuses a newly drawn dialog's
         // sandbox, not a field. Each form chooses its own initial control.
-        if (first === "entry" || first === "editor") editor.frame.addEventListener("load", event => {
+        if (first === "editor") editor.frame.addEventListener("load", event => {
           event.currentTarget.focus({ preventScroll: true });
         }, { once: true });
         return;
@@ -182,7 +190,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
         else store.set(first, second);
         writes++;
         notify();
-        if (method === "set" && first.startsWith("entry:") && failAt("entryReply")) return;
         if (committing && failAt("copyReply")) return;
         if (copyWrite && first.startsWith("template:") && failAt("templateReply")) return;
         break;
@@ -314,7 +321,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, entryHtml, panelH
   return window.mockHost.reload();
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, templateHtml, folderHtml, doneHtml, reviewHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -342,7 +349,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, templateHtml, folderHtml, doneHtml, reviewHtml, inject: installMockNt.toString() });
   let main = await ready("goals");
   return {
     page, errors,
@@ -350,8 +357,6 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     openEditor: () => dialog("editor"),
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),
-    openEntry: () => dialog("entry"),
-    openWeights: () => dialog("weights"),
     openTemplate: () => dialog("template"),
     openReview: () => dialog("review"),
     async openDone() {

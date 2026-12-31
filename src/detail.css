@@ -7,10 +7,9 @@ main nt-card { display: block; margin: 0; }
 .detail-heading, .detail-progress, .detail-actions { display: flex; align-items: center; gap: var(--half); }
 .detail-heading nt-icon { color: var(--nt-primary); flex: none; padding: var(--quarter); border-radius: var(--control-radius); background: var(--accent-wash); }
 .detail-goal { margin: 0; font: 600 var(--card-title-size)/1.4 var(--nt-title-font, var(--nt-font)); }
-.detail-progress, .detail-basis, .detail-period { color: var(--nt-text-variant); font-size: var(--aux-size); }
+.detail-progress, .detail-basis { color: var(--nt-text-variant); font-size: var(--aux-size); }
 .detail-progress { flex-wrap: wrap; justify-content: space-between; }
 .detail-value { color: var(--signal-text); font-size: var(--value-size); font-weight: 600; }
-.detail-result { padding-top: var(--half); border-top: 1px solid var(--line); font-size: var(--body-size); }
 .detail-actions { flex-wrap: wrap; margin-top: var(--quarter); }
 .detail-actions nt-button { flex: 1 1 auto; }
 @media (min-width: 40rem) {
