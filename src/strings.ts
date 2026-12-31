@@ -1,6 +1,9 @@
 const zh = {
   title: "目标管理", overview: "我的目标", details: "目标详情", back: "返回总览",
   upNext: "接下来", goalStatus: "按状态筛选目标", accumulated: "累计", currentValue: "当前", targetValue: "目标",
+  quickLog: "记录", quickUpdate: "更新", quickConfirm: "确认达成", quickReview: "复盘",
+  findGoals: "搜索与排序", searchGoal: "按名称搜索目标", sortGoals: "目标排序", defaultOrder: "默认顺序", dueFirst: "截止日优先",
+  noGoalsFound: "没有匹配的目标", clearSearch: "清空搜索",
   moreSteps: (n: number) => `展开其余 ${n} 条`, fewerSteps: "收起", inDetails: (action: string) => `到详情${action}`,
   tasksDone: (done: number, total: number) => `已完成 ${done} / ${total} 项`,
   more: "更多", fullTitle: "展开标题", foldTitle: "收起标题", setProgress: "设置进度", addTask: "添加事项",
@@ -90,6 +93,9 @@ const zh = {
 const en: typeof zh = {
   title: "Goals", overview: "My goals", details: "Goal details", back: "All goals",
   upNext: "Next", goalStatus: "Filter goals by status", accumulated: "Total", currentValue: "Current", targetValue: "Target",
+  quickLog: "Log", quickUpdate: "Update", quickConfirm: "Confirm", quickReview: "Review",
+  findGoals: "Search and sort", searchGoal: "Search goals by name", sortGoals: "Sort goals", defaultOrder: "Default order", dueFirst: "Due date first",
+  noGoalsFound: "No matching goals", clearSearch: "Clear search",
   moreSteps: n => `Show ${n} more`, fewerSteps: "Show less", inDetails: action => `${action} in goal details`,
   tasksDone: (done, total) => `${done} / ${total} ${total === 1 ? "task" : "tasks"} done`,
   more: "More", fullTitle: "Show full title", foldTitle: "Collapse title", setProgress: "Set up progress", addTask: "Add task",

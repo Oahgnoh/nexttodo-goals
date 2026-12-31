@@ -3,12 +3,12 @@
 #folder-goals:empty { display: none; }
 #folder-goals nt-card { display: block; margin: 0; color: var(--nt-text); }
 #folder-goals h1 {
-  display: flex; align-items: center; gap: .4rem; padding: .55rem var(--nt-space) .2rem;
-  font-size: .88rem; font-weight: 600; color: var(--nt-primary); margin: 0;
+  display: flex; align-items: center; gap: var(--half); padding: var(--inset) var(--gap) var(--quarter);
+  font-size: var(--card-title-size); font-weight: 600; color: var(--nt-primary); margin: 0;
 }
 .folder-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); padding-block: .25rem; }
 .folder-row {
-  display: flex; align-items: center; gap: .5rem; padding: .5rem var(--nt-space); min-height: 44px;
+  display: flex; align-items: center; gap: var(--half); padding: var(--half) var(--gap); min-height: 44px;
   min-width: 0; background: transparent; border: 0; border-radius: var(--nt-radius-small); box-shadow: none;
   text-align: start; font: inherit; color: inherit; cursor: pointer; white-space: normal; overflow-wrap: anywhere;
 }
@@ -16,10 +16,10 @@
 .folder-row:active { background: var(--nt-press); }
 @media (hover: hover) { .folder-row:hover { background: var(--nt-press); } }
 .folder-copy { min-width: 0; flex: 1; }
-.folder-heading, .folder-info { display: flex; align-items: baseline; gap: .12rem .7rem; }
+.folder-heading, .folder-info { display: flex; align-items: baseline; gap: var(--quarter) var(--inset); }
 .folder-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.folder-row nt-icon, .folder-status { flex: none; color: var(--nt-text-variant); font-size: .8rem; }
-.folder-info { flex-wrap: wrap; margin-top: .12rem; color: var(--nt-text-variant); font-size: .82rem; }
-.folder-info strong { color: var(--nt-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
-.folder-status { background: var(--wash); border-radius: var(--nt-radius-small); padding: .12em .5em; }
+.folder-row nt-icon, .folder-status { flex: none; color: var(--nt-text-variant); font-size: var(--caption-size); }
+.folder-info { flex-wrap: wrap; margin-top: var(--quarter); color: var(--nt-text-variant); font-size: var(--caption-size); }
+.folder-info strong { color: var(--signal-text); font-weight: 600; font-size: var(--aux-size); }
+.folder-status { background: var(--wash); color: var(--signal-text); border-radius: var(--control-radius); padding: .12em .5em; }
 .folder-row:hover nt-icon { color: var(--nt-primary); }

@@ -12,5 +12,5 @@
 .setup-list [aria-checked=false]::before { content: "□"; }
 .setup-list { max-height: max(9rem, 38vh); overflow: auto; }
 .setup-estimate { font-variant-numeric: tabular-nums; padding: .6em; border-radius: var(--nt-radius-small); }
-.setup-notice { font-size: .92rem; line-height: 1.5; color: var(--nt-error); }
+.setup-notice { font-size: var(--body-size); line-height: 1.5; color: var(--error-text); }
 .task-guide button, .setup-notice { scroll-margin-bottom: 7rem; }

@@ -32,7 +32,8 @@ test("UI02 regular cards select one warning without changing the full health ass
   const dueMilestones = new Set();
   assert.equal(notice({ dueMilestones, near: 1 }).text, "今天截止");
   assert.equal(notice({ dueMilestones }).text, "临近截止");
-  assert.equal(notice({ dueMilestones, near: undefined }).text, "落后 20 个百分点");
+  assert.equal(notice({ dueMilestones, near: undefined }).text, "进度落后");
+  assert.equal(Number(behind.comparison.points.toFixed(2)), -20);
   assert.equal(notice({ dueMilestones, near: undefined, comparison: undefined }).text, "停滞");
   assert.equal(healthSummary(healthStrings.en, behind).tone, "warn");
   assert.equal(healthSummary(healthStrings.en, check(even, { rows: [entry(60)] })), undefined);

@@ -6,7 +6,7 @@ import "./history.css";
 
 const zh = {
   title: "趋势与历史", source: "查看子目标", range: "时间范围", all: "全部", recent: (n: number) => `近 ${n} 天`,
-  pair: "最近两个记录日", single: "最近记录日",
+  pair: "最近两个记录日", single: "最近记录日", info: "数据说明",
   empty: "无可用记录", incomplete: "部分来源不可用，无法确认的记录不计入。", timeline: "按日明细",
   sum: "累计数量", latest: "当日最新值", frequency: "每日打卡次数", days: "打卡天数", tasks: "每日完成事项", milestone: "手动完成",
   sumNote: "从起点累计有效增量，含范围之前的记录。日期按录入时的归属日。",
@@ -23,7 +23,7 @@ const zh = {
 };
 const en: typeof zh = {
   title: "Trends & history", source: "Subgoal", range: "Date range", all: "All", recent: n => `${n} days`,
-  pair: "Last two recorded days", single: "Last recorded day",
+  pair: "Last two recorded days", single: "Last recorded day", info: "About the data",
   empty: "No records available", incomplete: "Some sources are unavailable. Unverified records are excluded.", timeline: "Daily timeline",
   sum: "Running total", latest: "Last reading each day", frequency: "Check-ins per day", days: "Check-in days",
   tasks: "Tasks completed per day", milestone: "Manual completion",
@@ -76,8 +76,20 @@ function graph(view: ReturnType<typeof historyWindow>, counts: boolean, t: typeo
   stroke(marks, "history-dots");
   const figure = el("figure", "history-plot", el("div", "pair", `${t.max} ${high}`, el("span", "", `${t.min} ${low}`)), svg,
     el("figcaption", "pair", el("span", "", view.from), el("span", "", view.to)));
-  if (columns.size < view.visible.length) figure.append(el("p", "basis", t.sparse));
-  return figure;
+  return { figure, sparse: columns.size < view.visible.length };
+}
+
+// The collapsed preview covers the full series; inside the chart use only the
+// selected range, never inventing a comparison for a single recorded day.
+function recentChange(points: DayPoint[], unit: string | null, t: typeof zh, expanded: boolean) {
+  const last = points.at(-1)!, previous = points.at(-2);
+  const dates = previous ? `${previous.day} → ${last.day}` : last.day;
+  const row = el("p", expanded ? "history-change" : "trend-preview", el("span", "", `${previous ? t.pair : t.single} · ${dates}`));
+  // A lone reading is already in the chart header; the day's increment is not.
+  const amount = previous ? `${previous.value} → ${last.value}` : !expanded ? String(last.value) :
+    last.delta !== undefined ? `${t.added} +${last.delta}` : null;
+  if (unit !== null && amount !== null) row.append(el("strong", "", `${amount} ${unit}`));
+  return row;
 }
 
 function evidence(row: Evidence, t: typeof zh, unit: string, picked: boolean) {
@@ -96,7 +108,8 @@ function evidence(row: Evidence, t: typeof zh, unit: string, picked: boolean) {
 
 // Only a direct numeric goal needs a preview. Share its authorized daily
 // series with the full view; task and subgoal timelines still load on demand.
-export function historyCard(goal: Goal, board: Board, state: State, language: string, preview: boolean) {
+export function historyCard(goal: Goal, board: Board, state: State, language: string, preview: boolean,
+    disclosure: (id: string, label: string, content: HTMLElement) => HTMLElement, reveal: (target: HTMLElement) => void) {
   const t = language === "zh" ? zh : en;
   const body = el("div", "history-body");
   body.id = "history-body";
@@ -110,12 +123,8 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
   const mode = goal.progress;
   if (preview && mode && (mode.kind === "sum" || mode.kind === "latest")) {
     data = dailyHistory(goal, { id: null, title: goal.name, mode }, board);
-    const last = data.points.at(-1), previous = data.points.at(-2);
-    if (last && !data.incomplete) {
-      const dates = previous ? `${previous.day} → ${last.day}` : last.day;
-      const amount = previous ? `${previous.value} → ${last.value}` : String(last.value);
-      summary = el("p", "trend-preview", el("span", "", `${previous ? t.pair : t.single} · ${dates}`),
-        el("strong", "", `${amount} ${mode.unit}`));
+    if (data.points.length && !data.incomplete) {
+      summary = recentChange(data.points, mode.unit, t, false);
       summary.id = "trend-preview";
       section.append(summary);
     }
@@ -125,6 +134,7 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     Object.assign(state, patch);
     render();
     const control = document.getElementById(focus) ?? toggle;
+    reveal(control);
     control.focus({ preventScroll: true });
     control.scrollIntoView({ block: "nearest" });
   }
@@ -186,7 +196,9 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
       select.onchange = () => { data = undefined; change({ id: select.value, page: 0, day: "" }, select.id); };
       body.append(select);
     }
-    if (selected.id !== null) body.append(el("p", "history-title", selected.title));
+    const info = el("div");
+    info.id = "history-info";
+    if (selected.id !== null) (series.length === 1 ? body : info).append(el("p", "history-title", selected.title));
     const ranges = el("div", "history-ranges");
     ranges.setAttribute("role", "group");
     ranges.setAttribute("aria-label", t.range);
@@ -212,17 +224,22 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
       const amount = counts ? days.reduce((total, p) => total + p.value, 0) : days.at(-1)!.value;
       const headline = key === "milestone" ? t.reached : `${amount} ${unit}`;
       header.append(el("span", "history-value", el("span", "basis", counts ? t.total : t.last), headline));
-      body.append(graph(view, counts, t));
+      const { figure, sparse } = graph(view, counts, t);
+      body.append(figure, recentChange(days, key === "milestone" || key === "days" ? null : unit, t, true));
+      if (sparse) info.append(el("p", "basis", t.sparse));
     } else header.append(el("span", "history-empty", t.empty));
-    body.append(el("p", "basis", t[`${key}Note`], " ", t.basis));
+    info.append(el("p", "basis", t[`${key}Note`], " ", t.basis));
+    body.append(disclosure(info.id, t.info, info));
     if (!days.length) return;
     const last = Math.ceil(days.length / pageSize) - 1;
     state.page = Math.min(state.page, last);
     const end = days.length - state.page * pageSize;
     const list = el("ol", "history-timeline");
     for (let i = end - 1; i >= Math.max(0, end - pageSize); i--) list.append(timeline(days[i], selected, unit));
-    body.append(el("h3", "", t.timeline), list);
-    if (last) body.append(pages(state.page, last, false, page => change({ page, day: "" }, `history-${days[days.length - page * pageSize - 1].day}`)));
+    const dates = el("div", "", list);
+    dates.id = "history-days";
+    if (last) dates.append(pages(state.page, last, false, page => change({ page, day: "" }, `history-${days[days.length - page * pageSize - 1].day}`)));
+    body.append(disclosure(dates.id, t.timeline, dates));
   }
   render();
   return card;

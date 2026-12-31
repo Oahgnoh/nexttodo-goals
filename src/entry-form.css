@@ -2,27 +2,45 @@
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-content: start;
 }
 #entry-form { max-width: 34rem; padding: var(--gap); line-height: 1.5; }
-#entry-form h1 { font-size: 1.35rem; }
 #entry-destination {
   margin-top: calc(-1 * var(--half)); display: -webkit-box; -webkit-box-orient: vertical;
   -webkit-line-clamp: 2; overflow: hidden;
 }
-#entry-destination, #entry-help { font-size: .88rem; }
+#entry-destination, #entry-help { font-size: var(--aux-size); }
 #entry-fields { gap: var(--half); }
-#entry-current, #entry-preview { white-space: pre-line; font-size: .92rem; font-variant-numeric: tabular-nums; }
-#entry-current { font-weight: 600; color: var(--nt-text); }
+#entry-current { white-space: pre-line; font-size: var(--body-size); font-weight: 500; }
 #entry-preview {
-  border-radius: var(--nt-radius-small); padding: var(--half) var(--gap); font-weight: 600;
-  color: var(--nt-on-primary-container); background: var(--nt-primary-container);
+  border-radius: var(--control-radius); padding: var(--inset); font-size: var(--aux-size);
+  color: var(--nt-text); background: var(--accent-wash);
 }
-#entry-fields #entry-value { font-size: 1.35rem; font-weight: 600; color: var(--nt-primary); }
-#entry-increments { display: flex; gap: var(--half); flex-wrap: wrap; }
-#entry-increments button {
-  flex: 1 1 3.5em; font-weight: 600; background-color: var(--accent-wash); border-radius: var(--control-radius);
+.entry-caption, .entry-change {
+  display: flex; flex-wrap: wrap; gap: var(--quarter) var(--half); align-items: baseline; justify-content: space-between;
 }
+.entry-caption, #entry-unit { color: var(--nt-text-variant); }
+.entry-change { margin-top: var(--quarter); line-height: 1.35; font-size: var(--value-size); }
+#entry-quantity { font-size: var(--metric-size); font-weight: 600; }
+#entry-percent { font-weight: 600; color: var(--signal-text); }
+#entry-preview :is(.track, p:not(:empty)) { margin-top: var(--half); }
+#entry-forecast[hidden] + #entry-hint { margin: 0; color: var(--error-text); }
+.entry-amount {
+  flex-wrap: wrap; gap: 0 var(--half); padding-inline: var(--inset);
+  background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--control-radius);
+}
+.entry-amount:focus-within { border-color: var(--nt-primary); box-shadow: 0 0 0 3px var(--accent-wash); }
+#entry-fields #entry-value {
+  flex: 1 1 9rem; width: auto; padding: 0; border: 0; box-shadow: none; background: transparent;
+  font-size: var(--metric-size); line-height: 1.35; font-weight: 600; color: var(--nt-text);
+}
+#entry-fields #entry-value:placeholder-shown { font-size: var(--value-size); font-weight: 400; }
+#entry-unit { flex: none; max-width: 100%; margin-inline-start: auto; padding-block: var(--half); }
+#entry-increments {
+  display: grid; gap: var(--half);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(44px, 3.5rem)), 1fr));
+}
+#entry-increments button { font-weight: 600; background-color: var(--accent-wash); border-radius: var(--control-radius); }
 #entry-fields #entry-increments button:is(:active, :hover) { background-color: var(--nt-primary); color: var(--nt-on-primary); }
 #entry-fields details { border-top: 1px solid var(--line); }
-#entry-fields summary { min-height: 44px; padding-block: .65em; color: var(--nt-primary); cursor: pointer; font-size: .9rem; }
+#entry-fields summary { min-height: 44px; padding-block: var(--half); color: var(--nt-primary); cursor: pointer; font-size: var(--body-size); }
 #entry-fields :is(summary, input, textarea):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 .entry-field { gap: var(--half); }
 #entry-fields :is(input, textarea) {
@@ -31,11 +49,15 @@
 #entry-fields input { font-variant-numeric: tabular-nums; }
 #entry-fields textarea { resize: vertical; }
 #entry-fields button { flex: none; color: var(--nt-primary); }
-#entry-fields [aria-invalid] { outline: 2px solid var(--nt-error); outline-offset: -2px; }
-#entry-error { color: var(--nt-error); font-size: .9rem; }
+#entry-fields [aria-invalid] { outline: 2px solid var(--error-mark); outline-offset: -2px; }
+#entry-error { color: var(--error-text); font-size: var(--body-size); }
 #entry-form footer { justify-content: flex-end; }
 @media (min-width: 30rem) {
   .entry-when { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #entry-forecast .fill { transition: width var(--motion) ease-out; }
+  .entry-amount { transition: border-color var(--motion), box-shadow var(--motion); }
 }
 @media (min-height: 360px) {
   #entry-form footer { position: sticky; bottom: 0; padding-block: var(--half); background: var(--nt-surface); }

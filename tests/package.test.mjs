@@ -58,7 +58,12 @@ async function open(host, id = "create") {
 async function expandEditorSettings(form) {
   if (!await form.locator("#advanced").evaluate(details => details.open)) await form.click("#advanced > summary");
 }
-const chooseMethod = (form, kind) => form.check(`#method-${kind || "later"}`);
+async function chooseMethod(form, kind) {
+  if (await form.isVisible("#reselect-mode")) await click(form, "reselect-mode");
+  const id = `method-${kind || "later"}`;
+  await click(form, id); // also exercise explicit selection of the checked default
+  assert.ok(await form.isChecked(`#${id}`));
+}
 const selectedMethod = form => form.inputValue("#mode input:checked");
 async function start(t) {
   const host = await launch(t, html, editorHtml, linkHtml, createHtml, entryHtml, panelHtml, detailHtml, backgroundHtml, weightsHtml, templateHtml, folderHtml, doneHtml, reviewHtml);
@@ -534,8 +539,11 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 return !node.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
               }).map(node => node.id || node.parentElement.id);
               scrollTo(0, 0);
+              const preview = main.querySelector("#entry-preview:not([hidden])");
+              const presetBoxes = [...main.querySelectorAll("#entry-increments button")].map(b => b.getBoundingClientRect());
               quick = { missed, count: buttons.length, label: buttons[0]?.innerText, open: main.querySelectorAll("details[open]").length,
-                current: main.querySelector("#entry-current")?.innerText, preview: main.querySelector("#entry-preview:not([hidden])")?.innerText,
+                current: main.querySelector("#entry-current")?.innerText, preview: preview?.innerText.split(/\s*\n\s*/).filter(Boolean),
+                equal: presetBoxes.every(b => b.width >= 44 && b.height >= 44 && Math.abs(b.width - presetBoxes[0].width) < 1),
                 when: main.querySelector("#entry-when summary")?.innerText, memo: main.querySelector("#entry-memo summary")?.innerText,
                 save: main.querySelector("#entry-save")?.innerText, control: main.querySelector("#entry-value")?.value };
             }
@@ -635,7 +643,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
             }
             let ux06;
             if (scene.startsWith("UX06 ")) {
-              const more = main.querySelector("#overview-more");
+              const direct = main.querySelector("#goalReview,#goalReview-wide");
               const hit = node => {
                 node.scrollIntoView({ block: "center" });
                 const box = node.getBoundingClientRect();
@@ -643,17 +651,13 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                   node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
               };
               const missed = controls.filter(node => node.getClientRects().length &&
-                node.matches("#create,#overview-more,#goalReview-wide,#templates,#save,#template-save,#template-cancel,#review-save,#review-close") && !hit(node)).map(node => node.id);
-              let reviewText;
-              if (more) {
-                more.click();
-                const review = main.querySelector("#goalReview");
-                if (!hit(review) || !mockNt.back() || document.activeElement !== more) missed.push("goalReview");
-                reviewText = review?.textContent;
-              } else {
-                const direct = main.querySelector("#goalReview-wide");
-                if (direct) reviewText = direct.textContent;
+                node.matches("#create,#goalReview,#goalReview-wide,#templates,#save,#template-save,#template-cancel,#review-save,#review-close") && !hit(node)).map(node => node.id);
+              if (direct) {
+                direct.focus();
+                if (!hit(direct) || document.activeElement !== direct || direct.hasAttribute("aria-haspopup") ||
+                    main.querySelector("#overview-more,.overview .menu-shield")) missed.push("goalReview");
               }
+              const reviewText = direct?.getAttribute("aria-label");
               ux06 = { missed, review: reviewText, template: main.querySelector("#templates:not([hidden])")?.textContent,
                 copy: main.querySelector("#copy-preview")?.innerText, body: main.innerText };
               scrollTo(0, 0);
@@ -1434,6 +1438,17 @@ async function logForm(host, id = "logEntry") {
   await form.waitForSelector("#entry-fields");
   return form;
 }
+// The preview now separates target, actual values, percentages and the bar.
+async function assertForecast(form, mode, from, to, oldPercent, percent, language = "zh") {
+  const zh = language === "zh";
+  assert.ok(await form.isVisible("#entry-forecast"));
+  assert.deepEqual(await form.locator("#entry-forecast").evaluate(node => [
+    ...[...node.querySelectorAll("b, #entry-target, #entry-quantity, #entry-percent")].map(n => n.innerText),
+    node.querySelector(".fill").style.width,
+  ]), [zh ? "保存后预览" : "Preview after saving",
+    (mode.period ? (zh ? "长期 · " : "Lifetime · ") : "") + `${zh ? "目标" : "Target"} ${mode.target} ${mode.unit}`,
+    `${from} → ${to} ${mode.unit}`, `${oldPercent}% → ${percent}%`, `${percent}%`]);
+}
 async function fillEntry(form, value, day, time, note = "") {
   await form.fill("#entry-value", String(value));
   if (!await form.isVisible("#entry-day")) await form.click("#entry-when summary");
@@ -1469,7 +1484,7 @@ test("S06 sum: same day 60+90, double submit, undo/restore, preview, reload and 
   await waitText(frame, ".score-panel", "暂无记录");
   assert.equal(await frame.locator(".entries").count(), 0);
   const first = await logForm(host);
-  assert.match(await first.innerText("label[for=entry-value]"), /本次增加.*页/);
+  assert.equal(await first.getByRole("textbox", { name: "本次增加 页", exact: true }).getAttribute("id"), "entry-value");
   await first.fill("#entry-value", "60");
   await first.evaluate(() => { mockNt.pickDate("2026-12-20"); mockNt.pickTime("00:15"); });
   await first.click("#entry-when summary");
@@ -1483,7 +1498,7 @@ test("S06 sum: same day 60+90, double submit, undo/restore, preview, reload and 
   await waitScore(frame, "20%");
   const second = await logForm(host);
   await fillEntry(second, 90, "2026-12-20", "12:30");
-  assert.match(await second.innerText("#entry-preview"), /150 \/ 300 页 · 50%/);
+  await assertForecast(second, pageMode, 60, 150, 20, 50);
   await saveEntry(host, second);
   await waitScore(frame, "50%");
   assert.equal(await focus(frame), "logEntry");
@@ -1534,15 +1549,16 @@ test("S06 key result: 80 to 70 kg, older reading, edit time, revoke, restore and
   const host = await numericHost(t, "h");
   let frame = host.frame;
   const latest = await logForm(host, "logEntry-weigh");
-  assert.match(await latest.innerText("label[for=entry-value]"), /当前读数.*kg/);
+  assert.equal(await latest.getByRole("textbox", { name: "当前读数 kg", exact: true }).getAttribute("id"), "entry-value");
   assert.equal(await latest.locator("#entry-increments").isHidden(), true);
   await fillEntry(latest, 75, "2026-12-22", "09:00");
-  assert.match(await latest.textContent("#entry-preview"), /75 \/ 70 kg · 50%/);
+  await assertForecast(latest, scale, 80, 75, 0, 50);
   await saveEntry(host, latest);
   await waitScore(frame, "50%");
   const backfill = await logForm(host, "logEntry-weigh");
   await fillEntry(backfill, 78, "2026-12-19", "10:00", "原始读数");
-  assert.match(await backfill.innerText("#entry-preview"), /75 \/ 70 kg · 50%[\s\S]*最新值不会改变/);
+  await assertForecast(backfill, scale, 75, 75, 50, 50);
+  assert.match(await backfill.innerText("#entry-hint"), /最新值不会改变/);
   await saveEntry(host, backfill);
   await waitText(frame, "#result-weigh .basis", "75 / 70 kg");
   assert.equal(await focus(frame), "logEntry-weigh");
@@ -1557,7 +1573,7 @@ test("S06 key result: 80 to 70 kg, older reading, edit time, revoke, restore and
   assert.deepEqual(await edit.locator("#entry-day,#entry-time,#entry-note").evaluateAll(nodes => nodes.map(n => n.value)),
     ["2026-12-19", "10:00", "原始读数"]);
   await edit.fill("#entry-day", "2026-12-22");
-  assert.match(await edit.textContent("#entry-preview"), /78 \/ 70 kg · 20%/);
+  await assertForecast(edit, scale, 75, 78, 50, 20);
   await saveEntry(host, edit);
   await waitScore(frame, "20%");
   assert.equal(await focus(frame), `editEntry-${older.id}`);
@@ -1596,6 +1612,7 @@ test("S06 invalid inputs, IME, local fallback, decimals, storage failure, lost r
   assert.equal(await focus(form), "entry-day");
   for (const bad of ["", "abc", "1e999", "0", "-0.3"]) {
     await form.fill("#entry-value", bad);
+    assert.equal(await form.isVisible("#entry-preview"), false);
     await click(form, "entry-save");
     assert.equal(await focus(form), "entry-value");
     assert.equal(await form.isVisible("#entry-error"), true);
@@ -1704,7 +1721,7 @@ test("UX05 overview measures three clicks with a preset and two with typing, the
   assert.deepEqual(await form.locator("#entry-increments button").allTextContents(), ["+10", "+20", "+50"]);
   await form.getByRole("button", { name: "+20 页" }).click();
   assert.equal(await form.inputValue("#entry-value"), "20");
-  assert.match(await form.innerText("#entry-preview"), /140 \/ 300 页 · 47%/);
+  await assertForecast(form, pageMode, 120, 140, 40, 47);
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
   await click(form, "entry-save");
   await idle(frame);
@@ -1719,7 +1736,7 @@ test("UX05 overview measures three clicks with a preset and two with typing, the
   assert.equal(await latest.locator("#entry-increments button").count(), 0);
   assert.match(await latest.getAttribute("#entry-value", "placeholder"), /现在是多少/);
   await page.keyboard.type("75");
-  assert.match(await latest.innerText("#entry-preview"), /75 \/ 70 kg · 50%/);
+  await assertForecast(latest, scale, 80, 75, 0, 50);
   await click(latest, "entry-save");
   await idle(frame);
   assert.deepEqual(clicks, [["quick-w", 0], ["entry-save", 0]]);
@@ -1742,6 +1759,60 @@ test("UX05 overview measures three clicks with a preset and two with typing, the
   assert.equal((await entryRows(frame)).filter(row => row.goalId === "q").length, 2);
 });
 
+test("UI31–33 and UI37: numeric-only suffix, wrapping presets, long units, errors and reduced motion", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const mode = { ...pageMode, unit: "kilowatt-hours-per-square-metre-per-year" };
+  await seedData(frame, { "goal:q": reading, "goal:u": { ...reading, id: "u", progress: mode } });
+  const form = await logForm(host, "quick-q");
+  await form.press("#entry-value", "Tab");
+  assert.ok(await form.locator("#entry-increments button").first().evaluate(b => b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"));
+  await page.keyboard.press("Enter");
+  assert.equal(await form.inputValue("#entry-value"), "10");
+  assert.ok(await form.evaluate(() => {
+    const rect = id => document.getElementById(id).getBoundingClientRect();
+    const input = rect("entry-value"), unit = rect("entry-unit");
+    const fill = getComputedStyle(document.querySelector("#entry-forecast .fill"));
+    return input.right <= unit.left && input.top <= unit.top && input.bottom >= unit.bottom &&
+      fill.transitionProperty === "width" && parseFloat(fill.transitionDuration) > 0;
+  }));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await form.evaluate(() => { document.documentElement.style.fontSize = "28px"; });
+  await form.fill("#entry-value", "25");
+  await assertForecast(form, pageMode, 0, 25, 0, 8);
+  assert.ok(await form.evaluate(() => {
+    const boxes = [...document.querySelectorAll("#entry-increments button")].map(n => n.getBoundingClientRect());
+    const still = [...document.querySelectorAll("#entry-forecast .fill, #entry-increments button, .entry-amount")];
+    return boxes.at(-1).top > boxes[0].top && boxes.every(b => b.height >= 44 && b.width >= 44 && Math.abs(b.width - boxes[0].width) < 1) &&
+      still.every(n => getComputedStyle(n).transitionDuration === "0s") && document.documentElement.scrollWidth <= innerWidth;
+  }));
+  await click(form, "entry-cancel");
+  await idle(frame);
+  assert.equal(await focus(frame), "quick-q");
+  await frame.evaluate(() => mockNt.setContext({ language: "en", theme: { base: "paper", dark: true } }));
+  const large = await logForm(host, "quick-u");
+  await large.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
+  await large.fill("#entry-value", "12.5");
+  assert.equal(await large.inputValue("#entry-value"), "12.5");
+  assert.equal(await large.innerText("#entry-unit"), mode.unit);
+  await assertForecast(large, mode, 0, 12.5, 0, 4, "en");
+  assert.ok(await large.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await large.fill("#entry-value", "-1");
+  await large.press("#entry-value", "Enter");
+  await large.waitForSelector("#entry-error");
+  assert.equal(await large.isVisible("#entry-preview"), false);
+  assert.ok(await large.evaluate(() => {
+    const rect = id => document.getElementById(id).getBoundingClientRect();
+    return rect("entry-value").bottom <= rect("entry-unit").top && rect("entry-unit").bottom <= rect("entry-error").top &&
+      document.documentElement.scrollWidth <= innerWidth && document.activeElement.id === "entry-value";
+  }));
+  await click(large, "entry-cancel");
+  await idle(frame);
+  assert.equal(await writes(frame), 0);
+  assert.equal(await focus(frame), "quick-u");
+});
+
 test("UX05 default timestamp follows the account zone across midnight without manual fields", async t => {
   const host = await start(t);
   const { frame, page } = host;
@@ -1754,10 +1825,12 @@ test("UX05 default timestamp follows the account zone across midnight without ma
   const form = await host.openEntry();
   await form.fill("#entry-value", "20");
   assert.equal(await form.inputValue("#entry-day"), "2026-12-31");
-  assert.match(await form.innerText("#entry-preview"), /长期 30 \/ 300 页 · 10%.*今日 30 \/ 30 页/s);
+  await assertForecast(form, daily, 10, 30, 3, 10);
+  assert.match(await form.innerText("#entry-period"), /今日 30 \/ 30 页/);
   await page.clock.fastForward(70_000);
   await form.waitForFunction(() => document.querySelector("#entry-day").value === "2027-01-01");
-  assert.match(await form.innerText("#entry-preview"), /长期 30 \/ 300 页 · 10%.*今日 20 \/ 30 页/s);
+  await assertForecast(form, daily, 10, 30, 3, 10);
+  assert.match(await form.innerText("#entry-period"), /今日 20 \/ 30 页/);
   await saveEntry(host, form);
   const entries = (await entryRows(frame)).filter(e => e.id !== "y");
   assert.equal(entries.length, 1);
@@ -1785,8 +1858,12 @@ test("UX05 keyboard, back, editable increments, double save and lost reply acros
   assert.equal(await writes(frame), 0);
   const form = await logForm(host, "quick-q");
   await form.getByRole("button", { name: "+50 页" }).click();
+  await assertForecast(form, pageMode, 280, 330, 93, 100);
+  assert.doesNotMatch(await form.innerText("#entry-preview"), /已达标|已记录|已保存/);
+  assert.equal(await writes(frame), 0);
   await form.fill("#entry-value", "20");
-  assert.match(await form.innerText("#entry-preview"), /300 \/ 300 页 · 100%.*等待确认/s);
+  await assertForecast(form, pageMode, 280, 300, 93, 100);
+  assert.match(await form.innerText("#entry-hint"), /预计达标.*等待确认/);
   await form.evaluate(() => mockNt.failNext("entryReply"));
   await form.evaluate(() => { const save = document.getElementById("entry-save"); save.click(); save.click(); });
   await waitText(form, "#entry-error", "输入已保留");
@@ -1795,7 +1872,7 @@ test("UX05 keyboard, back, editable increments, double save and lost reply acros
   await page.clock.fastForward(70_000);
   await form.evaluate(() => mockNt.notify());
   await waitText(form, "#entry-current", "300 / 300 页");
-  assert.match(await form.innerText("#entry-preview"), /300 \/ 300 页/);
+  await assertForecast(form, pageMode, 300, 300, 100, 100);
   await saveEntry(host, form);
   assert.equal(await writes(frame), 1);
   assert.deepEqual((await entryRows(frame)).filter(e => e.id !== "y"), [saved]);
@@ -1859,7 +1936,8 @@ test("UX05 manual backfill and editing the note preserve the original instant ac
   await form.evaluate(() => mockNt.failNext("set"));
   await click(form, "entry-save");
   await waitText(form, "#entry-error", "输入已保留");
-  assert.match(await form.innerText("#entry-preview"), /75 \/ 70 kg · 50%.*最新值不会改变/s);
+  await assertForecast(form, scale, 75, 75, 50, 50);
+  assert.match(await form.innerText("#entry-hint"), /最新值不会改变/);
   assert.equal(await writes(frame), 0);
   await saveEntry(host, form);
   const old = (await entryRows(frame)).find(e => e.id !== "recent");
@@ -1902,6 +1980,7 @@ test("UX05 packaged card and form: empty, preset, long edit, many goals, denial 
     const zh = lang === "zh";
     assert.deepEqual(s.quick.missed, [], where);
     if (s.logging) {
+      assert.equal(s.quick.equal, true, where);
       assert.equal(s.quick.when, zh ? "修改时间" : "Change time", where);
       assert.equal(s.quick.save, zh ? "保存" : "Save", where);
     }
@@ -1924,7 +2003,7 @@ test("UX05 packaged card and form: empty, preset, long edit, many goals, denial 
   });
   await form.getByRole("button", { name: "+20 页" }).click();
   await scene(form, "preset preview", (q, zh, where) => {
-    assert.equal(q.preview, `${zh ? "保存后" : "After saving"} · 140 / 300 页 · 47%`, where);
+    assert.deepEqual(q.preview, [zh ? "保存后预览" : "Preview after saving", `${zh ? "目标" : "Target"} 300 页`, "120 → 140 页", "40% → 47%"], where);
     assert.equal(q.control, "20", where);
   });
   await click(form, "entry-cancel");
@@ -1954,7 +2033,7 @@ test("UX05 packaged card and form: empty, preset, long edit, many goals, denial 
   await page.setViewportSize({ width: 320, height: 180 });
   await short.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
   await short.fill("#entry-value", "20");
-  assert.match(await short.innerText("#entry-preview"), /120 \/ 300 页 · 40%/);
+  await assertForecast(short, pageMode, 100, 120, 33, 40, "en");
   await short.locator("#entry-save").scrollIntoViewIfNeeded();
   assert.ok(await short.evaluate(() => {
     const node = document.getElementById("entry-save");
@@ -1972,7 +2051,7 @@ test("UX05 packaged card and form: empty, preset, long edit, many goals, denial 
   const edit = await logForm(host, "editEntry-x99");
   await scene(edit, "long title and note", (q, zh, where) => {
     assert.deepEqual([q.open, q.memo, q.control], [2, zh ? "修改备注" : "Edit note", "1"], where);
-    assert.match(q.preview, /120 \/ 300 页 · 40%/, where);
+    assert.deepEqual(q.preview, [zh ? "保存后预览" : "Preview after saving", `${zh ? "目标" : "Target"} 300 页`, "120 → 120 页", "40% → 40%"], where);
   });
   await edit.fill("#entry-day", "2026-01-01");
   await saveEntry(host, edit);
@@ -2191,7 +2270,7 @@ test("S08 detail reuses both numeric modes, opens the exact goal, handles back, 
   const sum = await host.openEntry();
   await waitText(sum, "#entry-destination", reading.name);
   await fillEntry(sum, 60, "2026-12-21", "09:00");
-  assert.match(await sum.innerText("#entry-preview"), /60 \/ 300 页 · 20%/);
+  await assertForecast(sum, pageMode, 0, 60, 0, 20);
   await saveEntry(host, sum);
   await waitText(detail, ".detail-basis", "60 / 300 页");
   await detail.waitForFunction(() => document.activeElement.id === "detail-log-entry");
@@ -2203,7 +2282,7 @@ test("S08 detail reuses both numeric modes, opens the exact goal, handles back, 
   const latest = await host.openEntry();
   await waitText(latest, "#entry-destination", `${combo.name} · ${weigh.title}`);
   await fillEntry(latest, 75, "2026-12-21", "09:30");
-  assert.match(await latest.innerText("#entry-preview"), /75 \/ 70 kg · 50%/);
+  await assertForecast(latest, scale, 80, 75, 0, 50);
   assert.equal(await latest.locator("#entry-increments button").count(), 0);
   await saveEntry(host, latest);
   await waitText(detail, ".detail-basis", "75 / 70 kg · 50%");
@@ -2618,10 +2697,11 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   assert.equal(await focus(change), "pace");
   assert.equal(await change.inputValue("#pace"), "even");
   await saveForm(host, change);
-  await waitText(frame, ".pace-status", "落后 20 个百分点");
+  await waitText(frame, ".pace-status", "进度落后");
+  assert.doesNotMatch(await frame.innerText(".detail"), /百分点/);
   assert.equal(await frame.isVisible(".time-percent"), false);
   await click(frame, "info-toggle");
-  assert.match(await frame.innerText(".detail-info"), /已过 6 \/ 10 天[\s\S]*60%[\s\S]*不超过 10 个百分点/);
+  assert.match(await frame.innerText(".detail-info"), /已过 6 \/ 10 天.*60%.*落后 20 个百分点.*不超过 10 个百分点/s);
   assert.deepEqual(await frame.locator(".detail-body .fill").evaluateAll(rows => rows.map(r => r.style.width)), ["40%", "60%"]);
   const data = await snapshot(frame);
   const key = Object.keys(data).find(k => k.startsWith("goal:"));
@@ -2630,7 +2710,8 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   assert.equal(goal.evenPace, true);
   assert.equal(goal.health, undefined);
   frame = await host.reload();
-  await waitText(frame, ".health-summary", "落后 20 个百分点");
+  await waitText(frame, ".health-summary", "进度落后");
+  assert.doesNotMatch(await frame.innerText(".health-summary"), /百分点/);
   await click(frame, `goal-${goal.id}`);
   const remote = { ...goal, due: "2027-02-09" };
   await seedData(frame, { [key]: remote, [entryKey]: { ...data[entryKey], value: 64 } });
@@ -2708,7 +2789,8 @@ test("S10 unlinked goal crosses local midnight, changes time zone and refreshes 
   await waitText(frame, ".time-percent", "50%");
   await page.clock.setSystemTime(new Date("2027-02-04T20:00:00Z"));
   await resumeBackground(frame);
-  await waitText(frame, ".health-flag", "还剩 1 天");
+  await waitText(frame, ".health-flag", "今天截止");
+  assert.match(await frame.innerText(".remaining"), /含今天还剩 1 天/);
   await page.clock.fastForward(24 * 3_600_000);
   await waitText(frame, ".pace-status", "已逾期");
   assert.equal(await frame.innerText(".time-percent"), "100%");
@@ -2732,7 +2814,8 @@ test("S10 visual matrix: dual progress, long quantities, pace controls, and 120 
   await click(frame, "info-toggle");
   await matrix(host, frame, "pace detail", (s, _, where) => assert.equal(s.percentage, "0%", where));
   assert.match(await frame.innerText(".detail-info"), /Time elapsed/);
-  assert.match(await frame.innerText(".health"), /Behind 60 percentage points/);
+  assert.equal(await frame.innerText(".pace-status"), "Behind schedule");
+  assert.match(await frame.innerText(".detail-info"), /Behind 60 percentage points/);
   const form = await open(host, "edit");
   await expandEditorSettings(form);
   await form.focus("#whole");
@@ -4117,7 +4200,11 @@ test("S15 render published HTML with packaged CSS: compact, narrow, regular and 
   t.diagnostic("3 card contents × 4 widget sizes × 2 languages × 4 simulated themes × light/dark = 192");
 });
 
-const historyDays = frame => frame.locator(".history-day time").allTextContents();
+async function historyDays(frame) {
+  if (await frame.isVisible("#history-days-toggle[aria-expanded=false]")) await click(frame, "history-days-toggle");
+  assert.equal(await frame.isVisible("#history-days"), true);
+  return frame.locator(".history-day:visible time").allTextContents();
+}
 const historyText = frame => frame.innerText("#history-body");
 const historyValue = (frame, text) => waitText(frame, ".history-value", text);
 
@@ -4183,6 +4270,7 @@ test("S16 result picker separates units, local readings, manual milestones and c
   await historyValue(frame, "60 页");
   await frame.selectOption("#history-series", "b");
   await historyValue(frame, "75 kg");
+  await click(frame, "history-days-toggle");
   assert.match(await historyText(frame), /当日最新值[\s\S]*78 kg/);
   assert.doesNotMatch(await historyText(frame), /页|%|累计量|累计数量/);
   await click(frame, "history-2027-01-02");
@@ -4284,7 +4372,7 @@ test("S16 long completion histories use bounded chart paths, seven daily rows an
   await waitScore(frame, "100%");
   const elapsed = await frame.evaluate(() => {
     const start = performance.now();
-    for (const id of ["history-toggle", "history-range-all", "history-2027-01-03"]) document.getElementById(id).click();
+    for (const id of ["history-toggle", "history-range-all", "history-days-toggle", "history-2027-01-03"]) document.getElementById(id).click();
     document.getElementById("history-body").getBoundingClientRect();
     return performance.now() - start;
   });
@@ -4320,6 +4408,7 @@ test("S16 layout: empty, ordinary, long mixed results, many dates and denied dat
   await seedData(frame, records);
   await click(frame, "goal-h");
   await click(frame, "history-toggle");
+  await click(frame, "history-days-toggle");
   await click(frame, "history-2027-01-02");
   await matrix(host, frame, "ordinary history", check);
   records["result:h:a"].title = longName;
@@ -4334,6 +4423,7 @@ test("S16 layout: empty, ordinary, long mixed results, many dates and denied dat
   await seedData(frame, { "goal:g": { ...simple, progress: weekCount }, "link:r": rowLink("r") });
   await click(frame, "goal-g");
   await click(frame, "history-toggle");
+  await click(frame, "history-days-toggle");
   await click(frame, "history-2026-12-29");
   await matrix(host, frame, "many dated sources", check);
   await page.setViewportSize({ width: 320, height: 180 });
@@ -5545,6 +5635,155 @@ async function sceneA(host) {
   return { records, rows };
 }
 
+test("UI10–UI13 and UI16: compact pending pair, independent actions and one to three unpinned steps", async t => {
+  const host = await start(t);
+  const { page, frame } = host;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  const { records, rows } = await sceneA(host);
+  delete records["focus:card"];
+  records["goal:plan"].updatedAt = 499;
+  await seedData(frame, records);
+  await frame.waitForSelector(".overview:not(.split) .up-next");
+  const sizes = await frame.evaluate(() => {
+    const card = id => document.getElementById(`goal-${id}`).closest("nt-card");
+    const a = card("book").getBoundingClientRect(), b = card("plan").getBoundingClientRect();
+    const buttons = [...card("book").querySelectorAll("button")];
+    const rects = buttons.map(button => button.getBoundingClientRect());
+    const title = card("book").querySelector(".goal-name").getBoundingClientRect();
+    return { pending: a.height, unset: b.height, aligned: a.top === b.top && a.right < b.left,
+      targets: buttons.map((button, i) => {
+        const box = rects[i];
+        return box.width >= 44 && box.height >= 44 && button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      }), independent: title.right <= rects[1].left && rects[1].right <= rects[2].left && rects[1].top === rects[2].top };
+  });
+  t.diagnostic(`1280px pending / unset (baseline 218 / 105): ${JSON.stringify(sizes)}`);
+  assert.ok(sizes.aligned && sizes.independent && sizes.pending > 0 && sizes.unset > 0 && sizes.unset <= 105);
+  assert.ok(Math.abs(sizes.pending - sizes.unset) < 60 && sizes.pending < 160);
+  assert.deepEqual(sizes.targets, [true, true, true]);
+  assert.match(await frame.innerText("#goal-book"), /300 \/ 300 页.*100%.*待确认/s);
+  assert.equal(await frame.locator("#goal-plan .track,#goal-plan .percentage").count(), 0);
+  for (const count of [3, 2, 1]) {
+    if (count < 3) await native(frame, rows.slice(0, count));
+    await waitSteps(frame, rows.slice(0, count).map(row => row.id));
+    const layout = await frame.evaluate(() => {
+      const list = document.querySelector("#overview-steps");
+      const steps = [...list.children];
+      const bounds = steps.map(b => b.getBoundingClientRect());
+      return { bands: steps.map(b => b.dataset.band), colors: steps.map(b => getComputedStyle(b.querySelector(".step-date")).color),
+        labels: steps.map(b => b.querySelector(".step-date").textContent),
+        fit: bounds.every((box, i) => Math.abs(box.width * steps.length - list.clientWidth) < 2 && box.top === bounds[0].top &&
+          (!i || box.left >= bounds[i-1].right)) };
+    });
+    assert.equal(layout.fit, true);
+    assert.deepEqual(layout.bands, ["overdue", "today", "upcoming"].slice(0, count));
+    assert.equal(new Set(layout.colors).size, count);
+    assert.match(layout.labels[0], /已逾期/);
+    if (count > 1) assert.match(layout.labels[1], /今天/);
+  }
+  await page.setViewportSize({ width: 320, height: 568 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
+  assert.equal(await frame.innerText("#quick-run"), "记录");
+  assert.equal(await frame.innerText("#quick-w"), "更新");
+  await frame.evaluate(() => { document.documentElement.style.fontSize = "24px"; mockNt.setContext({ language: "en" }); });
+  assert.equal(await frame.getAttribute("#quick-w", "aria-label"), "Update current value · 体重");
+  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+    document.querySelector("#confirm-book").getBoundingClientRect().right <= document.querySelector("#quick-book").getBoundingClientRect().left), true);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI15 local name search and stable ordering keep counts, focus, scroll and the unique pinned result", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { records } = await sceneA(host);
+  await frame.press("#goal-find", "Enter");
+  assert.equal(await focus(frame), "goal-search");
+  const ids = () => frame.locator(".grid .tile").evaluateAll(nodes => nodes.map(b => b.id));
+  const initial = await ids();
+  assert.equal(initial.length, 8);
+  await frame.fill("#goal-search", " 300 页 ");
+  assert.deepEqual(await ids(), ["goal-q"]);
+  assert.equal(await frame.locator("#goal-q .focus-tag").count(), 1);
+  assert.equal(await frame.locator(".up-next,.focus-goal").count(), 0);
+  await frame.fill("#goal-search", "no such goal");
+  assert.equal(await frame.innerText("#goal-filter option:checked"), "进行中 · 8");
+  assert.deepEqual(await ids(), []);
+  assert.match(await frame.innerText(".overview nt-empty"), /没有匹配的目标/);
+  await frame.press("#goal-clear", "Space");
+  assert.equal(await focus(frame), "goal-search");
+  assert.deepEqual(await ids(), initial);
+  for (let i = 1; i <= 16; i++) records[`goal:f${i}`] = { ...reading, id: `f${i}`, updatedAt: 500 + i,
+    name: `Fit ${i}`, due: i < 3 ? `2027-01-0${3-i}` : null };
+  await seedData(frame, records);
+  await frame.waitForSelector("#goal-f16");
+  await frame.fill("#goal-search", "fiT");
+  await frame.selectOption("#goal-sort", "due");
+  assert.deepEqual((await ids()).slice(0, 4), ["goal-f2", "goal-f1", "goal-f16", "goal-f15"]);
+  await frame.selectOption("#goal-sort", "name");
+  assert.deepEqual(await ids(), Array.from({ length: 16 }, (_, i) => `goal-f${i+1}`));
+  const y = await frame.locator("#goal-f11").evaluate(node => {
+    node.scrollIntoView({ block: "center" }); node.focus({ preventScroll: true }); return scrollY;
+  });
+  assert.ok(y > 500);
+  await page.keyboard.press("Enter");
+  await primaryIs(frame, "logEntry");
+  await frame.evaluate(() => mockNt.back());
+  assert.equal(await frame.inputValue("#goal-search"), "fiT");
+  assert.equal(await frame.inputValue("#goal-sort"), "name");
+  assert.equal(await focus(frame), "goal-f11");
+  assert.equal(await frame.evaluate(() => scrollY), y);
+  await frame.selectOption("#goal-sort", "default");
+  assert.equal((await ids())[0], "goal-f16");
+  await frame.press("#goal-find", "Enter");
+  assert.equal(await focus(frame), "goal-find");
+  assert.equal(await frame.locator(".focus-goal #goal-q,.up-next").count(), 2);
+  await chooseStatus(frame, "paused");
+  assert.equal(await frame.locator("#goal-find,#goal-search").count(), 0);
+  assert.deepEqual(await snapshot(frame), records);
+  assert.equal(await writes(frame), 0);
+});
+
+test("UI17–UI20 wide detail separates actions and log; narrow containers and no log stay centered", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  const { records } = await sceneA(host);
+  const note = "LongNote".repeat(15); // Maximum valid 120-character note, without break opportunities.
+  records["entry:q:y"].note = note;
+  records["goal:w"].due = "2027-01-04";
+  await seedData(frame, records);
+  await frame.waitForSelector("#goal-w .date");
+  await click(frame, "goal-q");
+  await click(frame, "history-toggle");
+  await click(frame, "links-toggle");
+  const columns = () => frame.evaluate(() => {
+    const rect = sel => document.querySelector(sel).getBoundingClientRect();
+    const work = rect(".detail-body"), log = rect(".history"), links = rect(".linked-tasks"), entries = rect(".entries");
+    return { side: work.right < log.left && Math.abs(work.top - log.top) < 2 && links.right <= log.left && entries.left === log.left,
+      independent: links.top - work.bottom < 100 && log.bottom < entries.top,
+      stacked: work.bottom < log.top && log.bottom < entries.top && entries.bottom < links.top,
+      fits: document.documentElement.scrollWidth <= innerWidth && rect(".entry-note").right <= entries.right };
+  });
+  assert.deepEqual(await columns(), { side: true, independent: true, stacked: false, fits: true });
+  assert.equal(await frame.innerText(".entry-note"), note);
+  await page.setViewportSize({ width: 800, height: 800 });
+  assert.deepEqual(await columns(), { side: false, independent: false, stacked: true, fits: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await click(frame, "back");
+  await click(frame, "goal-plan");
+  assert.equal(await frame.locator(".detail-log").count(), 0);
+  assert.ok(await frame.locator(".detail").evaluate(n => {
+    const b = n.getBoundingClientRect(); return b.width <= 672 && Math.abs(innerWidth - b.right - b.left) < 2;
+  }));
+  await click(frame, "back");
+  await click(frame, "goal-w");
+  assert.match(await frame.innerText(".remaining"), /还需减少 5 kg.*6 天/);
+  assert.equal(await frame.locator(".daily").count(), 0);
+  assert.equal(await writes(frame), 0);
+});
+
 test("UI03 scene B: progress, record, trend and first recent value on the first screen", async t => {
   const host = await start(t);
   const { page, frame } = host;
@@ -5567,7 +5806,13 @@ test("UI03 scene B: progress, record, trend and first recent value on the first 
   assert.equal(await frame.innerText(".entry-value >> nth=0"), "+20 页");
   assert.ok(layout.primary[0] >= 0 && layout.primary[1] <= layout.trend[0] && layout.trend[1] <= layout.recent[0]);
   assert.ok(layout.first[0] > layout.recent[0] && layout.first[1] <= 844 && layout.recent[1] <= layout.links[0]);
-  assert.match(await frame.innerText(".score-panel"), /40%.*120 \/ 300 页.*还剩 180 页.*每天 30 页.*记录进度.*落后/s);
+  assert.match(await frame.innerText(".score-panel"), /40%.*120 \/ 300 页.*还剩 180 页.*含今天还剩 6 天.*每天 30 页.*进度落后.*记录进度/s);
+  assert.equal(await frame.isVisible(".action-guidance + #logEntry"), true);
+  assert.equal(await frame.locator("#entry-y").evaluate(row => {
+    const boxes = [...row.querySelectorAll(".entry-value,time,button")].map(n => n.getBoundingClientRect());
+    return boxes.length === 4 && boxes.every((b, i) => (!i || b.left >= boxes[i-1].right) &&
+      Math.abs(b.top + b.height / 2 - boxes[0].top - boxes[0].height / 2) < 2);
+  }), true);
   assert.match(await frame.innerText(".trend-preview"), /2026-12-20 → 2026-12-29.*100 → 120 页/s);
   assert.equal(await frame.isVisible("#history-body"), false);
   assert.equal(await frame.isVisible(".linked-tasks"), false);
@@ -5577,9 +5822,17 @@ test("UI03 scene B: progress, record, trend and first recent value on the first 
   await frame.press("#links-toggle", "Space");
   assert.ok(await frame.isVisible("#createTask") && await frame.isVisible("#linkTask"));
   await frame.press("#history-toggle", "Enter");
+  assert.equal(await frame.locator("#history-info:visible,#history-days:visible").count(), 0);
+  assert.match(await frame.innerText(".history-change"), /2026-12-20 → 2026-12-29.*100 → 120 页/s);
+  assert.deepEqual(await frame.locator(".history-ranges,.history-plot,.history-change,.history .fold-toggle").evaluateAll(nodes =>
+    nodes.map(n => n.id || n.className)), ["history-ranges", "history-plot", "history-change", "history-info-toggle", "history-days-toggle"]);
+  await frame.press("#history-info-toggle", "Space");
+  assert.match(await frame.innerText("#history-info"), /含范围之前的记录.*不按当前目标值或进度占比推算历史百分比/s);
+  await frame.press("#history-days-toggle", "Enter");
   for (const range of [7, 30, 90, "all"]) {
     await click(frame, `history-range-${range}`);
     assert.equal(await frame.getAttribute(`#history-range-${range}`, "aria-pressed"), "true");
+    assert.equal(await frame.isVisible("#history-days"), true);
     assert.deepEqual(await historyDays(frame), range === 7 ? ["2026-12-29"] : ["2026-12-29", "2026-12-20"]);
   }
   await click(frame, "history-2026-12-29");
@@ -5726,6 +5979,7 @@ test("UI03 mixed subgoals precede the next step, links, recent log and switchabl
   await frame.selectOption("#history-series", "weigh");
   await historyValue(frame, "75 kg");
   await click(frame, "history-range-all");
+  await click(frame, "history-days-toggle");
   await click(frame, "history-2027-01-02");
   await native(frame, [b]);
   await primaryIs(frame, "locateResult");
@@ -5746,6 +6000,7 @@ test("UI03 tasks and repeats show the next step, filters, then daily completions
   assert.deepEqual(await order(), ["step-b", "task-list", "history"]);
   await click(frame, "tasks-ended");
   await click(frame, "history-toggle");
+  await click(frame, "history-days-toggle");
   await click(frame, "history-2027-01-02");
   assert.match(await frame.innerText(".history-source"), /原生-a/);
   await click(frame, "manage-link-a");
@@ -5765,6 +6020,7 @@ test("UI03 tasks and repeats show the next step, filters, then daily completions
   await click(frame, "info-toggle");
   assert.match(await frame.innerText(".period-source"), /按实际完成日计次.*有效完成记录/);
   await click(frame, "history-toggle");
+  await click(frame, "history-days-toggle");
   await click(frame, "history-2027-01-02");
   assert.match(await frame.innerText(".history-source"), /原生-r/);
   const pending = { version: 1, operationId: "op", folderId: "work", step: "link", link: actionLink("b", "q") };
@@ -5985,6 +6241,55 @@ test("UI02 one notice, real zero, missing data, weekly vs lifetime, weighted and
   }
   assert.equal(await writes(frame), 0);
   assert.deepEqual(await snapshot(frame), records);
+});
+
+test("UI34–36: readable status text, native shapes and consistent overview/detail hierarchy", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await seedData(frame, { "goal:q": { ...reading, due: "2027-01-02" }, "goal:m": { ...reading, id: "m" },
+    "entry:m:x": logRow("x", "2027-01-02", 310, { goalId: "m" }), "goal:n": { ...reading, id: "n", due: "2027-01-04" } });
+  await frame.waitForSelector("#goal-q");
+  for (const [base, dark, radius] of [["default", false, 12], ["plain", false, 4], ["paper", true, 6], ["default", true, 12]]) {
+    const result = await frame.evaluate(({ base, dark }) => {
+      mockNt.setContext({ theme: { base, dark } });
+      const root = document.documentElement;
+      // Deliberately supply poor text colours: only the marks may use them directly.
+      root.style.setProperty("--nt-warn", dark ? "#502000" : "#ffff00");
+      root.style.setProperty("--nt-success", dark ? "#003322" : "#99ff99");
+      const ctx = document.createElement("canvas").getContext("2d");
+      function luminance(color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, c => {
+          const n = c / 255;
+          return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * r + .7152 * g + .0722 * b;
+      }
+      const background = luminance(getComputedStyle(root).getPropertyValue("--nt-group"));
+      const contrast = [...document.querySelectorAll(".regular .percentage,.tile-notice")].map(node => {
+        const ink = luminance(getComputedStyle(node).color);
+        return (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05);
+      });
+      const styles = selector => getComputedStyle(document.querySelector(selector));
+      return { contrast, sizes: ["h1", ".goal-name", ".tile-value", ".tile-notice"].map(s => parseFloat(styles(s).fontSize)),
+        radius: parseFloat(styles(".quick-entry").borderRadius), fits: root.scrollWidth <= innerWidth };
+    }, { base, dark });
+    assert.equal(result.radius, radius);
+    assert.deepEqual(result.sizes, [22, 16, 16, 14]);
+    assert.ok(result.fits && result.contrast.length === 6 && result.contrast.every(c => c >= 4.5), JSON.stringify(result));
+  }
+  for (const [id, tone, label] of [["q", "error", "已逾期"], ["n", "warn", "临近截止"], ["m", "success", "100%"]]) {
+    const bar = await frame.locator(`#goal-${id} .fill`).evaluate(n => getComputedStyle(n).backgroundColor);
+    await click(frame, `goal-${id}`);
+    await waitText(frame, ".score-panel", label);
+    assert.equal(await frame.getAttribute(".detail-body", "data-tone"), tone);
+    assert.equal(await frame.locator(".score-panel > .track .fill").evaluate(n => getComputedStyle(n).backgroundColor), bar);
+    assert.equal(await frame.locator(".score-panel .percentage").evaluate(n => getComputedStyle(n).fontSize), "26px");
+    await click(frame, "back");
+  }
+  assert.equal(await writes(frame), 0);
 });
 
 test("UI02 packaged regular cards: empty, ordinary, long units, 120 goals, denial and recovery", async t => {
@@ -6303,8 +6608,9 @@ test("UX04 panel order, same-day winner, focus deduplication, separate task and 
   assert.deepEqual(panelIds, expected);
   assert.deepEqual(await frame.locator(".up-next .step").evaluateAll(nodes => nodes.map(n => n.id.slice(5))), panelIds.filter(id => id !== "a"));
   assert.deepEqual(await frame.locator(".overview > *").evaluateAll(nodes => nodes.map(n => n.className || n.localName)),
-    ["header", "menu-shield", "focus-goal", "up-next", "pair goal-list-heading", "grid"]);
-  assert.equal(await frame.locator(".overview > .menu-shield[hidden] #goalReview").count(), 1);
+    ["header", "focus-goal", "up-next", "pair goal-list-heading", "grid"]);
+  assert.equal(await frame.locator(".overview > header #goalReview:visible").count(), 1);
+  assert.equal(await frame.locator(".overview > .menu-shield,#overview-more,#goal-find").count(), 0);
   assert.deepEqual(await frame.locator(".overview > :visible").evaluateAll(nodes => nodes.map(n => n.className || n.localName)),
     ["header", "focus-goal", "up-next", "pair goal-list-heading", "grid"]);
   assert.equal(await frame.locator("#goal-a").count(), 1);
@@ -6567,7 +6873,7 @@ test("UX06 bilingual quick start: create a 300-page goal directly, log +20, then
     const entry = await logForm(host, quick);
     assert.equal(await entry.innerText("h1"), first);
     await entry.getByRole("button", { name: `+20 ${unit}` }).click();
-    await waitText(entry, "#entry-preview", `20 / 300 ${unit} · 7%`);
+    await assertForecast(entry, { ...pageMode, unit }, 0, 20, 0, 7, lang);
     assert.deepEqual(await snapshot(frame), { ...db, [`goal:${goal.id}`]: goal });
     await click(entry, "entry-save");
     await idle(frame);
@@ -6673,11 +6979,11 @@ test("UX06 oversized UTF-8 draft stays editable instead of being lost at the dia
 
 async function overviewReview(host) {
   const { frame } = host;
-  if (await frame.locator("#overview-more").count()) {
-    await frame.press("#overview-more", "Enter");
-    assert.equal(await focus(frame), "goalReview");
-    await frame.press("#goalReview", "Enter");
-  } else await frame.press("#goalReview-wide", "Enter");
+  const direct = frame.locator(".overview header .review-action");
+  assert.equal(await frame.locator("#overview-more").count(), 0);
+  await direct.focus();
+  assert.equal(await focus(frame), await direct.getAttribute("id"));
+  await direct.press("Enter");
   const form = await host.openReview();
   await checkPeriod(form, reviewWeek.from, reviewWeek.to);
   return form;
@@ -6706,9 +7012,12 @@ test("UX06 name only → set up tracking → link → task completion → confir
   await act(frame, "complete", true);
   await primaryIs(frame, "viewSummary");
   await act(frame, "back");
-  await frame.press("#overview-more", "ArrowDown");
-  await page.keyboard.press("Escape");
-  assert.equal(await focus(frame), "overview-more");
+  const before = await writes(frame);
+  const cancelled = await overviewReview(host);
+  await cancelled.evaluate(() => mockNt.back());
+  await idle(frame);
+  assert.equal(await focus(frame), "goalReview");
+  assert.equal(await writes(frame), before);
   const review = await overviewReview(host);
   await waitText(review, "#review-goals", "交书评");
   assert.match(await review.innerText("#review-stats"), /确认达成\s*1/);
@@ -6724,7 +7033,7 @@ test("UX06 name only → set up tracking → link → task completion → confir
   assert.equal(Object.hasOwn(scoped, "review"), false);
   await click(review, "review-close");
   await idle(frame);
-  assert.equal(await focus(frame), "overview-more");
+  assert.equal(await focus(frame), "goalReview");
   const done = await openReview(host);
   assert.deepEqual([await done.inputValue("#review-note"), await done.inputValue("#review-step")], [weeklyNote.note, weeklyNote.step]);
   await done.fill("#review-step", "继续阅读");
@@ -6831,7 +7140,7 @@ test("UX06 bilingual tracking, role, panel, trend and review labels agree and pr
   assert.equal(await writes(frame), 0);
 });
 
-test("UX06 packaged menus, editor, preview and review: empty, ordinary, long, many, denied", async t => {
+test("UX06 packaged direct review, editor and preview: empty, ordinary, long, many, denied", async t => {
   const host = await periodHost(t);
   const { frame, page } = host;
   const scene = (surface, name, check) => matrix(host, surface, `UX06 ${name}`, (s, lang, where) => {
@@ -6872,7 +7181,7 @@ test("UX06 packaged menus, editor, preview and review: empty, ordinary, long, ma
   const review = await overviewReview(host);
   await scene(review, "denied review", (s, zh, where) => assert.ok(s.ux06.body.includes(zh ? "无法读取宿主数据" : "Host data unavailable"), where));
   assert.equal(await writes(frame), 0);
-  t.diagnostic(`7 UX06 scenes × 48 contexts, menu hit tests, host Back, ${page.context().browser().version()}`);
+  t.diagnostic(`7 UX06 scenes × 48 contexts, direct review hit tests and focus, ${page.context().browser().version()}`);
 });
 
 test("UI04 native radio navigation, bilingual names and direct fields; selection and cancel do not write", async t => {
@@ -6894,7 +7203,24 @@ test("UI04 native radio navigation, bilingual names and direct fields; selection
     }
     assert.match(await group.innerText(), /20.*\n[\s\S]*75 kg/);
   }
+  assert.equal(await form.isVisible("#clear-due"), false);
+  await form.evaluate(() => mockNt.pickDate("2028-02-29"));
+  await click(form, "pick-due");
+  assert.equal(await form.inputValue("#due"), "2028-02-29");
   await form.press("#clear-due", "Tab");
+  assert.equal(await focus(form), "method-later");
+  await click(form, "clear-due");
+  assert.equal(await focus(form), "due");
+  assert.equal(await form.inputValue("#due"), "");
+  assert.equal(await form.isVisible("#clear-due"), false);
+  await form.fill("#due", "2028-03-01");
+  assert.ok(await form.isVisible("#clear-due"));
+  await form.fill("#due", "");
+  await form.press("#pick-due", "Tab");
+  assert.equal(await focus(form), "method-later");
+  await host.page.keyboard.press("Space");
+  assert.equal(await form.getByRole("radio").count(), 1);
+  await form.press("#reselect-mode", "Enter");
   assert.equal(await focus(form), "method-later");
   for (const [key, kind, fields] of [["ArrowDown", "tasks", []], ["ArrowRight", "sum", ["baseline", "target", "unit"]],
     ["ArrowDown", "latest", ["baseline", "target", "unit"]], ["ArrowRight", "frequency", ["count-by", "target", "period", "period-target"]],
@@ -6902,6 +7228,7 @@ test("UI04 native radio navigation, bilingual names and direct fields; selection
     await host.page.keyboard.press(key);
     assert.equal(await focus(form), `method-${kind}`);
     assert.equal(await selectedMethod(form), kind);
+    assert.equal(await form.getByRole("radio").count(), 6);
     assert.equal(await form.locator("#mode :checked").count(), 1);
     assert.ok(await form.evaluate(() => getComputedStyle(document.activeElement.nextElementSibling).outlineStyle !== "none"));
     assert.deepEqual(await form.locator("#counting select:visible,#measurement input:visible,#period-fields :is(input,select):visible")
@@ -6909,6 +7236,7 @@ test("UI04 native radio navigation, bilingual names and direct fields; selection
     await host.page.keyboard.press("Enter");
     assert.equal(await form.isVisible("#error"), false);
     assert.equal(await focus(form), `method-${kind}`);
+    assert.equal(await form.getByRole("radio").count(), 1);
   }
   await host.page.keyboard.press("Tab");
   assert.equal(await focus(form), "count-by");
@@ -6922,7 +7250,7 @@ test("UI04 compare three widths, recover hidden validation and save with a compr
   const host = await start(t);
   const form = await open(host);
   await form.fill("#name", "读完 300 页");
-  for (const [width, height] of [overviewSizes[0], overviewSizes[1], overviewSizes[3]]) {
+  for (const [width, height] of [overviewSizes[0], overviewSizes[3], overviewSizes[1]]) {
     await host.page.setViewportSize({ width, height });
     await form.waitForFunction(w => innerWidth === w, width);
     const bounds = await form.evaluate(async () => {
@@ -6936,14 +7264,37 @@ test("UI04 compare three widths, recover hidden validation and save with a compr
     assert.ok(bounds.every(([, , top, w, h]) => w >= 44 && h >= 44 && top >= 0 && top + h <= height));
     t.diagnostic(`${width} × ${height} [id,x,y,w,h] ${JSON.stringify(bounds)}`);
   }
+  const grid = await form.locator("#mode").evaluate(group => {
+    const cards = [...group.querySelectorAll("input")].map(r => r.getBoundingClientRect());
+    return [new Set(cards.map(r => r.x)).size, new Set(cards.map(r => r.y)).size, group.offsetHeight];
+  });
+  assert.deepEqual(grid.slice(0, 2), [2, 3]);
   await chooseMethod(form, "sum");
+  const measured = await form.evaluate(() => {
+    const footer = document.querySelector("footer").getBoundingClientRect().top;
+    const inputs = [...document.querySelectorAll("#measurement input")];
+    const boxes = inputs.map(n => n.getBoundingClientRect());
+    return { footer, top: boxes[1].top, bottom: boxes[2].bottom, rows: new Set(boxes.map(b => b.top)).size,
+      visible: boxes.every((b, i) => b.top >= 0 && b.bottom <= Math.min(footer, innerHeight) && b.height >= 44 &&
+        b.width >= 44 && inputs[i] === document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) };
+  });
+  assert.ok(measured.visible && measured.rows === 1, JSON.stringify(measured));
+  assert.equal(await form.getByRole("radio").count(), 1);
+  assert.equal(await form.innerText("#reselect-mode"), "更换");
+  t.diagnostic(`390 × 844 · methods ${grid[2]}px · ${JSON.stringify(measured)}`);
   await form.fill("#target", "300");
   await form.fill("#unit", "页");
+  await host.page.setViewportSize({ width: 320, height: 568 });
+  const columns = selector => form.locator(selector).evaluate(n => getComputedStyle(n).gridTemplateColumns.split(" ").length);
+  assert.equal(await columns("#measurement"), 2);
+  await click(form, "reselect-mode");
+  assert.equal(await focus(form), "method-sum");
   await expandEditorSettings(form);
   await form.selectOption("#period", "week");
   await form.click("#advanced summary");
   await form.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
-  assert.equal(await form.locator("#mode").evaluate(n => getComputedStyle(n).gridTemplateColumns.split(" ").length), 1);
+  assert.equal(await columns("#mode"), 1);
+  assert.equal(await columns("#measurement"), 1);
   await host.page.setViewportSize({ width: 320, height: 180 });
   await click(form, "save");
   assert.equal(await focus(form), "period-target");
@@ -6954,12 +7305,15 @@ test("UI04 compare three widths, recover hidden validation and save with a compr
   }));
   await form.fill("#period-target", "20");
   assert.equal(await form.isVisible("#error"), false);
-  await form.locator("#save").scrollIntoViewIfNeeded();
-  assert.ok(await form.evaluate(() => {
-    const save = document.querySelector("#save"), b = save.getBoundingClientRect();
-    return innerHeight === 180 && document.documentElement.scrollWidth <= innerWidth && b.top >= 0 && b.bottom <= innerHeight &&
-      save.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
-  }));
+  for (const id of ["cancel", "save"]) {
+    const control = form.locator(`#${id}`);
+    await control.scrollIntoViewIfNeeded();
+    assert.ok(await control.evaluate(button => {
+      const b = button.getBoundingClientRect();
+      return innerHeight === 180 && document.documentElement.scrollWidth <= innerWidth && b.top >= 0 && b.bottom <= innerHeight &&
+        button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+    }));
+  }
   await saveForm(host, form);
   assert.equal(await writes(host.frame), 1);
   assert.deepEqual(Object.values(await snapshot(host.frame))[0].progress, { ...pageMode, period: { unit: "week", target: 20 } });
@@ -7110,7 +7464,7 @@ test("UI04 packaged radio cards: empty, ordinary, long, subgoal, 120 linked task
     assert.deepEqual(s.invalid, [], where);
     assert.deepEqual(s.checked, [kind], where);
     assert.equal(s.count, count, where);
-    assert.equal(s.columns, count > 1 && s.width >= 1100 ? 2 : 1, where);
+    assert.equal(s.columns, count > 1 && (s.width >= 1100 || lang === "zh" && s.width === 390) ? 2 : 1, where);
     assert.equal(s.heading, lang === "zh" ? "如何跟踪进度？" : "How do you want to track progress?", where);
     assert.equal(s.save, lang === "zh" ? "保存" : "Save", where);
     check(state, where);
@@ -7119,12 +7473,15 @@ test("UI04 packaged radio cards: empty, ordinary, long, subgoal, 120 linked task
   await scene(form, "empty", "", 6, (s, w) => assert.equal(s.draft, "", w));
   await form.fill("#name", "跑步");
   await chooseMethod(form, "frequency");
+  assert.equal(await form.getByRole("radio").count(), 1);
+  await click(form, "reselect-mode");
   await scene(form, "ordinary", "frequency", 6, (s, w) => assert.equal(s.ui04.expanded, false, w));
   await chooseMethod(form, "sum");
   await form.fill("#name", longName);
   await form.fill("#unit", "公里".repeat(60));
   await expandEditorSettings(form);
   await form.fill("#description", long.description);
+  await click(form, "reselect-mode");
   await scene(form, "long", "sum", 6, (s, w) => {
     assert.equal(s.draft, longName, w);
     assert.equal(s.ui04.expanded, true, w);
@@ -7146,6 +7503,7 @@ test("UI04 packaged radio cards: empty, ordinary, long, subgoal, 120 linked task
   const linked = await open(host, "edit");
   await chooseMethod(linked, "tasks");
   await click(linked, "setup-all");
+  await click(linked, "reselect-mode");
   await scene(linked, "many", "tasks", 6, (s, w) => {
     assert.equal(s.choices, 120, w);
     assert.match(s.guide, /60\/120 · 50%/, w);
@@ -7554,7 +7912,7 @@ test("UI07 wide radios show four counted states, preserve choice and focus acros
   assert.equal(await frame.locator(".focus-goal,.up-next").count(), 0);
 });
 
-test("UI07 wide direct review and narrow More review read and write the same period note; cancelling the draft adds no write", async t => {
+test("UI07 wide direct review and narrow direct review read and write the same period note; cancelling the draft adds no write", async t => {
   const host = await periodHost(t);
   const { frame, page } = host;
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -7574,10 +7932,13 @@ test("UI07 wide direct review and narrow More review read and write the same per
   await click(review, "review-close");
   await page.waitForFunction(() => !mockHost.editor);
   assert.equal(await focus(frame), "goalReview-wide");
-  await page.setViewportSize({ width: 320, height: 568 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
-  await frame.waitForSelector("#overview-more");
-  await click(frame, "overview-more");
+  await frame.waitForSelector("#goalReview:focus");
+  assert.equal(await frame.innerText("#goalReview"), "复盘");
+  assert.equal(await frame.locator("#overview-more,.overview .menu-shield").count(), 0);
+  await page.setViewportSize({ width: 320, height: 568 });
+  assert.equal(await frame.getAttribute("#goalReview", "aria-label"), "目标复盘");
   await frame.press("#goalReview", "Enter");
   review = await host.openReview();
   await waitText(review, "#review-range", reviewWeek.from);
@@ -7589,7 +7950,7 @@ test("UI07 wide direct review and narrow More review read and write the same per
   await page.waitForFunction(() => !mockHost.editor);
   assert.equal(await writes(frame), written);
   assert.equal((await snapshot(frame))[reviewKey].step, "宽屏更新");
-  assert.equal(await focus(frame), "overview-more");
+  assert.equal(await focus(frame), "goalReview");
 });
 
 test("UI08 activity chart deduplicates goals per day/month, excludes confirm-only goals, clears stale selection and keeps export folded", async t => {
@@ -7636,6 +7997,84 @@ test("UI08 activity chart deduplicates goals per day/month, excludes confirm-onl
   await form.waitForFunction(() => document.querySelector("#activity-detail").textContent.startsWith("选择一个日期范围"));
   await form.click("#review-export-details > summary");
   assert.equal(await form.isVisible("#review-export-scope"), true);
+  assert.equal(await form.evaluate(() => mockNt.writes), 0);
+});
+
+test("UI26–30 account calendar, local chart scrolling, compact sources and write shortcut", async t => {
+  const host = await periodHost(t);
+  const { frame, page } = host;
+  await seedData(frame, { ...reviewData(), "entry:q:sun": logRow("sun", "2027-01-03", 5) });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const form = await openReview(host);
+  const chart = form.locator("#activity-chart");
+  const geometry = () => chart.evaluate(grid => {
+    const buttons = [...grid.querySelectorAll("button")];
+    const boxes = buttons.map(b => b.getBoundingClientRect());
+    const axes = [...grid.querySelectorAll(".weekday")].map(n => n.getBoundingClientRect().left);
+    return [buttons.length, new Set(boxes.map(r => r.top)).size, axes.indexOf(boxes[0].left), axes.indexOf(boxes.at(-1).left),
+      grid.querySelectorAll(".activity-future[aria-hidden=true]").length, grid.scrollWidth > grid.clientWidth,
+      document.documentElement.scrollWidth <= innerWidth && boxes.every(b => b.width >= 44 && b.height >= 44)];
+  });
+  assert.deepEqual(await geometry(), [7, 1, 0, 6, 0, false, true]);
+  assert.equal(await form.locator("#review-stats nt-icon[aria-hidden=true]").count(), 3);
+  assert.equal(await form.innerText("#review-activity-help"), "按日期统计有记录的目标数。");
+  assert.match(await form.textContent("#review-basis"), /按目标去重.*读数变化不一定代表进步/);
+  const sum = form.locator("#review-goals summary").filter({ hasText: "+80 页" });
+  assert.ok(await sum.evaluate(s => s.querySelector(".goal-name").getBoundingClientRect().right <= s.querySelector("strong").getBoundingClientRect().left));
+  await sum.press("Enter");
+  await form.waitForSelector("#review-goals details[open] li");
+  assert.deepEqual(await form.locator("#review-goals details[open] li").allTextContents(),
+    ["2026-12-31+60 页", "2027-01-02+15 页", "2027-01-03+5 页"]);
+  await form.press("#activity-2027-01-02", "Enter");
+  assert.equal(await form.locator("#review-goals details[open]").count(), 1);
+  await click(form, "review-month");
+  await checkPeriod(form, "2027-01-01", "2027-01-31");
+  assert.deepEqual(await geometry(), [3, 1, 4, 6, 28, false, true]); // Friday, Monday start
+  assert.equal(await chart.locator('[aria-pressed="true"]').count(), 0);
+  assert.equal(await form.locator("#review-legend > span:visible").count(), 4);
+  await form.press("#activity-2027-01-02", "Space");
+  await waitText(form, "#activity-detail", "2027-01-02 · 2 个目标有记录");
+  assert.equal(await focus(form), "activity-2027-01-02");
+  await form.evaluate(() => scrollTo(0, 0));
+  assert.ok(await form.locator("#review-write").evaluate(n => {
+    const b = n.getBoundingClientRect();
+    return b.top >= 0 && b.bottom <= innerHeight && b.width >= 44 && b.height >= 44;
+  }));
+  await form.press("#review-write", "Enter");
+  assert.equal(await focus(form), "review-note");
+  assert.ok(await form.evaluate(() => {
+    const r = document.activeElement.getBoundingClientRect();
+    return scrollY > 0 && r.top >= 0 && r.bottom <= innerHeight;
+  }));
+  await click(form, "review-prev");
+  await checkPeriod(form, "2026-12-01", "2026-12-31");
+  assert.deepEqual(await geometry(), [31, 5, 1, 3, 0, false, true]);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await form.waitForFunction(() => innerWidth === 320);
+  assert.deepEqual(await geometry(), [31, 5, 1, 3, 0, true, true]);
+  await click(form, "review-year");
+  await checkPeriod(form, "2026-01-01", "2026-12-31");
+  assert.deepEqual(await geometry(), [12, 1, -1, -1, 0, true, true]);
+  await form.press("#activity-2026-12", "Enter");
+  assert.ok(await chart.evaluate(grid => grid.scrollLeft > 0 && grid.contains(document.activeElement)));
+  await frame.evaluate(() => mockNt.prefs({ week_start: "sunday", fixed_time_zone: "Asia/Shanghai" }));
+  await waitText(form, "#review-calendar", "周日开始");
+  await click(form, "review-current");
+  await click(form, "review-week");
+  await checkPeriod(form, "2027-01-03", "2027-01-09");
+  assert.deepEqual(await geometry(), [1, 1, 0, 0, 6, true, true]);
+  await click(form, "review-month");
+  await checkPeriod(form, "2027-01-01", "2027-01-31");
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await form.waitForFunction(() => innerWidth === 1100);
+  assert.deepEqual(await geometry(), [3, 2, 5, 0, 28, false, true]);
+  assert.equal(await form.isVisible("#review-write"), false);
+  assert.ok(await form.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const left = box(".progress"), right = box(".journal");
+    return left.top === right.top && left.right < right.left && [box(".activity"), box("#review-stats")].every(b =>
+      b.left === left.left && b.right === right.right && b.bottom < left.top);
+  }));
   assert.equal(await form.evaluate(() => mockNt.writes), 0);
 });
 

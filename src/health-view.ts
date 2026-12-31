@@ -9,6 +9,7 @@ const zh = {
   dates: "按时间判断进度需要开始和截止日期，暂不比较。", sameDay: "同日目标不比较进度。",
   upcoming: "尚未开始", overdue: "已逾期", near: "临近截止", stalled: "停滞",
   ahead: "领先", behind: "落后", onTrack: "正常", points: "个百分点",
+  pace: { ahead: "进度领先", behind: "进度落后", onTrack: "进度正常" },
   milestones: (n: number) => `${n} 个子目标到期未完成`, due: "今日到期，尚未完成", late: "已逾期，尚未完成",
   days: (n: number) => `含今天还剩 ${n} 天`,
   today: "今天截止",
@@ -22,6 +23,7 @@ const en: typeof zh = {
   dates: "Set a start and a due date to compare progress with elapsed time.", sameDay: "No time comparison for a single-day goal.",
   upcoming: "Not started", overdue: "Overdue", near: "Due soon", stalled: "Stalled",
   ahead: "Ahead", behind: "Behind", onTrack: "On track", points: "percentage points",
+  pace: { ahead: "Ahead of schedule", behind: "Behind schedule", onTrack: "On track" },
   milestones: n => `${n} unfinished subgoal${n === 1 ? "" : "s"} due`, due: "Incomplete · deadline is today", late: "Overdue and incomplete",
   days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
   today: "Due today",
@@ -45,14 +47,22 @@ function verdict(t: Labels, health: Health) {
   return `${t[status]} ${value} ${t.points}`;
 }
 
-// Overview only: show a single reason to pay attention. Details still expose
-// every flag, the comparison and its calculation independently.
+// A position's own score takes precedence over any schedule indication.
+export function progressTone(goal: Goal, score: Score, schedule = "normal") {
+  if (score.state === "incomplete") return "error";
+  if (goal.status === "paused" || (goal.archivedAt !== null && goal.status !== "completed")) return "muted";
+  if (score.state === "unset") return "muted";
+  return score.achieved ? "success" : schedule;
+}
+
+// The overview shows one reason. Details reuse its tone for the overall bar
+// while retaining each individual flag and calculation.
 export function healthSummary(t: Labels, health: Health) {
   if (health.phase === "overdue") return { tone: "error", symbol: "clock", text: t.overdue };
   if (health.phase === "upcoming") return { tone: "muted", symbol: "clock", text: t.upcoming };
   if (health.dueMilestones.size) return { tone: "warn", symbol: "flag", text: t.milestones(health.dueMilestones.size) };
   if (health.near) return { tone: "warn", symbol: "clock", text: health.near === 1 ? t.today : t.near };
-  if (health.comparison?.status === "behind") return { tone: "warn", symbol: "triangle-alert", text: verdict(t, health)! };
+  if (health.comparison?.status === "behind") return { tone: "warn", symbol: "triangle-alert", text: t.pace.behind };
   if (health.stalled) return { tone: "warn", symbol: "clock", text: t.stalled };
 }
 
@@ -62,11 +72,19 @@ export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goa
   if (time) {
     info.append(el("div", "pair", el("span", "", t.time(time.elapsed, time.total)),
       el("strong", "time-percent", `${time.percent}%`)), track(time.percent));
-  } else if (goal.evenPace) section.append(el("p", "basis", goal.start && goal.due ? t.sameDay : t.dates));
-  const status = verdict(t, health);
-  if (status) section.append(el("p", "pace-status", status));
-  if (comparison) info.append(el("p", "basis", t.rule));
-  if (near) section.append(el("p", "health-flag", `${t.near} · ${t.days(near)}`));
+  } else if (goal.evenPace) info.append(el("p", "basis", goal.start && goal.due ? t.sameDay : t.dates));
+  const status = comparison ? t.pace[comparison.status] : verdict(t, health);
+  const paceTone = health.phase === "overdue" ? "error" : health.phase === "upcoming" ? "muted" :
+    comparison?.status === "behind" ? "warn" : "normal";
+  function pace(cls: string, text: string) {
+    const line = el("p", cls, text);
+    line.dataset.tone = paceTone;
+    return line;
+  }
+  if (status) section.append(pace("pace-status", status));
+  if (comparison) info.append(pace("pace-detail", verdict(t, health)!), el("p", "basis", t.rule));
+  if (near) section.append(el("p", "health-flag", panel.querySelector(".remaining") ?
+    (near === 1 ? t.today : t.near) : `${t.near} · ${t.days(near)}`));
   if (dueMilestones.size) section.append(el("p", "health-flag", t.milestones(dueMilestones.size)));
   if (stalled) section.append(el("p", "health-flag", `${t.stalled} · ${t.idle(stalled.since, stalled.days)}`));
   if (section.childElementCount) panel.append(section);
@@ -88,8 +106,8 @@ export function showAdvice(t: Labels, container: HTMLElement, mode: Mode | Resul
   const unit = mode.kind === "frequency" ? (mode.by === "times" ? t.times : t.daysUnit) : "unit" in mode ? mode.unit : null;
   const quantity = (value: number) => `${value} ${unit ?? t.tasks(value)}`;
   const line = el("p", "remaining", `${decrease ? t.decrease : t.remaining} ${quantity(amount)}`);
-  if (daily && left) {
-    line.append(` · ${t.days(left)}`, el("span", "daily", dailyLabel(t, split, unit)));
-  }
+  if (left) line.append(` · ${t.days(left)}`);
+  // A reading describes a state, not a workload that can be divided into days.
+  if (mode.kind !== "latest" && daily && left) line.append(el("span", "daily", dailyLabel(t, split, unit)));
   container.append(line);
 }

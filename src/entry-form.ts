@@ -21,6 +21,9 @@ const memo = document.querySelector<HTMLDetailsElement>("#entry-memo")!;
 const presets = document.getElementById("entry-increments")!;
 const current = document.getElementById("entry-current")!;
 const preview = document.getElementById("entry-preview")!;
+const forecast = document.getElementById("entry-forecast")!;
+const hint = document.getElementById("entry-hint")!;
+const fill = forecast.querySelector<HTMLElement>(".fill")!;
 const pickDay = document.querySelector<HTMLButtonElement>("#pick-day")!;
 const pickTime = document.querySelector<HTMLButtonElement>("#pick-time")!;
 const error = document.getElementById("entry-error")!;
@@ -91,28 +94,34 @@ function updatePreview() {
   const { entries, mode, zone } = target;
   const now = Date.now();
   const calendar = { ...target.calendar, today: localMinute(now, zone).day };
-  function label(score: Score) {
-    if (score.state !== "ready" || score.current === null || score.total === null || score.percent === null) return t.incomplete;
-    const period = periodText(t, mode, score, false);
-    const total = `${score.current} / ${score.total} ${mode.unit} · ${score.percent}%`;
-    return period ? `${t.lifetime} ${total}\n${period}` : total;
-  }
-  let before: Score;
+  let before: Score | undefined;
   try { before = measure(mode, { entries }, calendar); }
-  catch { current.textContent = `${t.currentValue} · ${t.incomplete}`; preview.hidden = true; return; }
-  current.textContent = `${t.currentValue} · ${label(before)}`;
-  preview.hidden = true;
-  preview.textContent = "";
+  catch { /* Never infer a zero baseline from missing data. */ }
+  if (before?.state !== "ready" || before.current === null || before.total === null || before.percent === null) {
+    current.textContent = `${t.currentValue} · ${t.incomplete}`;
+    preview.hidden = true;
+    return;
+  }
+  const period = periodText(t, mode, before, false);
+  const total = `${before.current} / ${before.total} ${mode.unit} · ${before.percent}%`;
+  current.textContent = `${t.currentValue} · ${period ? `${t.lifetime} ${total}\n${period}` : total}`;
   const value = parseNumber(amount.value);
-  if (!Number.isFinite(value) || (mode.kind === "sum" && value <= 0)) return;
-  const proposed = draft(value, now);
-  if (!proposed) return;
+  const proposed = Number.isFinite(value) && (mode.kind !== "sum" || value > 0) ? draft(value, now) : undefined;
+  if (!proposed || saved) { preview.hidden = true; return; }
   try {
     const { score, superseded } = previewEntry(mode, entries, proposed, calendar);
-    const hint = superseded ? (before.current === score.current ? t.earlier : t.notLatest) :
-      !request?.resultId && score.achieved ? t.ready : "";
-    preview.textContent = [`${t.after} · ${label(score)}`, hint].filter(Boolean).join("\n");
-  } catch { preview.textContent = t.overflow; }
+    document.getElementById("entry-target")!.textContent = `${period ? t.lifetime + " · " : ""}${t.targetValue} ${score.total} ${mode.unit}`;
+    document.getElementById("entry-quantity")!.textContent = `${before.current} → ${score.current} ${mode.unit}`;
+    document.getElementById("entry-percent")!.textContent = `${before.percent}% → ${score.percent}%`;
+    fill.style.width = `${score.percent}%`;
+    document.getElementById("entry-period")!.textContent = periodText(t, mode, score, false);
+    hint.textContent = superseded ? (before.current === score.current ? t.earlier : t.notLatest) :
+      !request?.resultId && score.achieved ? t.wouldReach : "";
+    forecast.hidden = false;
+  } catch {
+    forecast.hidden = true;
+    hint.textContent = t.overflow;
+  }
   preview.hidden = false;
 }
 
@@ -147,7 +156,8 @@ function render() {
   if (target) {
     const { mode } = target;
     const sum = mode.kind === "sum";
-    fields.querySelector("label[for=entry-value]")!.textContent = `${sum ? t.increase : t.reading} · ${mode.unit}`;
+    document.getElementById("entry-label")!.textContent = sum ? t.increase : t.reading;
+    document.getElementById("entry-unit")!.textContent = mode.unit;
     amount.placeholder = sum ? "" : t.nowValue;
     memo.querySelector("summary")!.textContent = note.value ? t.editNote : t.addNote;
     document.getElementById("entry-help")!.textContent = sum ? t.increaseHelp : t.readingHelp;

@@ -1,17 +1,56 @@
 /* Shared by the independent page, dialog and panel frames. Keep the host
    canvas transparent and derive contrast from the current NextTodo palette. */
+:root, main [data-tone="normal"] {
+  --signal: var(--nt-primary, currentColor);
+  --signal-text: var(--nt-primary, var(--nt-text, CanvasText));
+}
 :root {
+  --title-size: clamp(1.375rem, 3vw, 1.625rem);
+  --metric-size: clamp(1.625rem, 3vw, 1.875rem);
+  --card-title-size: 1rem;
+  --value-size: 1.0625rem;
+  --body-size: .9375rem;
+  --aux-size: .875rem;
+  --caption-size: .8125rem;
+  --chart-size: .78125rem;
+  --gap: var(--nt-space, 1rem);
+  --half: calc(var(--gap) / 2);
+  --quarter: calc(var(--gap) / 4);
+  --inset: calc(var(--gap) * .75);
+  --section-gap: calc(var(--gap) * 1.25);
+  --motion: 180ms;
   --line: var(--nt-outline-variant);
   --wash: var(--nt-surface-container);
   --accent-wash: var(--nt-primary-container);
-  --control-radius: min(12px, var(--nt-radius-button));
+  --control-radius: min(12px, var(--nt-radius-button, var(--nt-radius-small, 10px)));
   --edge: 0 0 0 1px var(--line), 0 3px 10px -5px var(--nt-press);
+  --success-mark: var(--nt-success, var(--nt-primary, currentColor));
+  --warn-mark: var(--nt-warn, var(--nt-text-variant, currentColor));
+  --error-mark: var(--nt-error, var(--nt-text, currentColor));
+  --error-text: var(--nt-text, CanvasText);
+}
+/* Paint bars and icons with the theme accent, but keep copy close to the
+   host's text colour even if its warning/success swatches are very bright. */
+main [data-tone="success"] { --signal: var(--success-mark); }
+main :is([data-tone="warn"], [data-band="today"], .health .health-flag) { --signal: var(--warn-mark); }
+main :is([data-tone="error"], [data-band="overdue"]) { --signal: var(--error-mark); }
+main :is([data-tone="success"], [data-tone="warn"], [data-tone="error"], [data-band="today"], [data-band="overdue"], .health .health-flag) {
+  --signal-text: var(--nt-text, CanvasText);
+}
+main [data-tone="muted"] {
+  --signal: var(--nt-text-variant, currentColor);
+  --signal-text: var(--nt-text-variant, var(--nt-text, CanvasText));
 }
 @supports (color: color-mix(in srgb, red, blue)) {
   :root {
     --line: color-mix(in srgb, var(--nt-text) 11%, transparent);
     --wash: color-mix(in srgb, var(--nt-text) 5%, var(--nt-group));
     --accent-wash: color-mix(in srgb, var(--nt-primary) 9%, var(--nt-group));
+    --warn-mark: var(--nt-warn, color-mix(in srgb, var(--error-mark) 55%, var(--nt-text-variant)));
+    --error-text: color-mix(in srgb, var(--error-mark) 45%, var(--nt-text, CanvasText));
+  }
+  main :is([data-tone="success"], [data-tone="warn"], [data-tone="error"], [data-band="today"], [data-band="overdue"], .health .health-flag) {
+    --signal-text: color-mix(in srgb, var(--signal) 28%, var(--nt-text, CanvasText));
   }
 }
 :root[data-nt-theme="plain"], :root[data-nt-theme="paper"] { --edge: 0 0 0 1px var(--line); }
@@ -26,8 +65,24 @@ main :is(input:not([type="radio"], [type="checkbox"]), textarea, select):focus:n
 main :is(input, textarea, select) { accent-color: var(--nt-primary); caret-color: var(--nt-primary); }
 main :is(input, textarea)::placeholder { color: var(--nt-text-variant); opacity: .78; }
 main :is(h1, h2, h3) { text-wrap: pretty; }
+
+/* Verified feedback is shared by the Goals page and native task panel. */
+.entry-feedback, .completion-notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--half);
+  padding: var(--half) var(--inset); line-height: 1.5; font-size: var(--body-size);
+  color: var(--nt-text); background: var(--accent-wash);
+  border-radius: var(--control-radius); overflow-wrap: anywhere;
+}
+.entry-feedback > nt-icon, .completion-notice > nt-icon { flex: none; color: var(--signal); }
+.feedback-text { flex: 1 1 11rem; min-width: 0; }
+.feedback-action {
+  min-height: 44px; min-width: 44px; padding: 0 var(--quarter); border: 0; background: none; cursor: pointer;
+  white-space: normal; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: .18em;
+}
+.feedback-action:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+@media (hover: hover) { .feedback-action:hover { background: var(--nt-press); } }
 @media (prefers-reduced-motion: no-preference) {
   main :is(button, input, textarea, select, .method-face, .status-face) {
-    transition: box-shadow .16s ease, background-color .16s ease, border-color .16s ease;
+    transition: box-shadow var(--motion), background-color var(--motion), border-color var(--motion);
   }
 }

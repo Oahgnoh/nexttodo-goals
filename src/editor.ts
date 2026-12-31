@@ -19,6 +19,7 @@ const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
 const start = document.querySelector<HTMLInputElement>("#start")!;
 const due = document.querySelector<HTMLInputElement>("#due")!;
+const clearDue = document.querySelector<HTMLButtonElement>("#clear-due")!;
 const pace = document.querySelector<HTMLSelectElement>("#pace")!;
 const whole = document.querySelector<HTMLInputElement>("#whole")!;
 const countBy = document.querySelector<HTMLSelectElement>("#count-by")!;
@@ -27,6 +28,7 @@ const quota = document.querySelector<HTMLInputElement>("#period-target")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
 const mode = document.getElementById("mode")!;
 const changeMode = document.querySelector<HTMLButtonElement>("#change-mode")!;
+const reselect = document.querySelector<HTMLButtonElement>("#reselect-mode")!;
 const advanced = document.querySelector<HTMLDetailsElement>("#advanced")!;
 const periodFields = document.getElementById("period-fields")!;
 const settingsHint = document.getElementById("settings-hint")!;
@@ -84,6 +86,7 @@ function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resu
 const request = requestFor(args);
 const isResult = !!request?.resultId;
 let method: Method = isResult ? "milestone" : "";
+let folded = false;
 const cards = methodsFor(isResult).map(kind => {
   const radio = document.createElement("input");
   radio.type = "radio";
@@ -99,6 +102,11 @@ const cards = methodsFor(isResult).map(kind => {
   mode.append(label);
   radio.oninput = () => {
     if (radio.checked && !configured && !pending && !saved) chooseMethod(kind);
+  };
+  // Arrow navigation also fires a synthetic click. Only a tap/click or an
+  // explicit keyboard confirmation should collapse the choices.
+  radio.onclick = event => {
+    if (event.detail > 0) foldMethods(true);
   };
   return { kind, label, radio, title, example };
 });
@@ -185,6 +193,25 @@ function chooseMethod(kind: Method) {
   showMethod(kind);
   labels();
 }
+
+function foldMethods(compact: boolean) {
+  folded = compact && !configured;
+  mode.classList.toggle("compact", folded || !!configured);
+  reselect.hidden = !folded;
+  for (const { label, radio } of cards) label.hidden = (folded || !!configured) && !radio.checked;
+}
+
+reselect.onclick = () => {
+  foldMethods(false);
+  selectedRadio().focus();
+};
+mode.onkeydown = event => {
+  if (event.key.startsWith("Arrow")) foldMethods(false);
+  else if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    foldMethods(true);
+  }
+};
 
 function displayProgress(progress: Progress) {
   measurements = measurementDrafts(progress);
@@ -284,8 +311,8 @@ function labels() {
     radio.disabled = !!configured || pending || saved;
     if (configured) radio.removeAttribute("aria-describedby");
     else radio.setAttribute("aria-describedby", error.parentElement === label ? `${example.id} ${error.id}` : example.id);
-    label.hidden = !!configured && !radio.checked;
   }
+  foldMethods(folded);
   mode.classList.toggle("locked", !!configured);
   changeMode.hidden = !canSwitch;
   changeMode.textContent = switching ? t.keepMode : t.changeMode;
@@ -322,6 +349,7 @@ function labels() {
   const glyph = look.querySelector("nt-glyph")!;
   glyph.setAttribute("icon", appearance.icon ?? "target");
   glyph.setAttribute("color", appearance.color ?? "");
+  syncDue();
   for (const key of ["start", "due"] as const) {
     for (const action of ["pick", "clear"] as const) {
       document.getElementById(`${action}-${key}`)!.setAttribute("aria-label", t[action] + t[key]);
@@ -337,7 +365,7 @@ function labels() {
     control.readOnly = pending || saved || (!!configured && (control === baseline || control === unit)) ||
       (switching && (control === name || control === due));
   }
-  for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved || (switching && button !== changeMode);
+  for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved || (switching && button !== changeMode && button !== reselect);
   if (guide.partial) {
     fields.hidden = true;
     error.hidden = true;
@@ -592,12 +620,14 @@ look.onclick = async () => {
     labels();
   }
 };
+function syncDue() { clearDue.hidden = !due.value.trim(); }
+due.oninput = syncDue;
 for (const control of [start, due]) {
   const picker = document.getElementById(`pick-${control.id}`)!;
   picker.onclick = async () => {
     try {
       const date = await ui.pickDate();
-      if (date) { resetIssue(); control.value = date; settingsSummary(); }
+      if (date) { resetIssue(); control.value = date; syncDue(); settingsSummary(); }
     } catch (e) {
       issue = errorKey(e);
       if (issue === "unsupported") picker.hidden = true;
@@ -607,6 +637,7 @@ for (const control of [start, due]) {
   document.getElementById(`clear-${control.id}`)!.onclick = () => {
     resetIssue();
     control.value = "";
+    syncDue();
     settingsSummary();
     control.focus();
   };

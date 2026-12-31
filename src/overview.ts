@@ -6,7 +6,8 @@ import { inputsFor } from "./links.ts";
 import { blocked, nextAction, topActions } from "./next.ts";
 
 export type Filter = Goal["status"] | "archived";
-export type OverviewCard = { goal: Goal; view: ReturnType<typeof viewOf> };
+export type OverviewCard = { goal: Goal; view: ReturnType<typeof viewOf>; pinned?: boolean };
+export type ListTools = { query: string; order: "default" | "due" | "name" };
 export const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
 
 export function viewOf(goal: Goal, source: Board) {
@@ -26,7 +27,21 @@ export function focusOutlook({ goal, view }: OverviewCard, board: Board) {
   return { health, next, reason, recovering, split };
 }
 
-export function overviewPlan(board: Board, filter: Filter) {
+// Only the local list is filtered/sorted. Keep the board and its tie order intact.
+export function matchingCards(cards: OverviewCard[], tools: ListTools, language: string) {
+  const query = tools.query.trim().toLocaleLowerCase(language);
+  const matches = cards.filter(({ goal }) => !query || goal.name.toLocaleLowerCase(language).includes(query));
+  if (tools.order === "due") {
+    matches.sort(({ goal: a }, { goal: b }) => a.due === b.due ? 0 :
+      !a.due ? 1 : !b.due ? -1 : a.due < b.due ? -1 : 1);
+  } else if (tools.order === "name") {
+    const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
+    matches.sort((a, b) => collator.compare(a.goal.name, b.goal.name));
+  }
+  return matches;
+}
+
+export function overviewPlan(board: Board, filter: Filter, listing = false) {
   const counts = { active: 0, paused: 0, completed: 0, archived: 0 };
   const cards: OverviewCard[] = [];
   const plan = filter === "active" ? focusPlan(board) : undefined;
@@ -39,11 +54,14 @@ export function overviewPlan(board: Board, filter: Filter) {
     // The published card requires every link to be visible, even action-only
     // links. Keep the goal accessible in the list if its card cannot be shown.
     if (goal === plan?.goal && card.view.evaluation.score.state !== "incomplete" &&
-        plan.links.every(link => board.tasks.has(link.taskId))) focus = card;
+        plan.links.every(link => board.tasks.has(link.taskId))) {
+      if (listing) cards.push({ ...card, pinned: true });
+      else focus = card;
+    }
     else cards.push(card);
   }
   // Take the panel's actual three before removing the focus step. Never
   // promote a fourth task, or a second task from the same goal, to fill a gap.
-  const steps = filter === "active" ? topActions(board).filter(action => action.goal !== focus?.goal) : [];
+  const steps = !listing && filter === "active" ? topActions(board).filter(action => action.goal !== focus?.goal) : [];
   return { counts, focus, steps, cards };
 }

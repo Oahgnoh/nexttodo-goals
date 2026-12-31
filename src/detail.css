@@ -3,20 +3,20 @@
 main { min-width: 0; color: var(--nt-text); overflow-wrap: anywhere; }
 main:empty { display: none; }
 main nt-card { display: block; margin: 0; }
-.detail-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; padding: .75rem var(--nt-space); }
-.detail-heading, .detail-progress, .detail-actions { display: flex; align-items: center; gap: .5rem; }
-.detail-heading nt-icon { color: var(--nt-primary); flex: none; padding: .35rem; border-radius: var(--nt-radius-small); background: var(--accent-wash); }
-.detail-goal { margin: 0; font: 600 1rem/1.4 var(--nt-title-font); }
-.detail-progress, .detail-basis { color: var(--nt-text-variant); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.detail-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); padding: var(--inset) var(--gap); }
+.detail-heading, .detail-progress, .detail-actions { display: flex; align-items: center; gap: var(--half); }
+.detail-heading nt-icon { color: var(--nt-primary); flex: none; padding: var(--quarter); border-radius: var(--control-radius); background: var(--accent-wash); }
+.detail-goal { margin: 0; font: 600 var(--card-title-size)/1.4 var(--nt-title-font, var(--nt-font)); }
+.detail-progress, .detail-basis, .detail-period { color: var(--nt-text-variant); font-size: var(--aux-size); }
 .detail-progress { flex-wrap: wrap; justify-content: space-between; }
-.detail-value { color: var(--nt-primary); font-size: 1.1rem; font-weight: 600; }
-.detail-result { padding-top: .4rem; border-top: 1px solid var(--nt-outline-variant); font-size: .94rem; }
-.detail-actions { flex-wrap: wrap; margin-top: .3rem; }
+.detail-value { color: var(--signal-text); font-size: var(--value-size); font-weight: 600; }
+.detail-result { padding-top: var(--half); border-top: 1px solid var(--line); font-size: var(--body-size); }
+.detail-actions { flex-wrap: wrap; margin-top: var(--quarter); }
 .detail-button {
   display: inline-flex; gap: .3rem; justify-content: center; align-items: center; flex: 1 1 auto;
-  min-height: 44px; max-width: 100%; padding: .4rem .6rem; cursor: pointer; white-space: normal;
+  min-height: 44px; min-width: 44px; max-width: 100%; padding: var(--half) var(--inset); cursor: pointer; white-space: normal;
   color: var(--nt-primary); border: 1px solid var(--line); border-radius: var(--control-radius);
-  background: none; font: inherit; font-size: .9rem; font-weight: 600; box-shadow: none;
+  background: none; font: inherit; font-size: var(--body-size); font-weight: 600; box-shadow: none;
 }
 #detail-log-entry { background: var(--accent-wash); color: var(--nt-primary); border-color: transparent; }
 .detail-button:hover, #detail-log-entry:hover { border-color: var(--nt-primary); }

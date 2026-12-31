@@ -12,12 +12,23 @@
       <div id="entry-fields" hidden>
         <p id="entry-current"></p>
         <div class="entry-field">
-          <label for="entry-value"></label>
-          <input id="entry-value" type="text" inputmode="decimal" autocomplete="off" aria-describedby="entry-help" enterkeyhint="done" required />
+          <label id="entry-label" for="entry-value"></label>
+          <div class="input-line entry-amount">
+            <input id="entry-value" type="text" inputmode="decimal" autocomplete="off" aria-labelledby="entry-label entry-unit" aria-describedby="entry-help" enterkeyhint="done" required />
+            <span id="entry-unit"></span>
+          </div>
           <div id="entry-increments" hidden></div>
           <p id="entry-help" class="muted"></p>
         </div>
-        <p id="entry-preview" role="status" aria-atomic="true" hidden></p>
+        <div id="entry-preview" role="status" aria-atomic="true" hidden>
+          <div id="entry-forecast">
+            <div class="entry-caption"><b data-text="after"></b><span id="entry-target"></span></div>
+            <div class="entry-change"><strong id="entry-quantity"></strong><span id="entry-percent"></span></div>
+            <div class="track" aria-hidden="true"><span class="fill"></span></div>
+            <p id="entry-period"></p>
+          </div>
+          <p id="entry-hint"></p>
+        </div>
         <details id="entry-when">
           <summary data-text="changeTime"></summary>
           <div class="entry-when">

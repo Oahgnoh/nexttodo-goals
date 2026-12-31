@@ -18,14 +18,14 @@
         <div class="input-line date-line">
           <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
           <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
-          <button id="clear-due" type="button"><nt-icon name="x"></nt-icon></button>
+          <button id="clear-due" type="button" hidden><nt-icon name="x"></nt-icon></button>
         </div>
         <div class="method-heading">
           <span id="mode-label" data-text="modeLabel"></span>
           <button type="button" id="change-mode" hidden></button>
+          <button type="button" id="reselect-mode" data-text="reselect" aria-controls="mode" hidden></button>
         </div>
         <div id="mode" role="radiogroup" aria-labelledby="mode-label" aria-describedby="mode-help mode-lock"></div>
-        <p id="mode-help" class="muted" hidden></p>
         <p id="mode-lock" class="muted" hidden></p>
         <div id="counting" hidden>
           <label for="count-by" data-text="countBy"></label>
@@ -49,6 +49,7 @@
           </div>
         </div>
         <div id="required-period"></div>
+        <p id="mode-help" class="muted" hidden></p>
         <div id="period-fields" hidden>
           <div>
             <label for="period" data-text="periodLabel"></label>

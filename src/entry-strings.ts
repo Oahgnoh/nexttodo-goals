@@ -2,7 +2,8 @@ import { strings } from "./strings";
 
 const zh = {
   increase: "本次增加", reading: "当前读数",
-  after: "保存后", changeTime: "修改时间", addNote: "添加备注", editNote: "修改备注", nowValue: "现在是多少？",
+  after: "保存后预览", wouldReach: "预计达标，保存后等待确认。",
+  changeTime: "修改时间", addNote: "添加备注", editNote: "修改备注", nowValue: "现在是多少？",
   earlier: "这是较早的读数，最新值不会改变。", notLatest: "这笔不是最新读数，以较新的读数为准。",
   overflow: "记录后的数值超出范围，请检查本次输入。", zoneChanged: "账户时区或数据已变化，预览已更新。请再次确认后保存。",
   increaseHelp: "只填这一次增加的数量，不是累计总数。",
@@ -20,7 +21,8 @@ const zh = {
 
 const en: typeof zh = {
   increase: "Amount to add", reading: "Current reading",
-  after: "After saving", changeTime: "Change time", addNote: "Add note", editNote: "Edit note", nowValue: "What is the value now?",
+  after: "Preview after saving", wouldReach: "Would reach the target. Confirm after saving.",
+  changeTime: "Change time", addNote: "Add note", editNote: "Edit note", nowValue: "What is the value now?",
   earlier: "This earlier reading will not change the latest value.", notLatest: "A later reading takes precedence over this entry.",
   overflow: "The resulting value is out of range. Check your input.", zoneChanged: "The account time zone or data changed. The preview is updated; confirm again to save.",
   increaseHelp: "Enter only the amount added this time, not the running total.",

@@ -17,6 +17,7 @@ export function actionButton(t: Labels, action: Action, open: () => void, place:
   const meta = el("span", "step-meta", el("span", "step-owner", owner));
   if (when) meta.append(el("span", "step-date", when));
   const button = el("button", "step", el("span", "step-copy", meta, title), icon("chevron-right"));
+  button.dataset.band = band;
   button.id = `step-${task.id}`;
   button.title = `${t.openTask} · ${task.title}`;
   button.setAttribute("aria-label", [owner, task.title, when, t.openTask].filter(Boolean).join(" · "));

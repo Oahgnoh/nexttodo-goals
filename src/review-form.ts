@@ -1,8 +1,8 @@
 import { version } from "../plugin.json";
-import { el } from "./dom";
+import { el, icon } from "./dom";
 import { same } from "./goals";
 import { boardReader, connect, errorKey, loadBoard, ui, type Board } from "./host";
-import { shiftDay, validDay } from "./periods";
+import { periodRange, shiftDay, validDay } from "./periods";
 import { activityOf, reviewExport, reviewOf, reviewPeriod, type Report, type Span, type Unit } from "./review";
 import { limits, reviewKey, reviewNotes, type Journal } from "./review-note";
 import { reviewStrings } from "./review-strings";
@@ -51,6 +51,7 @@ function controls() {
   }
   note.disabled = step.disabled = !journalPeriod || baseline === null;
   note.readOnly = step.readOnly = busy || reading || !report;
+  button("write").disabled = note.disabled || note.readOnly;
   button("save").disabled = blocked || conflicted || !dirty() || baseline === null;
   button("reload").disabled = button("close").disabled = busy;
   scope.disabled = blocked;
@@ -61,15 +62,18 @@ function controls() {
 }
 
 function goalRow(row: Report["active"][number], current: boolean) {
-  const card = el("article", "", el("h3", "", row.name));
-  if (row.completedOn) card.append(el("p", "", el("strong", "", t.completed), ` · ${row.completedOn}`));
-  if (row.idle) card.append(el("p", "", `${current ? t.stalled : t.gap} · ${t.idle(row.idle)}`));
+  const card = el("article");
+  const single = row.series.length === 1;
+  if (!single) card.append(el("h3", "", row.name));
   for (const s of row.series) {
     const label = s.kind === "tasks" ? t.oneOff : t[s.kind];
     const unitName = s.unit ?? (s.kind === "tasks" ? t.tasks : s.by === "days" ? t.days : t.times);
     const format = (value: number) => s.kind === "milestone" ? t.milestone : `${s.kind === "sum" ? "+" : ""}${value} ${unitName}`;
     const caption = [s.title, s.kind !== "milestone" && label].filter(Boolean).join(" · ");
-    const summary = el("summary", "", el("span", "", caption), el("strong", "", format(s.value)));
+    const source = el("span", "series-source");
+    if (single) source.append(el("span", "goal-name", row.name));
+    if (caption) source.append(el("span", single ? "subtle" : "", caption));
+    const summary = el("summary", "", source, el("strong", "", format(s.value)), icon("chevron-right"));
     const detail = document.createElement("details");
     detail.append(summary);
     // Long years stay compact until a user opens a specific series.
@@ -81,6 +85,8 @@ function goalRow(row: Report["active"][number], current: boolean) {
     };
     card.append(detail);
   }
+  if (row.completedOn) card.append(el("p", "", el("strong", "", t.completed), ` · ${row.completedOn}`));
+  if (row.idle) card.append(el("p", "", `${current ? t.stalled : t.gap} · ${t.idle(row.idle)}`));
   if (row.missing) card.append(el("p", "subtle", t.partial));
   return card;
 }
@@ -88,10 +94,20 @@ function goalRow(row: Report["active"][number], current: boolean) {
 function drawActivity(report: Report) {
   const chart = document.getElementById("activity-chart")!, empty = document.getElementById("activity-empty")!,
     detail = document.getElementById("activity-detail")!;
+  const { period, weekStart } = report;
+  const month = period.unit === "month", year = period.unit === "year";
+  const legend = node("legend");
+  node("activity-help").textContent = year ? t.monthlyHelp : t.activityHelp;
   const buckets = activityOf(report, board?.clock.day ?? report.period.to);
-  const signature = JSON.stringify([buckets, report.readError, report.incomplete]);
-  if (signature !== activitySignature) { activitySignature = signature; chosenActivity = undefined; }
+  const signature = JSON.stringify([period, buckets, report.readError, report.incomplete]);
+  const focused = chart.contains(document.activeElement) ? document.activeElement?.id : undefined;
+  if (signature !== activitySignature) {
+    activitySignature = signature;
+    chosenActivity = undefined;
+    chart.scrollLeft = 0;
+  }
   chart.replaceChildren();
+  legend.hidden = true;
   if (!buckets.some(bucket => bucket.count > 0)) {
     chart.hidden = true;
     empty.hidden = false;
@@ -101,39 +117,69 @@ function drawActivity(report: Report) {
     return;
   }
   chart.hidden = false;
+  chart.dataset.unit = period.unit;
   empty.hidden = true;
   node("activity-range").textContent = t.activityShown(buckets[0].from, buckets.at(-1)!.to);
   const max = Math.max(1, ...buckets.map(bucket => bucket.count));
   const lang = document.documentElement.lang === "en" ? "en" : "zh";
+  const axis = new Intl.DateTimeFormat(lang, { timeZone: "UTC", ...(year ? { month: "short" } : { weekday: "short" }) });
+  // Align the month to the account calendar. A draft can pin an older week
+  // even after a preference change, so use its actual start for the week axis.
+  const first = month ? periodRange("week", { today: period.from, weekStart }).from : period.from;
+  let offset = 0;
+  if (!year) {
+    for (let i = 0; i < 7; i++) {
+      const day = shiftDay(first, i);
+      if (day === period.from) offset = i;
+      chart.append(el("span", "weekday", axis.format(new Date(day + "T00:00Z"))));
+    }
+  }
+  if (month) {
+    legend.replaceChildren(...t.legend.map((label, level) => el("span", "", el("i", `heat level-${level}`), label)));
+    legend.hidden = false;
+  }
+  function showDetail() {
+    const chosen = buckets.find(bucket => bucket.key === chosenActivity);
+    if (!chosen) { detail.textContent = t.activityPrompt; return; }
+    const range = chosen.from === chosen.to ? chosen.from : `${chosen.from} – ${chosen.to}`;
+    detail.textContent = chosen.count ? t.activityDetail(range, chosen.count) : t.activityNoneDetail(range);
+  }
   buckets.forEach((bucket, i) => {
     const button = document.createElement("button");
     button.type = "button";
     button.id = `activity-${bucket.key}`;
-    button.className = chosenActivity === bucket.key ? "activity-bucket selected" : "activity-bucket";
+    button.className = "activity-bucket";
     button.setAttribute("aria-pressed", String(chosenActivity === bucket.key));
     const range = bucket.from === bucket.to ? bucket.from : `${bucket.from} – ${bucket.to}`;
     button.setAttribute("aria-label", `${range} · ${bucket.count ? t.activityCount(bucket.count) : t.activityNone}`);
-    const bar = el("span", "activity-bar");
-    bar.style.height = `${bucket.count ? Math.max(6, Math.round(40 * bucket.count / max)) : 2}px`;
-    bar.dataset.count = String(bucket.count);
-    let label = "";
-    if (report.period.unit === "year") {
-      label = new Intl.DateTimeFormat(lang, { month: "short", timeZone: "UTC" }).format(new Date(`${bucket.key}-01T00:00:00Z`));
-    } else if (report.period.unit === "week" || i === 0 || i === buckets.length - 1 || i % 5 === 0) {
-      label = String(Number(bucket.key.slice(8)));
+    const label = year ? axis.format(new Date(bucket.from + "T00:00Z")) : String(Number(bucket.key.slice(8)));
+    if (month) {
+      if (i === 0) button.style.gridColumnStart = String(offset + 1);
+      button.classList.add("heat", `level-${Math.min(3, bucket.count)}`);
+    } else {
+      const bar = el("span", "activity-bar");
+      bar.style.height = `${bucket.count ? Math.max(6, Math.round(40 * bucket.count / max)) : 2}px`;
+      bar.dataset.count = String(bucket.count);
+      button.append(el("span", "activity-count", String(bucket.count)), bar);
     }
-    button.append(bar, el("span", "activity-label", label || "\u00a0"));
+    button.append(el("span", "activity-label", label));
     button.onclick = () => {
+      chart.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
       chosenActivity = bucket.key;
-      draw();
-      document.getElementById(`activity-${bucket.key}`)?.focus({ preventScroll: true });
+      button.setAttribute("aria-pressed", "true");
+      showDetail();
+      button.focus({ preventScroll: true });
     };
     chart.append(button);
   });
-  const chosen = buckets.find(bucket => bucket.key === chosenActivity);
-  if (!chosen) { detail.textContent = t.activityPrompt; return; }
-  const range = chosen.from === chosen.to ? chosen.from : `${chosen.from} – ${chosen.to}`;
-  detail.textContent = chosen.count ? t.activityDetail(range, chosen.count) : t.activityNoneDetail(range);
+  const slots = year ? 12 : month ? Number(period.to.slice(8)) : 7;
+  for (let i = buckets.length; i < slots; i++) {
+    const placeholder = el("span", "activity-future");
+    placeholder.setAttribute("aria-hidden", "true");
+    chart.append(placeholder);
+  }
+  showDetail();
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
 }
 
 function draw() {
@@ -143,6 +189,8 @@ function draw() {
   for (const key of units) button(key).setAttribute("aria-pressed", String(unit === key));
   button("more").hidden = true;
   if (!report) {
+    node("legend").hidden = true;
+    node("activity-help").textContent = "";
     for (const field of [list, stats, node("range"), node("basis"), node("calendar"), document.getElementById("activity-chart")!,
       document.getElementById("activity-detail")!, document.getElementById("activity-empty")!, node("activity-range")]) field.replaceChildren();
     document.getElementById("activity-empty")!.hidden = true;
@@ -158,14 +206,15 @@ function draw() {
   button("date").setAttribute("aria-label", `${t.date} · ${range}`);
   node("calendar").textContent = `${timeZone} · ${t[weekStart]}`;
   node("warning").textContent = [readError && t.denied, incomplete && t.partial, baseline === null && t.unreadable].filter(Boolean).join(" ");
-  const metric = (label: string, value: number) => el("div", "", label, el("strong", "", String(value)));
-  stats.replaceChildren(metric(t.withRecords, withRecords), metric(t.completed, completed), metric(current ? t.stalled : t.gap, gaps.length));
+  const metric = (symbol: string, label: string, value: number) => el("div", "", el("span", "", icon(symbol), label), el("strong", "", String(value)));
+  stats.replaceChildren(metric("pencil", t.withRecords, withRecords), metric("check", t.completed, completed),
+    metric("clock", current ? t.stalled : t.gap, gaps.length));
   drawActivity(report);
   const rows = [...new Set([...active, ...gaps])];
   list.replaceChildren(...rows.slice(0, limit).map(row => goalRow(row, current)));
   if (!active.length) list.prepend(el("p", "subtle", t.empty));
   button("more").hidden = rows.length <= limit;
-  node("basis").textContent = [t.recordedDays(days), t.basis, current ? t.now : t.past].join(" · ");
+  node("basis").textContent = [t.recordedDays(days), t.activityBasis, t.basis, current ? t.now : t.past].join(" · ");
   main.querySelector('label[for="review-note"]')!.textContent = t.noteLabels[unit];
   main.querySelector('label[for="review-step"]')!.textContent = t.stepLabels[unit];
   scope.add(new Option(t.all, "all"));
@@ -318,6 +367,10 @@ note.oninput = step.oninput = () => {
   controls();
 };
 button("save").onclick = save;
+button("write").onclick = () => {
+  note.focus({ preventScroll: true });
+  note.scrollIntoView({ block: "center" });
+};
 button("reload").onclick = () => run(async () => { if (!report || await discard()) { message(); await refresh(); } });
 button("close").onclick = close;
 for (const key of units) button(key).onclick = () => change(key, anchor);

@@ -4,6 +4,7 @@ import { boardReader, connect, errorKey, loadBoard, showEntry, store, type Board
 import { canAddEntry, entryAction, isNumeric, type Entry } from "./entries";
 import { addedReceipt, verifyAdded, verifyFeedback, type FeedbackContext } from "./entry-feedback";
 import { periodText } from "./period-view";
+import { progressTone } from "./health-view";
 import type { Score } from "./progress";
 import { strings } from "./strings";
 import { el, icon } from "./dom";
@@ -122,6 +123,7 @@ function draw() {
   const heading = el("div", "detail-heading", icon("target"), el("h1", "detail-goal", goal.name));
   const summary = el("div", "detail-progress", el("span", "", `${state} · ${t.progress}`), el("strong", "detail-value", progress));
   const body = el("section", "detail-card", heading, summary);
+  summary.dataset.tone = progressTone(goal, total);
   if (link.resultId !== null) body.append(el("div", "detail-result", result ? `${t.results} · ${result.title}` : t.lostResult));
   const role = link.role === "count" && canCount(goal, result, task) && task.status !== "dropped" ? t.countRole : t.actionRole;
   const period = periodText(t, mode, score, !!goal.summary);
@@ -146,6 +148,7 @@ function draw() {
     bar.id = "entry-feedback";
     bar.setAttribute("role", "status");
     const { entry, mode, score } = feedback;
+    bar.dataset.tone = entry.revoked ? "muted" : "success";
     const value = `${entry.value} ${mode.unit}`;
     const current = `${score.current} / ${score.total} ${mode.unit} · ${score.percent}%`;
     bar.append(icon(entry.revoked ? "rotate-ccw" : "check"),

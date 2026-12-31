@@ -20,6 +20,7 @@ export function showPeriod(t: Labels, parent: HTMLElement, mode: Position, score
   const range = from === to ? from : `${from} – ${to}`;
   const source = mode.kind === "frequency" ? (mode.by === "times" ? t.timesBasis : t.daysBasis) : t.sumBasis;
   const row = el("div", "period-summary", el("b", "period-value", text), el("p", "period-range", range));
+  row.dataset.tone = score.period.achieved ? "success" : "normal";
   const note = mode.kind === "frequency" ? `${source} · ${t.frequencyHint}` : source;
   (info ?? row).append(el("p", "period-source", note));
   parent.append(row);

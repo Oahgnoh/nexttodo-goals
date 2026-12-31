@@ -1,5 +1,6 @@
 import { boardReader, connect, errorKey } from "./host";
 import { folderGoals } from "./folder";
+import { progressTone } from "./health-view";
 import { el, icon } from "./dom";
 import { strings } from "./strings";
 import "./folder.css";
@@ -43,6 +44,7 @@ function draw() {
     const heading = el("span", "folder-heading", name);
     if (goal.status !== "active") heading.append(el("span", "folder-status", t[goal.status]));
     const button = el("button", "folder-row", el("span", "folder-copy", heading, info), icon("chevron-right"));
+    button.dataset.tone = progressTone(goal, score);
     button.id = `folder-goal-${goal.id}`;
     button.onclick = () => void open(from, goal.id);
     list.append(button);
