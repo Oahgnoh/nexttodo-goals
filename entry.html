@@ -10,17 +10,13 @@
       <h1></h1>
       <p id="entry-destination" class="muted" role="status"></p>
       <div id="entry-fields" hidden>
-        <nt-card class="entry-summary">
-          <p id="entry-current"></p>
-        </nt-card>
-        <nt-card class="entry-card">
-          <div class="entry-field">
-            <label for="entry-value"></label>
-            <input id="entry-value" type="text" inputmode="decimal" autocomplete="off" aria-describedby="entry-help" enterkeyhint="done" required />
-            <div id="entry-increments" role="group" aria-label="快捷增加" data-aria-label="quickAdd" hidden></div>
-            <p id="entry-help" class="muted"></p>
-          </div>
-        </nt-card>
+        <p id="entry-current"></p>
+        <div class="entry-field">
+          <label for="entry-value"></label>
+          <input id="entry-value" type="text" inputmode="decimal" autocomplete="off" aria-describedby="entry-help" enterkeyhint="done" required />
+          <div id="entry-increments" hidden></div>
+          <p id="entry-help" class="muted"></p>
+        </div>
         <p id="entry-preview" role="status" aria-atomic="true" hidden></p>
         <details id="entry-when">
           <summary data-text="changeTime"></summary>
@@ -29,14 +25,14 @@
               <label for="entry-day" data-text="effectiveDay"></label>
               <div class="input-line">
                 <input id="entry-day" type="text" placeholder="YYYY-MM-DD" autocomplete="off" required />
-                <nt-button id="pick-day" variant="tonal" class="icon-button"><nt-icon name="calendar" aria-hidden="true"></nt-icon></nt-button>
+                <button id="pick-day" type="button"><nt-icon name="calendar" aria-hidden="true"></nt-icon></button>
               </div>
             </div>
             <div class="entry-field">
               <label for="entry-time" data-text="time"></label>
               <div class="input-line">
                 <input id="entry-time" type="text" placeholder="HH:MM" autocomplete="off" required />
-                <nt-button id="pick-time" variant="tonal" class="icon-button"><nt-icon name="clock" aria-hidden="true"></nt-icon></nt-button>
+                <button id="pick-time" type="button"><nt-icon name="clock" aria-hidden="true"></nt-icon></button>
               </div>
             </div>
           </div>

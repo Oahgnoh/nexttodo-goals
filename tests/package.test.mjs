@@ -31,16 +31,14 @@ const seed = (frame, records) => frame.evaluate(values => mockNt.seed(values, tr
 const snapshot = frame => frame.evaluate(() => mockNt.snapshot());
 async function click(frame, id) {
   const target = frame.locator(`#${id}`);
-  if (!await target.count()) {
-    const trigger = await frame.evaluate(command => [...document.querySelectorAll("[data-menu-items]")]
-      .find(node => node.dataset.menuItems.split(" ").includes(command))?.id ?? "", id);
-    if (trigger) {
-      await frame.evaluate(id => document.getElementById(id).click(), trigger);
-      assert.equal(await frame.evaluate(command => mockNt.choose(command), id), true, `native menu ${trigger} offers ${id}`);
-      return;
+  // Exercise the user-visible menu path even when an older scenario names the command directly.
+  if (["edit", "pause", "archive", "remove", "reopen", "focus-card", "copyGoal", "saveTemplate", "restore", "resume",
+    "weights", "addResult", "createTask", "linkTask"].includes(id)) {
+    if (["createTask", "linkTask"].includes(id) && await target.evaluate(node => !!node.closest("#linked-tasks[hidden]"))) {
+      await frame.locator("#links-toggle").click();
     }
-  } else if (["createTask", "linkTask"].includes(id) && await target.evaluate(node => !!node.closest("#linked-tasks[hidden]"))) {
-    await frame.locator("#links-toggle").click();
+    const trigger = await target.evaluate(node => node.closest("[hidden] [role=menu]")?.getAttribute("aria-labelledby"));
+    if (trigger) await frame.locator(`#${trigger}`).click();
   }
   await target.click();
 }
@@ -495,24 +493,21 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
             const root = document.documentElement;
             const main = document.querySelector("main");
             const controls = [...main.querySelectorAll("button, nt-button, input, textarea, select, #advanced > summary, #entry-fields summary")];
-            const owns = (node, target) => node === target || node.contains(target) || !!node.shadowRoot?.contains(target);
             let moreMenu;
             if (scene.startsWith("UX02 ·")) {
               const more = document.getElementById("more");
               more.click();
-              const menu = mockNt.pendingMenus.at(-1);
-              const fits = menu?.at === "more" && menu.options.length > 0 && more.getAttribute("aria-expanded") === "true";
-              const cancelled = await mockNt.choose(null);
-              const closed = cancelled && more.getAttribute("aria-expanded") === "false" && document.activeElement === more;
-              moreMenu = { label: more.textContent, fits, closed };
+              const menu = document.getElementById("more-menu");
+              const box = menu.getBoundingClientRect();
+              const fits = box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth &&
+                menu.scrollWidth <= menu.clientWidth && [...menu.children].every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44);
+              const back = mockNt.back();
+              moreMenu = { label: more.textContent, fits, closed: back && !menu.getClientRects().length && document.activeElement === more };
             }
             const tooSmall = controls.filter(node => {
               const { width, height } = node.getBoundingClientRect();
               return (width || height) && (width < 44 || height < 44);
-            }).map(node => {
-              const { width, height } = node.getBoundingClientRect();
-              return `${node.tagName.toLowerCase()}#${node.id}.${node.className}:${Math.round(width)}x${Math.round(height)}`;
-            });
+            }).map(node => node.id);
             const clipped = [...main.querySelectorAll(".step")].filter(node => {
               const card = node.closest("nt-card").getBoundingClientRect();
               const step = node.getBoundingClientRect();
@@ -534,7 +529,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 if (!node.matches("summary") && node.closest("details:not([open])")) return false;
                 node.scrollIntoView({ block: "center" });
                 const b = node.getBoundingClientRect();
-                return !owns(node, document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+                return !node.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
               }).map(node => node.id || node.parentElement.id);
               scrollTo(0, 0);
               quick = { missed, count: buttons.length, label: buttons[0]?.innerText, open: main.querySelectorAll("details[open]").length,
@@ -550,7 +545,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
               const missed = targets.filter(node => {
                 node.scrollIntoView({ block: "center" });
                 const r = node.getBoundingClientRect();
-                return !owns(node, document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+                return !node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
               }).map(node => node.id);
               scrollTo(0, 0);
               const card = main.querySelector(".focus-goal");
@@ -568,7 +563,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
               const hit = button => {
                 button.scrollIntoView({ block: "center" });
                 const b = button.getBoundingClientRect();
-                if (!owns(button, document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) missed.push(button.id);
+                if (!button.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) missed.push(button.id);
               };
               for (const button of main.querySelectorAll("#create,#retry")) hit(button);
               for (const [index, card] of cards.entries()) {
@@ -580,9 +575,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                       el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) invalid.push(face.id);
                 if (quick) {
                   const b = quick.getBoundingClientRect();
-                  const faceBox = face.getBoundingClientRect();
-                  if (quick.previousElementSibling !== face || b.top < faceBox.bottom - 1 ||
-                      b.left < faceBox.left - 1 || b.right > faceBox.right + 1 ||
+                  if (quick.previousElementSibling !== face || b.left < box.right || b.bottom > face.querySelector(".tile-value").getBoundingClientRect().top ||
                       !quick.getAttribute("aria-label")?.endsWith(` · ${name.textContent}`) || quick.scrollWidth > quick.clientWidth + 1) invalid.push(quick.id);
                 }
                 if (cards.length <= 10 || [0, 59, cards.length - 1].includes(index)) {
@@ -605,7 +598,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 if (!button.getClientRects().length) continue;
                 button.scrollIntoView({ block: "center" });
                 const box = button.getBoundingClientRect();
-                if (!owns(button, document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) missed.push(button.id);
+                if (!button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))) missed.push(button.id);
                 const controlled = button.getAttribute("aria-controls");
                 if (controlled && button.getAttribute("aria-expanded") !== String(!!document.getElementById(controlled)?.getClientRects().length)) invalid.push(button.id);
                 if (!(button.getAttribute("aria-label") || button.innerText.trim())) invalid.push(button.id);
@@ -624,14 +617,10 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
               for (const node of [...radios, main.querySelector("#save")]) {
                 node.scrollIntoView({ block: "center" });
                 const box = node.getBoundingClientRect();
-                if (!owns(node, document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) missed.push(node.id);
+                if (!node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) missed.push(node.id);
               }
               for (const radio of radios) {
-                const face = radio.closest(".method-face");
-                if (!face) {
-                  invalid.push(radio.id);
-                  continue;
-                }
+                const face = radio.nextElementSibling;
                 if (!face.querySelector('nt-icon[aria-hidden=true][name]') || !face.querySelector("strong").innerText ||
                   (!radio.disabled && !face.querySelector(".example").innerText) || face.scrollWidth > face.clientWidth ||
                   (radio.checked && !getComputedStyle(face, "::after").content.includes("✓"))) invalid.push(radio.id);
@@ -649,18 +638,16 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                 node.scrollIntoView({ block: "center" });
                 const box = node.getBoundingClientRect();
                 return box.width >= 44 && box.height >= 44 && box.right <= innerWidth + 1 &&
-                  owns(node, document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+                  node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
               };
               const missed = controls.filter(node => node.getClientRects().length &&
                 node.matches("#create,#overview-more,#goalReview-wide,#templates,#save,#template-save,#template-cancel,#review-save,#review-close") && !hit(node)).map(node => node.id);
               let reviewText;
               if (more) {
                 more.click();
-                const menu = mockNt.pendingMenus.at(-1);
-                const review = menu?.at === "overview-more" ? menu.options.find(option => option.value === "goalReview") : undefined;
-                const closed = await mockNt.choose(null) && more.getAttribute("aria-expanded") === "false" && document.activeElement === more;
-                if (!review || !closed) missed.push("goalReview");
-                reviewText = review?.label;
+                const review = main.querySelector("#goalReview");
+                if (!hit(review) || !mockNt.back() || document.activeElement !== more) missed.push("goalReview");
+                reviewText = review?.textContent;
               } else {
                 const direct = main.querySelector("#goalReview-wide");
                 if (direct) reviewText = direct.textContent;
@@ -700,7 +687,7 @@ async function matrix(host, frame, scene, check, sizes = [[320, 568, "narrow"], 
                   if (!node.getClientRects().length) return false;
                   const box = node.getBoundingClientRect();
                   const y = box.top + box.height / 2;
-                  return y < innerHeight && !owns(node, document.elementFromPoint(box.left + box.width / 2, y));
+                  return y < innerHeight && !node.contains(document.elementFromPoint(box.left + box.width / 2, y));
                 }).map(node => node.id),
               },
               hints: main.querySelectorAll(".step-hint").length, height: root.getBoundingClientRect().height, viewport: innerHeight,
@@ -1392,11 +1379,8 @@ test("S05 unknown native result and host undo stay unresolved until an explicit 
   assert.deepEqual([after.tasks, after.links, after.creates, after.attempts.length], [[a], [], [], 1]);
   await frame.waitForSelector("#addTask");
   await click(frame, "addTask");
-  const menu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.equal(menu.at, "addTask");
-  assert.deepEqual(menu.options.map(option => option.value), ["createTask", "linkTask"]);
-  assert.equal(await frame.evaluate(() => mockNt.choose(null)), true);
-  await frame.waitForFunction(() => document.querySelector("#addTask").getAttribute("aria-expanded") === "false");
+  await frame.waitForSelector("#createTask");
+  await frame.press("#createTask", "Escape");
 });
 
 test("S05 visual matrix: blank form, long destination, scope error and recovery in 48 contexts", async t => {
@@ -1715,7 +1699,7 @@ test("UX05 overview measures three clicks with a preset and two with typing, the
   assert.equal(await focus(form), "entry-value");
   assert.equal(await form.locator("details[open]").count(), 0);
   assert.match(await form.innerText("#entry-current"), /120 \/ 300 页 · 40%/);
-  assert.deepEqual(await form.locator("#entry-increments nt-button").allTextContents(), ["+10", "+20", "+50"]);
+  assert.deepEqual(await form.locator("#entry-increments button").allTextContents(), ["+10", "+20", "+50"]);
   await form.getByRole("button", { name: "+20 页" }).click();
   assert.equal(await form.inputValue("#entry-value"), "20");
   assert.match(await form.innerText("#entry-preview"), /140 \/ 300 页 · 47%/);
@@ -2085,8 +2069,13 @@ test("S07 waits, parallel prerequisites, scoped names, time, pause, permission f
   assert.doesNotMatch(await frame.innerText("main"), /原生-b/);
   await native(frame, [ready]);
   await waitSteps(panel, ["b"]);
-  // Native menus are owned by the host, so they stay usable above mounted panels.
-  await click(frame, "pause");
+  // The simulated Next panel covers the main iframe while both stay mounted.
+  await frame.evaluate(() => {
+    document.querySelector("#more").click();
+    const pause = document.querySelector("#pause");
+    if (!pause.getClientRects().length) throw new Error("Pause missing from More");
+    pause.click();
+  });
   await frame.waitForSelector("#resume");
   await waitSteps(panel, []);
   assert.deepEqual(await nextIds(frame), []);
@@ -2631,7 +2620,7 @@ test("S10 explicit pace, save retry, 40% vs 60%, 36 km over 9 days, pause, reloa
   assert.equal(await frame.isVisible(".time-percent"), false);
   await click(frame, "info-toggle");
   assert.match(await frame.innerText(".detail-info"), /已过 6 \/ 10 天[\s\S]*60%[\s\S]*不超过 10 个百分点/);
-  assert.deepEqual(await frame.locator(".detail-body nt-progress").evaluateAll(rows => rows.map(r => r.getAttribute("value"))), ["40", "60"]);
+  assert.deepEqual(await frame.locator(".detail-body .fill").evaluateAll(rows => rows.map(r => r.style.width)), ["40%", "60%"]);
   const data = await snapshot(frame);
   const key = Object.keys(data).find(k => k.startsWith("goal:"));
   const entryKey = Object.keys(data).find(k => k.startsWith("entry:"));
@@ -3471,7 +3460,7 @@ test("S13 copy under narrowed scope, shift across year, cancel, keyboard, indepe
   await form.evaluate(() => mockNt.pickDate("2026-12-30"));
   await click(form, "template-pick");
   await waitText(form, "#copy-preview", "2024-03-04 → 2027-01-04");
-  assert.match(await form.innerText(".preview-result"), /2024-02-29 → 2026-12-31/);
+  assert.match(await form.innerText(".preview-result:first-of-type"), /2024-02-29 → 2026-12-31/);
   assert.doesNotMatch(await form.innerText("main"), /原生-a|不带入|已达成|已完成/);
   await finishTemplate(host, form);
   await waitText(frame, "h1", "第二轮");
@@ -3884,14 +3873,7 @@ const focusRecords = { "goal:g": { ...simple, due: null }, "link:a": rowLink("a"
 const focusTasks = [a, { ...b, status: "ready" }];
 const published = page => page.evaluate(() => mockHost.cards.get("focus"));
 const cardWrites = page => page.evaluate(() => mockHost.cardWrites);
-async function waitPass(page, count) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (await page.evaluate(n => mockHost.backgroundCalls.filter(x => x === "badges.list").length >= n, count)) return;
-    // Fake page timers do not drive waitForFunction's polling reliably.
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
-  assert.fail(`background pass ${count} did not run`);
-}
+const waitPass = (page, count) => page.waitForFunction(n => mockHost.backgroundCalls.filter(x => x === "badges.list").length >= n, count);
 async function minute(page) {
   const count = await page.evaluate(() => mockHost.backgroundCalls.filter(x => x === "badges.list").length);
   await page.clock.fastForward(61_000);
@@ -3917,12 +3899,8 @@ test("S15 off by default, cancel, save failure, keyboard selection, replacement,
   assert.equal(await minute(page), undefined);
   await frame.evaluate(() => mockNt.confirm(true));
   await click(frame, "more");
-  const focusMenu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.ok(focusMenu.options.some(option => option.value === "focus-card"));
-  assert.equal(focusMenu.value, undefined);
-  assert.equal(await frame.evaluate(() => mockNt.choose("focus-card")), true);
-  await frame.waitForSelector(".focus-hint");
-  assert.match(await frame.innerText(".focus-hint"), /重点目标/);
+  await frame.press("#focus-card", "Enter");
+  await frame.waitForSelector('#focus-card[aria-checked="true"]', { state: "attached" });
   assert.equal(await focus(frame), "more");
   assert.deepEqual((await snapshot(frame))["focus:card"], pin);
   assert.deepEqual(await cardWrites(page), []); // user action writes only the selection
@@ -4031,10 +4009,7 @@ test("S15 rich tap hands the exact id to Goals; a text-only host opens the overv
   assert.equal(await main.locator(".detail").count(), 0);
   await main.evaluate(() => mockNt.cardsEnabled(false));
   await click(main, "goal-a");
-  await click(main, "more");
-  assert.equal(await main.evaluate(() => mockNt.pendingMenus.at(-1).options.some(option => option.value === "focus-card")), false);
-  assert.equal(await main.evaluate(() => mockNt.choose(null)), true);
-  await idle(main);
+  assert.equal(await main.locator("#focus-card").count(), 0);
   await click(main, "back");
   await click(main, "goal-g");
   await act(main, "focus-card"); // turning it off is always allowed
@@ -4058,17 +4033,14 @@ test("S15 selection UI: long focus, large overview, lost access and short keyboa
   await page.setViewportSize({ width: 320, height: 180 });
   await frame.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
   await click(frame, "more");
-  const shortMenu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.equal(shortMenu.at, "more");
-  assert.ok(shortMenu.options.some(option => option.value === "focus-card"));
-  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-    document.getElementById("more").getBoundingClientRect().bottom <= innerHeight + 1), true);
-  assert.equal(await frame.evaluate(() => mockNt.choose(null)), true);
-  await frame.waitForFunction(() => document.querySelector("#more").getAttribute("aria-expanded") === "false" && document.activeElement?.id === "more");
+  await frame.focus("#focus-card");
+  await frame.locator("#focus-card").scrollIntoViewIfNeeded();
+  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector("#more-menu").scrollHeight > innerHeight &&
+    document.activeElement.getBoundingClientRect().bottom <= innerHeight + 1), true);
   await page.keyboard.press("Tab");
-  assert.equal(await focus(frame), "title-toggle");
-  await page.keyboard.press("Enter");
-  assert.equal(await frame.getAttribute("#title-toggle", "aria-expanded"), "true");
+  assert.equal(await focus(frame), "copyGoal");
+  await page.keyboard.press("Escape");
+  assert.equal(await focus(frame), "more");
   await frame.evaluate(() => { document.documentElement.style.fontSize = ""; });
   await click(frame, "back");
   await native(frame, [], true);
@@ -4077,7 +4049,7 @@ test("S15 selection UI: long focus, large overview, lost access and short keyboa
   await frame.waitForSelector(".focus-hint");
   await matrix(host, frame, "pinned and denied", (s, lang, where) => assert.equal(s.percentage, lang === "zh" ? "数据不完整" : "Incomplete data", where));
   await act(frame, "focus-card");
-  await frame.waitForFunction(() => !document.querySelector("#goal-g .focus-tag"));
+  assert.equal(await frame.locator("#focus-card").count(), 0);
   t.diagnostic("3 S15 page scenes × 48 contexts and 320 × 180 at 24px");
 });
 
@@ -4127,8 +4099,8 @@ test("S15 render published HTML with packaged CSS: compact, narrow, regular and 
           }
           if (kind !== "unset") {
             expect(find("b").scrollWidth <= find("b").clientWidth && find("b").textContent === "50%", "score");
-          } else expect(find("b").textContent === (language === "zh" ? "未设置进度" : "Progress not set"), "state");
-          expect(!find(".rail"), "obsolete DOM progress bar");
+            expect(Math.abs(find(".rail div").getBoundingClientRect().width * 2 - rect.width) < 1, "bar");
+          } else expect(!find(".rail"), "false progress");
           if (kind === "long") expect(find("strong").textContent.startsWith("<img src=x>") &&
             find(".step").textContent.includes("<b>文字</b>"), "text");
           const stacked = innerWidth < 200 && innerHeight > 110;
@@ -4294,7 +4266,7 @@ test("S16 midnight across a month and zone switch use only dated one-off complet
   await native(frame, [{ ...old, status: "ready" }, b]);
   await waitText(frame, ".history-empty", "无可用记录");
   await frame.evaluate(() => Promise.all(Array.from({ length: 100 }, () => mockNt.notify())));
-  await frame.waitForFunction(() => document.querySelector("#history-range-all")?.hasAttribute("selected"));
+  await frame.waitForSelector("#history-range-all[aria-pressed=true]");
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
 });
 
@@ -4409,7 +4381,7 @@ async function prepareReview(form, scope) {
   await form.selectOption("#review-export-scope", scope);
   await form.evaluate(() => mockNt.confirm(true));
   await click(form, "review-export");
-  await form.waitForSelector("#review-download:not([disabled])");
+  await form.waitForSelector("#review-download:enabled");
 }
 async function openExport(form) {
   if (!await form.locator("#review-export-details").evaluate(details => details.open)) {
@@ -4623,7 +4595,7 @@ test("S17 scoped access loss before and after preparation invalidates export; re
   assert.equal(await form.isVisible("#review-download"), false);
   // The stale warning is immediate. The disabled scope is rebuilt only after
   // the separate read of the restricted board and its period note completes.
-  await form.waitForSelector("#review-export-scope:not([disabled])");
+  await form.waitForSelector("#review-export-scope:enabled");
   assert.equal(await form.inputValue("#review-export-scope"), "");
   assert.equal(await form.isVisible("#review-download"), false);
   assert.equal(await form.locator('#review-export-scope option[value="goal:g"]').count(), 0);
@@ -4631,7 +4603,7 @@ test("S17 scoped access loss before and after preparation invalidates export; re
   await waitText(form, "#review-goals", "3 次");
   await prepareReview(form, "all");
   await native(frame, [], true);
-  await form.waitForFunction(() => !document.querySelector("#review-download:not([disabled]):not([hidden])") && !document.querySelector("#review-goals").textContent.includes("3 次"));
+  await form.waitForFunction(() => !document.querySelector("#review-download:enabled:not([hidden])") && !document.querySelector("#review-goals").textContent.includes("3 次"));
   assert.equal(await page.evaluate(() => mockHost.saves.length), 0);
   await waitText(form, "#review-goals", "+75 页");
   await prepareReview(form, "all");
@@ -4754,10 +4726,7 @@ test("S17 layouts: Done entry, empty review, normal results, long notes and many
   await form.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
   await form.press("#review-note", "Tab");
   assert.equal(await focus(form), "review-step");
-  if (!await form.locator("#review-export-details").evaluate(details => details.open)) {
-    await form.click("#review-export-details > summary");
-  }
-  await form.evaluate(() => document.querySelector("#review-export-scope").scrollIntoView({ block: "center" }));
+  await form.locator("#review-export-scope").scrollIntoViewIfNeeded();
   assert.equal(await form.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
     document.querySelector("#review-export-scope").getBoundingClientRect().bottom <= innerHeight + 1), true);
   await form.evaluate(() => { document.documentElement.style.fontSize = ""; });
@@ -5019,11 +4988,8 @@ test("UX02 name-only on a short screen, straight to tracking, amount form and em
   await click(frame, "locateResult");
   assert.equal(await focus(frame), await frame.locator(".result").getAttribute("id"));
   await click(frame, "manageResults");
-  const manageMenu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.equal(manageMenu.at, "manageResults");
-  assert.deepEqual(manageMenu.options.map(option => option.label), ["添加子目标", "进度占比"]);
-  assert.equal(await frame.evaluate(() => mockNt.choose(null)), true);
-  await frame.waitForFunction(() => document.querySelector("#manageResults").getAttribute("aria-expanded") === "false");
+  assert.deepEqual(await frame.locator("#manageResults-menu button:visible").allTextContents(), ["添加子目标", "进度占比"]);
+  await frame.press("#weights", "Escape");
   assert.equal(await focus(frame), "manageResults");
 });
 
@@ -5032,11 +4998,8 @@ test("UX02 task choices, waiting, check-in source, ready task, access loss and r
   const { frame } = host;
   await primaryIs(frame, "addTask");
   await frame.press("#addTask", "Enter");
-  const taskMenu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.equal(taskMenu.at, "addTask");
-  assert.deepEqual(taskMenu.options.map(option => option.label), ["新建事项", "关联已有事项"]);
-  assert.equal(await frame.evaluate(() => mockNt.choose("createTask")), true);
-  const form = await host.openCreate();
+  assert.deepEqual(await frame.locator("#addTask-menu button:visible").allTextContents(), ["新建事项", "关联已有事项"]);
+  const form = await openCreate(host);
   await click(form, "create-cancel");
   await idle(frame);
   await native(frame, [b, repeated]);
@@ -5128,25 +5091,28 @@ test("UX02 menu keyboard, outside and host back dismiss before navigation, cance
   const { frame, page } = await numericHost(t);
   const before = await snapshot(frame);
   await frame.press("#more", "Enter");
-  const menu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.equal(menu.at, "more");
-  assert.equal(menu.value, undefined);
-  assert.deepEqual(menu.options.map(item => item.value),
+  assert.equal(await focus(frame), "edit");
+  assert.deepEqual(await frame.locator("#more-menu button:visible").evaluateAll(list => list.map(item => item.id)),
     ["edit", "focus-card", "copyGoal", "saveTemplate", "pause", "archive", "remove"]);
-  assert.equal(await frame.getAttribute("#more", "aria-expanded"), "true");
-  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
-  assert.equal(await frame.evaluate(() => mockNt.choose(null)), true);
-  await frame.waitForFunction(() => document.querySelector("#more").getAttribute("aria-expanded") === "false");
-  assert.equal(await focus(frame), "more");
-  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
-  assert.equal(await frame.evaluate(() => mockNt.writes), 0);
-  assert.deepEqual(await snapshot(frame), before);
-  await click(frame, "more");
-  await frame.evaluate(() => mockNt.confirm(false));
-  assert.equal(await frame.evaluate(() => mockNt.choose("remove")), true);
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 2);
+  for (const [key, id] of [["End", "remove"], ["ArrowDown", "edit"], ["ArrowUp", "remove"], ["Home", "edit"],
+    ["Tab", "focus-card"], ["Escape", "more"]]) {
+    await page.keyboard.press(key);
+    assert.equal(await focus(frame), id);
+  }
+  await frame.press("#more", "ArrowUp");
+  assert.equal(await focus(frame), "remove");
+  await page.keyboard.press("Enter");
   await idle(frame);
   assert.equal(await focus(frame), "more");
   assert.match(await frame.evaluate(() => mockNt.confirms.at(-1)), /无法撤销/);
+  await click(frame, "more");
+  await page.mouse.click(2, 2);
+  assert.equal(await focus(frame), "more");
+  assert.equal(await frame.isVisible("#more-menu"), false);
+  await click(frame, "more");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "more");
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
   assert.equal(await frame.evaluate(() => mockNt.writes), 0);
   assert.deepEqual(await snapshot(frame), before);
@@ -5183,7 +5149,7 @@ test("UX02 filtered list and native task return preserve scroll, filter and focu
     dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
   });
   await frame.waitForSelector("#open-t25:focus");
-  assert.equal(await frame.getAttribute("#tasks-doable", "aria-selected"), "true");
+  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
   assert.equal(await frame.evaluate(() => scrollY), detailY);
   await frame.evaluate(() => mockNt.back());
   assert.equal(await focus(frame), "goal-p24");
@@ -5460,7 +5426,6 @@ test("UX03 packaged guide: empty, ordinary, long, 100 links and restricted acros
   });
   await closeLink(host, menu, "link-cancel");
   await seedData(frame, { "goal:g": bare, ...Object.fromEntries(many.map(r => [`link:${r.id}`, rowLink(r.id, "action")])) });
-  await idle(frame);
   const edit = await open(host, "edit");
   await chooseMethod(edit, "tasks");
   await click(edit, "setup-all");
@@ -5604,7 +5569,7 @@ test("UI03 scene B: progress, record, trend and first recent value on the first 
   await frame.press("#history-toggle", "Enter");
   for (const range of [7, 30, 90, "all"]) {
     await click(frame, `history-range-${range}`);
-    assert.ok(await frame.locator(`#history-range-${range}`).evaluate(node => node.hasAttribute("selected")));
+    assert.equal(await frame.getAttribute(`#history-range-${range}`, "aria-pressed"), "true");
     assert.deepEqual(await historyDays(frame), range === 7 ? ["2026-12-29"] : ["2026-12-29", "2026-12-20"]);
   }
   await click(frame, "history-2026-12-29");
@@ -5696,14 +5661,14 @@ test("UI03 section items, host return and primary jump reveal content before foc
   assert.equal(await frame.getAttribute("#links-toggle", "aria-expanded"), "false");
   await click(frame, "viewTasks");
   assert.equal(await focus(frame), "linked-tasks");
-  assert.equal(await frame.getAttribute("#tasks-waiting", "aria-selected"), "true");
+  assert.equal(await frame.getAttribute("#tasks-waiting", "aria-pressed"), "true");
   await act(frame, "open-r");
   await frame.evaluate(() => {
     dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
     dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
   });
   await frame.waitForSelector("#open-r:focus");
-  assert.equal(await frame.getAttribute("#tasks-waiting", "aria-selected"), "true");
+  assert.equal(await frame.getAttribute("#tasks-waiting", "aria-pressed"), "true");
   await click(frame, "links-toggle");
   await native(frame, [], true);
   await primaryIs(frame, "retry");
@@ -5755,7 +5720,7 @@ test("UI03 mixed subgoals precede the next step, links, recent log and switchabl
   await native(frame, [b]);
   await primaryIs(frame, "locateResult");
   assert.equal(await frame.inputValue("#history-series"), "weigh");
-  assert.ok(await frame.locator("#history-range-all").evaluate(node => node.hasAttribute("selected")));
+  assert.equal(await frame.getAttribute("#history-range-all", "aria-pressed"), "true");
   assert.match(await frame.innerText(".history-source"), /75 kg.*ID · w/s);
   assert.equal(await writes(frame), 0);
 });
@@ -5778,7 +5743,7 @@ test("UI03 tasks and repeats show the next step, filters, then daily completions
   await link.waitForSelector("#current-link");
   await link.evaluate(() => mockNt.back());
   await idle(frame);
-  assert.equal(await frame.getAttribute("#tasks-ended", "aria-selected"), "true");
+  assert.equal(await frame.getAttribute("#tasks-ended", "aria-pressed"), "true");
   await click(frame, "back");
   await completions(frame, [completedOn("2027-01-02")]);
   await seedData(frame, { "goal:g": { ...simple, progress: weekCount }, "link:r": rowLink("r") });
@@ -5908,15 +5873,13 @@ test("UI02 scene A: measure regular weight and running cards at 390px", async t 
     assert.equal(await button.getAttribute("aria-label"), `${label} · ${title}`);
     assert.equal(await button.locator("nt-icon").getAttribute("name"), symbol);
     assert.equal(await frame.innerText(`#goal-${id} .percentage`), `${percent}%`);
-    assert.equal(await frame.locator(`#goal-${id} nt-progress`).getAttribute("value"), String(percent));
+    assert.equal(await frame.locator(`#goal-${id} .fill`).evaluate(node => node.style.width), `${percent}%`);
     assert.doesNotMatch(await frame.innerText(`#goal-${id}`), /手动记录|无截止日期/);
     const geometry = await button.evaluate(quick => {
       const tile = quick.previousElementSibling;
       const rect = selector => tile.querySelector(selector).getBoundingClientRect();
       const b = quick.getBoundingClientRect(), name = rect(".goal-name"), amount = rect(".tile-value");
-      const face = tile.getBoundingClientRect();
-      return { separate: tile.matches("button.tile") && b.left >= face.left && b.right <= face.right &&
-          b.top >= face.bottom - 0.5 && b.top >= name.bottom,
+      return { separate: tile.matches("button.tile") && b.left >= name.right && b.top <= name.top && b.bottom >= name.bottom,
         target: b.width >= 44 && b.height >= 44, aligned: Math.abs(amount.top - rect(".percentage").top) < 3,
         rail: rect(".track").height, ordered: name.bottom <= amount.top && amount.bottom <= rect(".track").top &&
           (!tile.querySelector(".period-tile") || rect(".track").bottom <= rect(".period-tile").top) };
@@ -5967,7 +5930,7 @@ test("UI02 one notice, real zero, missing data, weekly vs lifetime, weighted and
       assert.doesNotMatch(await face.innerText(), /%|0 \/ 0/);
     } else {
       assert.equal(await face.locator(".percentage").innerText(), `${percent}%`, id);
-      assert.equal(await face.locator("nt-progress").getAttribute("value"), String(percent), id);
+      assert.equal(await face.locator(".fill").evaluate(n => n.style.width), `${percent}%`, id);
     }
   };
   await check("plan", "muted", /未设置进度/, "circle");
@@ -5986,9 +5949,9 @@ test("UI02 one notice, real zero, missing data, weekly vs lifetime, weighted and
     const root = document.documentElement;
     root.style.setProperty("--nt-success", "#137957");
     root.style.setProperty("--nt-warn", "#a96301");
-    return ["zero", "near", "q", "met"].map(id => document.querySelector(`#goal-${id} nt-progress`).getAttribute("color") ?? "default");
+    return ["zero", "near", "q", "met"].map(id => getComputedStyle(document.querySelector(`#goal-${id} .fill`)).backgroundColor);
   });
-  assert.deepEqual(paints, ["default", "orange", "red", "green"]);
+  assert.deepEqual(paints, ["rgb(40, 91, 160)", "rgb(169, 99, 1)", "rgb(180, 33, 35)", "rgb(19, 121, 87)"]);
   await frame.press("#goal-met", "Tab");
   assert.equal(await focus(frame), "confirm-met");
   assert.ok(await frame.locator("#confirm-met").evaluate(b => b.matches(":focus-visible") && getComputedStyle(b).outlineStyle !== "none"));
@@ -6100,7 +6063,7 @@ test("UI01 scene A: measure first regular goal from the plugin viewport", async 
     assert.equal(await frame.isVisible("#toggle-steps"), layout !== "wide");
     assert.match(await frame.innerText(".focus-goal"), /含今天还剩 6 天.*读完 300 页.*120 \/ 300 页.*40%.*每天 30 页.*记录进度/s);
     assert.doesNotMatch(await frame.innerText(".focus-goal"), /手动记录|百分点/);
-    assert.equal(await frame.locator(".focus-goal nt-progress").getAttribute("value"), "40");
+    assert.equal(await frame.locator(".focus-goal .fill").evaluate(b => b.style.width), "40%");
   }
   assert.equal(await writes(frame), 0);
 });
@@ -6328,7 +6291,8 @@ test("UX04 panel order, same-day winner, focus deduplication, separate task and 
   assert.deepEqual(panelIds, expected);
   assert.deepEqual(await frame.locator(".up-next .step").evaluateAll(nodes => nodes.map(n => n.id.slice(5))), panelIds.filter(id => id !== "a"));
   assert.deepEqual(await frame.locator(".overview > *").evaluateAll(nodes => nodes.map(n => n.className || n.localName)),
-    ["header", "focus-goal", "up-next", "pair goal-list-heading", "grid"]);
+    ["header", "menu-shield", "focus-goal", "up-next", "pair goal-list-heading", "grid"]);
+  assert.equal(await frame.locator(".overview > .menu-shield[hidden] #goalReview").count(), 1);
   assert.deepEqual(await frame.locator(".overview > :visible").evaluateAll(nodes => nodes.map(n => n.className || n.localName)),
     ["header", "focus-goal", "up-next", "pair goal-list-heading", "grid"]);
   assert.equal(await frame.locator("#goal-a").count(), 1);
@@ -6574,7 +6538,7 @@ test("UX06 bilingual quick start: create a 300-page goal directly, log +20, then
     assert.ok(await form.isVisible("#templates"));
     await form.fill("#name", name);
     await chooseMethod(form, "sum");
-    for (const selector of ["#mode .method-face:has(.method-radio:checked) strong", "#templates"]) {
+    for (const selector of ["#mode input:checked + .method-face strong", "#templates"]) {
       assert.ok(guide.includes(await form.innerText(selector)), `${lang}: ${selector}`);
     }
     await form.fill("#target", "300");
@@ -6699,10 +6663,8 @@ async function overviewReview(host) {
   const { frame } = host;
   if (await frame.locator("#overview-more").count()) {
     await frame.press("#overview-more", "Enter");
-    const menu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-    assert.equal(menu.at, "overview-more");
-    assert.deepEqual(menu.options.map(option => option.value), ["goalReview"]);
-    assert.equal(await frame.evaluate(() => mockNt.choose("goalReview")), true);
+    assert.equal(await focus(frame), "goalReview");
+    await frame.press("#goalReview", "Enter");
   } else await frame.press("#goalReview-wide", "Enter");
   const form = await host.openReview();
   await checkPeriod(form, reviewWeek.from, reviewWeek.to);
@@ -6717,7 +6679,7 @@ test("UX06 name only → set up tracking → link → task completion → confir
   await saveForm(host, create);
   const setup = await open(host, "setProgress");
   await chooseMethod(setup, "tasks");
-  assert.equal(await setup.innerText("#mode .method-face:has(.method-radio:checked) strong"), "完成事项");
+  assert.equal(await setup.innerText("#mode input:checked + .method-face strong"), "完成事项");
   await saveForm(host, setup);
   await primaryIs(frame, "addTask");
   await native(frame, [nativeRow("a", "ready")]);
@@ -6732,9 +6694,8 @@ test("UX06 name only → set up tracking → link → task completion → confir
   await act(frame, "complete", true);
   await primaryIs(frame, "viewSummary");
   await act(frame, "back");
-  await click(frame, "overview-more");
-  assert.equal(await frame.evaluate(() => mockNt.choose(null)), true);
-  await frame.waitForFunction(() => document.querySelector("#overview-more").getAttribute("aria-expanded") === "false");
+  await frame.press("#overview-more", "ArrowDown");
+  await page.keyboard.press("Escape");
   assert.equal(await focus(frame), "overview-more");
   const review = await overviewReview(host);
   await waitText(review, "#review-goals", "交书评");
@@ -6840,8 +6801,7 @@ test("UX06 bilingual tracking, role, panel, trend and review labels agree and pr
     await waitText(frame, ".task-row", count);
     const link = await host.openMenu("b");
     await link.waitForSelector("#link-role");
-    assert.deepEqual(await link.locator("nt-select#link-role").evaluate(node => [...node.children]
-      .filter(child => child.tagName === "OPTION").map(child => child.textContent)), [count, only]);
+    assert.deepEqual(await link.locator("#link-role option").allTextContents(), [count, only]);
     await closeLink(host, link, "link-cancel");
     const task = await host.openDetail("b");
     await waitText(task, ".detail-basis", count);
@@ -6929,7 +6889,7 @@ test("UI04 native radio navigation, bilingual names and direct fields; selection
     assert.equal(await focus(form), `method-${kind}`);
     assert.equal(await selectedMethod(form), kind);
     assert.equal(await form.locator("#mode :checked").count(), 1);
-    assert.ok(await form.evaluate(() => getComputedStyle(document.activeElement.closest(".method-face")).outlineStyle !== "none"));
+    assert.ok(await form.evaluate(() => getComputedStyle(document.activeElement.nextElementSibling).outlineStyle !== "none"));
     assert.deepEqual(await form.locator("#counting select:visible,#measurement input:visible,#period-fields :is(input,select):visible")
       .evaluateAll(nodes => nodes.map(n => n.id)), fields);
     await host.page.keyboard.press("Enter");
@@ -7198,11 +7158,11 @@ test("UI05 saved entry shows verified feedback, synchronized progress motion, un
     window.__motion = [];
     new MutationObserver(() => {
       const text = document.querySelector(".score-panel .percentage")?.textContent;
-      const fill = document.querySelector(".score-panel nt-progress")?.getAttribute("value");
+      const fill = document.querySelector(".score-panel .track .fill")?.style.width;
       if (text && fill && (window.__motion.at(-1)?.[0] !== text || window.__motion.at(-1)?.[1] !== fill)) {
         window.__motion.push([text, fill]);
       }
-    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style", "value"] });
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style"] });
   });
   const cancelled = await logForm(host);
   await cancelled.fill("#entry-value", "20");
@@ -7220,8 +7180,8 @@ test("UI05 saved entry shows verified feedback, synchronized progress motion, un
   assert.equal(await focus(frame), "logEntry");
   const samples = await frame.evaluate(() => window.__motion);
   assert.ok(samples.some(([text, fill]) => text !== "40%" && text !== "47%" &&
-    text === `${Math.round(Number(fill))}%`), JSON.stringify(samples));
-  assert.ok(samples.every(([text, fill]) => text === `${Math.round(Number(fill))}%`), JSON.stringify(samples));
+    text === `${Math.round(parseFloat(fill))}%`), JSON.stringify(samples));
+  assert.ok(samples.every(([text, fill]) => text === `${Math.round(parseFloat(fill))}%`), JSON.stringify(samples));
   const [key, added] = Object.entries(await snapshot(frame)).find(([k, row]) => k.startsWith("entry:q:") && row.id !== "start");
   assert.equal(added.value, 20);
   assert.equal(added.revoked, false);
@@ -7539,12 +7499,7 @@ test("UI07 wide empty state opens review directly; narrow keeps More and only on
   await frame.waitForSelector("#overview-more");
   assert.equal(await frame.locator("#goalReview-wide,#goal-filter-wide").count(), 0);
   await click(frame, "overview-more");
-  const menu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.equal(menu.at, "overview-more");
-  assert.deepEqual(menu.options.map(option => option.value), ["goalReview"]);
-  assert.equal(await frame.evaluate(() => mockNt.choose(null)), true);
-  await frame.waitForFunction(() => document.querySelector("#overview-more").getAttribute("aria-expanded") === "false");
-  assert.equal(await focus(frame), "overview-more");
+  assert.equal(await focus(frame), "goalReview");
 });
 
 test("UI07 wide radios show four counted states, preserve choice and focus across widths, and hide focus/recommendations outside Active", async t => {
@@ -7616,10 +7571,7 @@ test("UI07 wide direct review and narrow More review read and write the same per
   await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
   await frame.waitForSelector("#overview-more");
   await click(frame, "overview-more");
-  const menu = await frame.evaluate(() => mockNt.pendingMenus.at(-1));
-  assert.equal(menu.at, "overview-more");
-  assert.deepEqual(menu.options.map(option => option.value), ["goalReview"]);
-  assert.equal(await frame.evaluate(() => mockNt.choose("goalReview")), true);
+  await frame.press("#goalReview", "Enter");
   review = await host.openReview();
   await waitText(review, "#review-range", reviewWeek.from);
   await review.waitForFunction(text => document.querySelector("#review-note").value === text, weeklyNote.note);

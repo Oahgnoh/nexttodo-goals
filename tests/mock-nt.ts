@@ -2,7 +2,7 @@ import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, Ta
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
 type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "folder" | "user" | "item">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close" | "go" | "choose">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
 type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" | "go" | "badges.set" |
@@ -23,12 +23,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   const signals = new Map<string, Set<() => void>>();
   let cardsEnabled = true;
   const backs: Array<() => void> = [];
-  const menus: Array<{
-    options: Array<{ value: string; label: string }>;
-    value: string | undefined;
-    at: string;
-    resolve: (value: string | null) => void;
-  }> = [];
   const unexpected: string[] = [], toasts: string[] = [], confirms: string[] = [], opened: string[] = [];
   let confirmed = false, date: string | null = null, time: string | null = null;
   let look: Awaited<ReturnType<MockUi["pickLook"]>> = null;
@@ -84,12 +78,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     async pickDate() { const answer = date; date = null; return answer; },
     async pickTime({ at }) { if (!(at instanceof Element)) return forbidden("ui.pickTime.at"); const answer = time; time = null; return answer; },
     async pickLook() { const answer = look; look = null; return answer; },
-    async choose(options, how) {
-      if (!(how?.at instanceof Element)) return forbidden("ui.choose.at");
-      return new Promise<string | null>(resolve => {
-        menus.push({ options: options.map(option => ({ ...option })), value: how.value, at: how.at.id, resolve });
-      });
-    },
     pickTask: () => call<TaskId | null>("pickTask"),
     pickFolder: () => call<FolderId | null>("pickFolder"),
     open(id) { opened.push(id); return call("open", id); },
@@ -168,18 +156,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     get listeners() { return { context: contexts.size, data: changes.size, back: backs.length }; },
     get deletionListeners() { return deletions.size; },
     get nativeListeners() { return [...signals.values()].reduce((n, listeners) => n + listeners.size, deletions.size); },
-    get pendingMenus() {
-      return menus.map(menu => ({ options: menu.options, value: menu.value, at: menu.at }));
-    },
-    async choose(value: string | null) {
-      const menu = menus.shift();
-      if (!menu) return false;
-      menu.resolve(value);
-      await Promise.resolve();
-      await Promise.resolve();
-      if (!value) document.getElementById(menu.at)?.focus({ preventScroll: true });
-      return true;
-    },
     cardsEnabled(enabled: boolean) { cardsEnabled = enabled; },
     confirm(answer: boolean) { confirmed = answer; },
     pickDate(answer: string | null) { date = answer; },
@@ -244,7 +220,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     :root[data-nt-theme=paper] { --nt-radius: 4px; --nt-radius-button: 6px; --nt-card-edge: 0 0 0 1px var(--nt-outline-variant); }
     :root[data-nt-theme=glass] { --nt-card-backdrop: blur(12px); --nt-group: color-mix(in srgb,var(--nt-surface) 68%,transparent); }
     body { margin: 0; } * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
     input, textarea { min-width: 0; max-width: 100%; min-height: 48px; padding: 0 14px; font: inherit;
       color: var(--nt-text); background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small); }
     textarea { padding-block: 10px; }
@@ -277,7 +252,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       div { position:relative; overflow:clip; background:var(--nt-group); border-radius:var(--nt-radius);
         box-shadow:var(--nt-card-edge); backdrop-filter:var(--nt-card-backdrop) }
     </style><div><slot></slot></div><slot name="note"></slot>`);
-  const keyedButtons = new WeakSet<HTMLElement>();
   component("nt-button", `
     <style>
       :host { display:inline-flex }
@@ -287,21 +261,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       :host([variant=tonal]) button { color:var(--nt-on-primary-container); background:var(--nt-primary-container) }
       :host(:is([variant=text],[variant=danger])) button { padding:0 14px; color:var(--nt-primary); background:none }
       :host([variant=danger]) button { color:var(--nt-error) } button:disabled { opacity:.45 }
-    </style><button tabindex="-1"><slot></slot></button>`, ["disabled", "aria-label"], (host, root) => {
-      const button = root.querySelector("button")!;
-      button.disabled = host.hasAttribute("disabled");
-      const label = host.getAttribute("aria-label");
-      if (label) button.setAttribute("aria-label", label);
-      else button.removeAttribute("aria-label");
-      host.tabIndex = host.hasAttribute("disabled") ? -1 : 0;
-      if (!keyedButtons.has(host)) {
-        keyedButtons.add(host);
-        host.addEventListener("keydown", event => {
-          if (host.hasAttribute("disabled") || (event.key !== "Enter" && event.key !== " ")) return;
-          event.preventDefault();
-          host.click();
-        });
-      }
+    </style><button><slot></slot></button>`, ["disabled"], (host, root) => {
+      root.querySelector("button")!.disabled = host.hasAttribute("disabled");
     });
   for (const name of ["nt-icon", "nt-glyph"]) {
     component(name, `<style>:host { display:inline-flex; vertical-align:middle }</style><span></span>`, ["size"], (host, root) => {
@@ -309,211 +270,4 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       icon.style.width = icon.style.height = `${Number(host.getAttribute("size")) || 20}px`;
     });
   }
-
-  // Option children live in the light DOM for host components. Mirror them into
-  // the shadow control so plugin code can use the documented value / change and
-  // disabled contracts just as it does in NextTodo.
-  const optionsOf = (host: HTMLElement) => [...host.children].filter(child => child.tagName === "OPTION") as HTMLOptionElement[];
-
-  class MockSelect extends HTMLElement {
-    static observedAttributes = ["value", "disabled"];
-    private select: HTMLSelectElement;
-    private syncing = false;
-    constructor() {
-      super();
-      const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = `<style>
-        :host { display:inline-flex; min-width:0; max-width:100%; vertical-align:middle }
-        select { min-width:0; width:100%; min-height:44px; padding:0 12px; font:inherit; color:var(--nt-text);
-          background:var(--nt-group); border:1px solid var(--nt-outline-variant); border-radius:var(--nt-radius-small) }
-      </style><select tabindex="-1"></select>`;
-      this.select = root.querySelector("select")!;
-      this.select.addEventListener("change", () => {
-        this.setAttribute("value", this.select.value);
-        this.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
-    connectedCallback() {
-      this.sync();
-      if (this.id) this.select.id = this.id;
-      if (!this.hasAttribute("tabindex")) this.tabIndex = 0;
-    }
-    get value() { this.sync(); return this.select.value; }
-    set value(value: string) {
-      this.sync();
-      this.select.value = value ?? "";
-      if (this.getAttribute("value") !== this.select.value) this.setAttribute("value", this.select.value);
-    }
-    get disabled() { return this.hasAttribute("disabled"); }
-    set disabled(value: boolean) { this.toggleAttribute("disabled", !!value); }
-    attributeChangedCallback(name: string) {
-      if (name === "disabled") {
-        this.select.disabled = this.disabled;
-        if (this.disabled) this.removeAttribute("tabindex");
-        else if (!this.hasAttribute("tabindex")) this.tabIndex = 0;
-      }
-      else if (name === "value" && !this.syncing) this.sync();
-    }
-    private sync() {
-      if (!this.select || this.syncing) return;
-      this.syncing = true;
-      const options = optionsOf(this);
-      const key = options.map(option => `${option.value}\u0000${option.textContent}\u0000${option.disabled}\u0000${option.selected}`).join("\u0001");
-      if (key !== (this.select.dataset.sync ?? "")) {
-        const previous = this.select.value;
-        const remembered = this.getAttribute("value");
-        const chosen = options.some(option => option.value === previous) ? previous
-          : remembered !== null && options.some(option => option.value === remembered) ? remembered
-          : options.find(option => option.selected)?.value ?? options[0]?.value ?? "";
-        this.select.replaceChildren(...options.map(option => {
-          const copy = document.createElement("option");
-          copy.value = option.value;
-          copy.textContent = option.textContent;
-          copy.disabled = option.disabled;
-          return copy;
-        }));
-        this.select.value = chosen;
-        this.select.dataset.sync = key;
-      }
-      this.select.disabled = this.disabled;
-      this.syncing = false;
-    }
-  }
-  customElements.define("nt-select", MockSelect);
-
-  class MockSegmented extends HTMLElement {
-    static observedAttributes = ["value", "disabled"];
-    private current = "";
-    private rendering = false;
-    constructor() {
-      super();
-      const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = `<style>
-        :host { display:inline-flex; max-width:100%; min-width:0 }
-        .track { display:flex; max-width:100%; padding:3px; gap:2px; background:var(--nt-surface-high);
-          border-radius:var(--nt-radius-button) }
-        ::slotted(option) { appearance:none; flex:1 1 0; min-width:0; min-height:36px; padding:6px 12px;
-          display:inline-flex; align-items:center; justify-content:center; text-align:center; white-space:nowrap;
-          overflow:hidden; text-overflow:ellipsis; font:inherit; font-size:14px; color:var(--nt-text-variant); cursor:pointer }
-        ::slotted(option[aria-selected=true]) { background:var(--nt-primary-container); color:var(--nt-on-primary-container); font-weight:600 }
-        :host([disabled]) ::slotted(option) { cursor:default; opacity:.5 }
-      </style><div class="track" role="group"><slot></slot></div>`;
-      this.addEventListener("click", event => {
-        const target = event.target instanceof Element ? event.target.closest("option") : null;
-        if (!target || !this.contains(target) || this.hasAttribute("disabled")) return;
-        this.value = (target as HTMLOptionElement).value;
-        this.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
-    connectedCallback() {
-      this.sync();
-      if (!this.hasAttribute("role")) this.setAttribute("role", "group");
-      if (!this.hasAttribute("tabindex") && !this.hasAttribute("disabled")) this.setAttribute("tabindex", "0");
-    }
-    get value() { this.sync(); return this.current; }
-    set value(value: string) {
-      this.sync();
-      const options = optionsOf(this);
-      const next = options.some(option => option.value === value) ? value : "";
-      this.current = next;
-      this.render(options);
-      if (this.getAttribute("value") !== next) this.setAttribute("value", next);
-    }
-    attributeChangedCallback(name: string) {
-      if (this.rendering) return;
-      if (name === "value") {
-        const options = optionsOf(this);
-        const wanted = this.getAttribute("value") ?? "";
-        if (options.some(option => option.value === wanted)) {
-          this.current = wanted;
-          this.render(options);
-        }
-      }
-    }
-    private render(options: HTMLOptionElement[]) {
-      this.rendering = true;
-      for (const option of options) {
-        if (option.value === this.current) option.setAttribute("aria-selected", "true");
-        else option.removeAttribute("aria-selected");
-      }
-      this.rendering = false;
-    }
-    private sync() {
-      if (this.rendering) return;
-      const options = optionsOf(this);
-      let next = this.current;
-      if (!options.some(option => option.value === next)) {
-        const wanted = this.getAttribute("value");
-        next = wanted !== null && options.some(option => option.value === wanted) ? wanted
-          : options.find(option => option.selected || option.hasAttribute("selected"))?.value ?? options[0]?.value ?? "";
-      }
-      this.current = next;
-      this.render(options);
-    }
-  }
-  customElements.define("nt-segmented", MockSegmented);
-
-  component("nt-progress", `
-    <style>
-      :host { display:block; height:6px; overflow:hidden; border-radius:999px; background:var(--nt-surface-high) }
-      div { height:100%; width:var(--mock-progress, 0%); border-radius:inherit; background:var(--nt-primary); transition:width .2s }
-    </style><div></div>`, ["value", "max"], (host, root) => {
-      const max = Number(host.getAttribute("max")) || 1;
-      const value = Math.max(0, Math.min(max, Number(host.getAttribute("value")) || 0));
-      root.querySelector<HTMLElement>("div")!.style.setProperty("--mock-progress", `${value / max * 100}%`);
-    });
-
-  class MockChip extends HTMLElement {
-    static observedAttributes = ["disabled", "selected", "role"];
-    constructor() {
-      super();
-      const root = this.attachShadow({ mode: "open" });
-      root.innerHTML = `<style>
-        :host { display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:0 12px;
-          border-radius:var(--nt-radius-button); color:var(--nt-text-variant); background:var(--nt-surface-high);
-          font-size:14px; cursor:pointer; user-select:none; outline-offset:2px }
-        :host([selected]) { color:var(--nt-on-primary-container); background:var(--nt-primary-container); font-weight:600 }
-        :host([disabled]) { opacity:.45; cursor:default }
-        :host(:focus-visible) { outline:2px solid var(--nt-primary) }
-      </style><slot></slot>`;
-      this.addEventListener("keydown", event => {
-        if (event.defaultPrevented || this.hasAttribute("disabled") || this.getAttribute("role") === "checkbox") return;
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        this.click();
-      });
-    }
-    connectedCallback() { this.reflect(); }
-    attributeChangedCallback() { this.reflect(); }
-    private reflect() {
-      if (this.hasAttribute("disabled")) this.removeAttribute("tabindex");
-      else if (!this.hasAttribute("tabindex") && this.getAttribute("role") !== "checkbox") this.tabIndex = 0;
-    }
-  }
-  customElements.define("nt-chip", MockChip);
-
-  component("nt-badge", `
-    <style>
-      :host { display:inline-flex; align-items:center; min-height:22px; padding:0 8px; border-radius:999px;
-        font-size:12px; font-weight:600; color:var(--nt-text-variant); background:var(--nt-surface-high) }
-    </style><slot></slot>`);
-
-  const keyedRows = new WeakSet<HTMLElement>();
-  component("nt-row", `
-    <style>
-      :host { display:flex; align-items:center; gap:12px; min-height:56px; padding:10px 0; position:relative }
-      :host([clickable]) { cursor:pointer }
-      .copy { display:flex; flex-direction:column; gap:2px; flex:1 1 auto; min-width:0 }
-      ::slotted([slot=sub]) { display:block; color:var(--nt-text-variant); font-size:.86rem; overflow-wrap:anywhere }
-      ::slotted([slot=end]) { flex:none; margin-inline-start:auto }
-    </style><div class="copy"><slot></slot><slot name="sub"></slot></div><slot name="end"></slot>`, [], host => {
-      if (keyedRows.has(host)) return;
-      keyedRows.add(host);
-      host.addEventListener("keydown", event => {
-        if (!host.hasAttribute("clickable") || (event.key !== "Enter" && event.key !== " ")) return;
-        event.preventDefault();
-        host.click();
-      });
-    });
-
 }

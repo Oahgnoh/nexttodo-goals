@@ -11,32 +11,24 @@
       <p id="template-hint" class="basis"></p>
       <p id="template-invalid" class="alert" hidden></p>
       <div id="template-library" hidden>
-        <nt-card>
-          <div class="template-panel">
-            <label for="template-list" id="library-label"></label>
-            <nt-select id="template-list" aria-label=""></nt-select>
-            <nt-button id="template-delete" variant="danger"></nt-button>
-          </div>
-        </nt-card>
+        <label for="template-list" id="library-label"></label>
+        <select id="template-list"></select>
+        <nt-button id="template-delete" variant="danger"></nt-button>
       </div>
       <div id="template-fields" hidden>
-        <nt-card>
-          <div class="template-panel">
-            <label for="copy-name" id="copy-label"></label>
-            <input id="copy-name" autocomplete="off" />
-            <div id="date-policy" hidden>
-              <label for="copy-dates" id="dates-label"></label>
-              <nt-select id="copy-dates" aria-label=""><option value="shift"></option><option value="clear"></option></nt-select>
-              <div id="date-shift">
-                <label for="copy-date" id="date-label"></label>
-                <div class="input-line">
-                  <input id="copy-date" autocomplete="off" placeholder="YYYY-MM-DD" />
-                  <nt-button id="template-pick" variant="text" aria-label=""><nt-icon name="calendar" size="18"></nt-icon></nt-button>
-                </div>
-              </div>
+        <label for="copy-name" id="copy-label"></label>
+        <input id="copy-name" autocomplete="off" />
+        <div id="date-policy" hidden>
+          <label for="copy-dates" id="dates-label"></label>
+          <select id="copy-dates"><option value="shift"></option><option value="clear"></option></select>
+          <div id="date-shift">
+            <label for="copy-date" id="date-label"></label>
+            <div class="input-line">
+              <input id="copy-date" autocomplete="off" placeholder="YYYY-MM-DD" />
+              <button id="template-pick" type="button"><nt-icon name="calendar" size="20"></nt-icon></button>
             </div>
           </div>
-        </nt-card>
+        </div>
         <section id="copy-preview" aria-live="polite"></section>
       </div>
       <footer>

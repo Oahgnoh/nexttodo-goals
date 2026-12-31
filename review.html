@@ -9,71 +9,65 @@
     <main id="review">
       <header>
         <h1 data-label="title"></h1>
-        <nt-button id="review-current" variant="text" data-label="current"></nt-button>
+        <button id="review-current" data-label="current"></button>
       </header>
-      <nt-segmented id="review-units" class="units" value="week">
-        <option id="review-week" value="week" data-label="week" selected></option>
-        <option id="review-month" value="month" data-label="month"></option>
-        <option id="review-year" value="year" data-label="year"></option>
-      </nt-segmented>
+      <div class="units" role="group">
+        <button id="review-week" data-label="week"></button>
+        <button id="review-month" data-label="month"></button>
+        <button id="review-year" data-label="year"></button>
+      </div>
       <nav>
-        <nt-button id="review-prev" variant="text"><nt-icon name="chevron-left" aria-hidden="true"></nt-icon></nt-button>
-        <nt-button id="review-date" variant="text"><span id="review-range"></span></nt-button>
-        <nt-button id="review-next" variant="text"><nt-icon name="chevron-right" aria-hidden="true"></nt-icon></nt-button>
+        <button id="review-prev"><nt-icon name="chevron-left" aria-hidden="true"></nt-icon></button>
+        <button id="review-date"><span id="review-range"></span></button>
+        <button id="review-next"><nt-icon name="chevron-right" aria-hidden="true"></nt-icon></button>
       </nav>
       <p id="review-calendar" class="subtle"></p>
       <p id="review-warning" role="alert"></p>
-      <nt-card class="stats-card"><div id="review-stats" aria-live="polite"></div></nt-card>
-      <nt-card class="panel">
-        <section class="activity" aria-labelledby="activity-title">
-          <div class="section-title">
-            <h2 id="activity-title" data-label="activity"></h2>
-            <span id="review-activity-range" class="subtle"></span>
-          </div>
-          <p class="subtle" data-label="activityHelp"></p>
-          <div id="activity-chart"></div>
-          <nt-empty id="activity-empty" icon="calendar" hidden></nt-empty>
-          <p id="activity-detail" role="status"></p>
-        </section>
-      </nt-card>
+      <div id="review-stats" aria-live="polite"></div>
+      <section class="activity" aria-labelledby="activity-title">
+        <div class="section-title">
+          <h2 id="activity-title" data-label="activity"></h2>
+          <span id="review-activity-range" class="subtle"></span>
+        </div>
+        <p class="subtle" data-label="activityHelp"></p>
+        <div id="activity-chart"></div>
+        <p id="activity-empty" class="subtle" hidden></p>
+        <p id="activity-detail" role="status"></p>
+      </section>
       <section class="progress" aria-labelledby="review-goals-title">
         <h2 id="review-goals-title" data-label="records"></h2>
         <div id="review-goals"></div>
-        <nt-button id="review-more" variant="text" data-label="more" hidden></nt-button>
+        <button id="review-more" data-label="more" hidden></button>
         <details id="review-basis-details" class="rules">
           <summary data-label="basisTitle"></summary>
           <p id="review-basis" class="subtle"></p>
         </details>
       </section>
-      <nt-card class="panel">
-        <section class="journal">
-          <h2 data-label="journal"></h2>
-          <label for="review-note"></label>
-          <textarea id="review-note" rows="3" disabled></textarea>
-          <label for="review-step"></label>
-          <textarea id="review-step" rows="2" disabled></textarea>
-          <div class="buttons">
-            <nt-button id="review-reload" variant="text" data-label="reload"></nt-button>
-            <nt-button id="review-save" data-label="save" disabled></nt-button>
-          </div>
-        </section>
-      </nt-card>
+      <section class="journal">
+        <h2 data-label="journal"></h2>
+        <label for="review-note"></label>
+        <textarea id="review-note" rows="3" disabled></textarea>
+        <label for="review-step"></label>
+        <textarea id="review-step" rows="2" disabled></textarea>
+        <div class="buttons">
+          <button id="review-reload" data-label="reload"></button>
+          <button id="review-save" data-label="save" class="primary" disabled></button>
+        </div>
+      </section>
       <p id="review-message" role="status"></p>
-      <nt-card class="panel export-card">
-        <details id="review-export-details" class="export">
-          <summary data-label="exportTitle"></summary>
-          <div class="export-body">
-            <label id="review-export-scope-label" for="review-export-scope" data-label="scope"></label>
-            <nt-select id="review-export-scope" aria-labelledby="review-export-scope-label" disabled></nt-select>
-            <p class="subtle" data-label="privacy"></p>
-            <div class="buttons">
-              <nt-button id="review-export" variant="text" data-label="prepare" disabled tabindex="-1"></nt-button>
-              <nt-button id="review-download" data-label="download" hidden tabindex="-1"></nt-button>
-            </div>
+      <details id="review-export-details" class="export">
+        <summary data-label="exportTitle"></summary>
+        <div class="export-body">
+          <label for="review-export-scope" data-label="scope"></label>
+          <select id="review-export-scope" disabled></select>
+          <p class="subtle" data-label="privacy"></p>
+          <div class="buttons">
+            <button id="review-export" data-label="prepare" disabled></button>
+            <button id="review-download" class="primary" data-label="download" hidden></button>
           </div>
-        </details>
-      </nt-card>
-      <nt-button id="review-close" variant="text" data-label="close"></nt-button>
+        </div>
+      </details>
+      <button id="review-close" data-label="close"></button>
     </main>
     <script type="module" src="/src/review-form.ts"></script>
   </body>

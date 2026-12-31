@@ -328,52 +328,6 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => errors.push(request.url()));
-  // NextTodo's native controls expose value/change on the custom element host,
-  // while Playwright's input helpers only accept intrinsic form controls.
-  // Adapt only those native controls here; ordinary inputs keep native checks.
-  const enhancedFrames = new WeakSet();
-  function enhance(frame) {
-    if (!frame || enhancedFrames.has(frame)) return frame;
-    enhancedFrames.add(frame);
-    const nativeInputValue = frame.inputValue.bind(frame);
-    const nativeSelectOption = frame.selectOption.bind(frame);
-    const nativeIsDisabled = frame.isDisabled.bind(frame);
-    const custom = selector => frame.locator(selector).first().evaluate(node => node.matches("nt-select, nt-segmented")).catch(() => false);
-    frame.inputValue = async (selector, options) => {
-      if (await custom(selector)) {
-        return frame.locator(selector).first().evaluate(node => node.value);
-      }
-      return nativeInputValue(selector, options);
-    };
-    frame.selectOption = async (selector, values, options) => {
-      if (await custom(selector)) {
-        const requested = Array.isArray(values) ? values : [values];
-        if (!requested.length) return [];
-        const wanted = requested.map(value => typeof value === "string" ? value : value.value);
-        const picked = await frame.locator(selector).first().evaluate((node, wanted) => {
-          if (node.hasAttribute("disabled")) return { error: "disabled" };
-          const options = [...node.children].filter(child => child.tagName === "OPTION");
-          const selected = wanted.map(value => options.find(option => option.value === value));
-          if (selected.some(option => !option)) return { error: "missing" };
-          if (selected.some(option => option.disabled)) return { error: "option disabled" };
-          node.value = selected.at(-1).value;
-          node.dispatchEvent(new Event("change", { bubbles: true }));
-          return { value: node.value };
-        }, wanted);
-        if (picked.error) throw new Error(`Cannot select ${wanted.join(", ")} in ${selector}: ${picked.error}`);
-        return wanted;
-      }
-      return nativeSelectOption(selector, values, options);
-    };
-    frame.isDisabled = async (selector, options) => {
-      const nativeControl = await frame.locator(selector).first().evaluate(node => node.matches("nt-select, nt-segmented, nt-button")).catch(() => false);
-      if (nativeControl) {
-        return frame.locator(selector).first().evaluate(node => node.hasAttribute("disabled"));
-      }
-      return nativeIsDisabled(selector, options);
-    };
-    return frame;
-  }
   // Reopening a named dialog or reloading Goals can briefly leave two frames
   // with the same name in Playwright. Resolve through the attached DOM instead.
   async function ready(name) {
@@ -381,7 +335,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     const frame = await root.ownerFrame();
     await root.dispose();
     await frame.waitForFunction(() => !!window.mockNt && document.readyState === "complete", null, { timeout: 5000 });
-    return enhance(frame);
+    return frame;
   }
   async function dialog(name) {
     await page.waitForFunction(id => window.mockHost.editor?.frame.name === id, name, { timeout: 5000 });
@@ -420,8 +374,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, entryHtm
     closeDetail: () => page.evaluate(() => window.mockHost.closeDetail()),
     async openBackground() {
       await page.evaluate(() => window.mockHost.openBackground());
-      const background = await (await page.locator('iframe[name="background"]').elementHandle()).contentFrame();
-      return enhance(background);
+      return (await page.locator('iframe[name="background"]').elementHandle()).contentFrame();
     },
     async openMenu(taskId) {
       await page.evaluate(id => window.mockHost.openMenu(id), taskId);

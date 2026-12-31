@@ -7,12 +7,11 @@ import "./link-form.css";
 
 type Place = Pick<Link, "goalId" | "resultId">;
 type Destination = Place & Pick<Link, "role">;
-type Select = HTMLElement & { value: string };
 const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
-const goal = document.querySelector<Select>("#link-goal")!;
-const result = document.querySelector<Select>("#link-result")!;
-const role = document.querySelector<Select>("#link-role")!;
+const goal = document.querySelector<HTMLSelectElement>("#link-goal")!;
+const result = document.querySelector<HTMLSelectElement>("#link-result")!;
+const role = document.querySelector<HTMLSelectElement>("#link-role")!;
 const save = node("link-save"), remove = node("unlink"), cancel = node("link-cancel"), retry = node("link-retry");
 const request = linkRequest();
 const guide = new TaskGuide(node("link-help"), render);
@@ -62,18 +61,14 @@ function text(id: string, value = "") {
   element.hidden = !value;
 }
 
-function showSelect(control: Select, show: boolean) {
+function showSelect(control: HTMLSelectElement, show: boolean) {
   control.hidden = !show;
-  const label = main.querySelector<HTMLElement>(`label[for="${control.id}"]`);
-  if (label) label.hidden = !show;
+  control.labels![0].hidden = !show;
 }
 
 function render() {
   document.title = t.title;
   for (const label of main.querySelectorAll<HTMLElement>("[data-text]")) label.textContent = t[label.dataset.text as LinkText];
-  for (const control of [goal, result, role]) {
-    control.setAttribute("aria-label", t[control.dataset.ariaLabel as LinkText]);
-  }
   cancel.textContent = saved ? t.close : t.cancel;
   save.textContent = pending ? t.saving : t.save;
   destination = undefined;
@@ -130,16 +125,16 @@ function render() {
   goal.replaceChildren(new Option(t.choose, ""), ...choices.map(g =>
     new Option(g.status === "paused" ? `${g.name} · ${t.paused}` : g.name, g.id)));
   goal.value = selectable ? place.goalId : "";
-  goal.toggleAttribute("disabled", pending);
+  goal.disabled = pending;
   showSelect(result, selectable && owner.progress?.kind === "results");
   result.replaceChildren(new Option(t.root, ""), ...rows.map(row => new Option(row.title, row.id)));
   if (place.resultId !== null && !child) {
     const missing = new Option(t.missingResult, place.resultId);
     missing.disabled = true;
-    result.append(missing);
+    result.add(missing);
   }
   result.value = place.resultId ?? "";
-  result.toggleAttribute("disabled", pending);
+  result.disabled = pending;
   showSelect(role, ready);
   node("link-preview").hidden = !ready;
   text("link-help");
@@ -156,11 +151,11 @@ function render() {
   const countable = ended || (canCount(owner, child, task) && (frequency || task.status !== "dropped" ||
     (original?.role === "count" && slot(original) === slot(place))));
   showSelect(role, countable);
-  role.replaceChildren(...(countable ? [new Option(t.count, "count"), new Option(t.action, "action")] :
-    [new Option(t.action, "action")]));
+  role.replaceChildren(new Option(t.action, "action"));
+  if (countable) role.add(new Option(t.count, "count"), 0);
   const selected = countable ? roles.get(slot(place)) ?? "count" : "action";
   role.value = selected;
-  role.toggleAttribute("disabled", pending || !countable);
+  role.disabled = pending || !countable;
   if (first) {
     guide.show(owner, data, pending || reading, task);
     if (!guide.choice) { node("link-preview").hidden = true; return; }
@@ -262,7 +257,7 @@ async function submit(unlinking: boolean) {
 }
 
 for (const control of [goal, result, role]) {
-  control.addEventListener("focusin", () => { lastControl = control; });
+  control.onfocus = () => { lastControl = control; };
   control.onchange = () => {
     if (pending || saved || !place) return;
     lastControl = control;

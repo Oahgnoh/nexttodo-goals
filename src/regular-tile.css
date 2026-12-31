@@ -4,7 +4,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
   --inset: calc(1.5 * var(--half));
 }
-.regular > button { grid-area: auto; }
+.regular > button { grid-area: 1 / 1; }
 .regular > .goal-confirm { grid-area: auto; justify-self: stretch; margin: 0 var(--inset) var(--inset); }
 .regular .tile {
   --signal: var(--nt-primary);
@@ -20,13 +20,22 @@
 .tile-heading .crest { width: 2.15rem; height: 2.15rem; border-radius: var(--nt-radius-small); }
 .tile-heading .goal-name { min-width: 0; line-height: 1.35; }
 
-/* Actions are siblings below the face, never stacked over its heading or events. */
+/* The second button sits on top of the reserved end of the first row. It is
+   a sibling, never part of the navigation button's accessible name or events. */
+.regular.has-quick .tile-heading { padding-inline-end: calc(var(--action, 44px) + var(--half)); }
 .regular .quick-entry {
-  place-self: stretch; margin: 0; width: 100%; max-width: none; min-height: 44px;
-  padding: .45rem var(--inset); gap: .35rem; font-size: .9rem; line-height: 1.35;
+  place-self: start end; z-index: 1; margin: var(--half) var(--inset) 0 0;
+  width: auto; max-width: var(--action, 44px); min-height: 44px; padding: 0 .25rem;
+  border: 0; gap: .25rem; font-size: .8125rem; line-height: 1.3;
 }
 .regular .quick-entry nt-icon { background: var(--nt-primary-container); color: var(--nt-on-primary-container); border-radius: var(--nt-radius-small); padding: .3rem; }
-.regular .quick-entry span { display: inline; }
+.regular .quick-entry span { display: var(--caption, none); }
+@container (min-width: 20rem) {
+  .regular > button:lang(zh) { --action: 7.5rem; --caption: block; }
+}
+@container (min-width: 24rem) {
+  .regular > button:lang(en) { --action: 11.5rem; --caption: block; }
+}
 
 .regular .tile-progress {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
@@ -38,7 +47,8 @@
 }
 .regular .tile-left { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 400; }
 .regular .percentage { color: var(--signal); }
-.regular nt-progress { display: block; width: 100%; height: 6px; margin: 0; }
+.regular .track { margin: 0; }
+.regular .fill { background: var(--signal); }
 .regular .meta { gap: .35rem .75rem; margin: 0; line-height: 1.4; }
 .regular .period-tile { font-size: .875rem; color: var(--nt-text); }
 .regular .period-tile nt-icon { color: var(--nt-success, var(--nt-primary)); align-self: center; }

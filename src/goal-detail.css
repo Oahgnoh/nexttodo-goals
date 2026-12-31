@@ -1,5 +1,5 @@
 .detail .score-panel > .pair > .percentage { font-size: 1.55rem; line-height: 1.2; }
-.detail .score-panel > nt-progress { display: block; width: 100%; height: .5rem; }
+.detail .score-panel > .track, .detail .score-panel > .track .fill { height: .5rem; }
 .detail .score-panel .pace-status { font-variant-numeric: tabular-nums; }
 .detail .fold-toggle {
   width: 100%; text-align: start; justify-content: start; padding: .55rem var(--gap);
@@ -14,6 +14,7 @@
 .detail-body:has(.detail-fold) { padding-bottom: var(--half); }
 .detail-body .fold-toggle { padding-inline: 0 .25rem; font-size: .875rem; color: var(--nt-text-variant); font-weight: 500; }
 .detail-info { padding-block: var(--half); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.detail-info .fill { background: var(--nt-text-variant); }
 .detail-info .notes h3 { margin: 0; font-size: .9rem; font-weight: 500; }
 .detail-info > :first-child { margin-top: 0; border: 0; padding-top: 0; }
 .detail-fold .linked-tasks { padding-top: 0; }

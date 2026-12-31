@@ -9,30 +9,22 @@
     <main id="link-form">
       <h1 id="link-task" hidden></h1>
       <section id="link-current" hidden>
-        <nt-card class="link-card">
-          <h2 data-text="current"></h2>
-          <p id="current-link"></p>
-          <p id="link-frozen" class="muted" data-text="frozen" hidden></p>
-        </nt-card>
+        <h2 data-text="current"></h2>
+        <p id="current-link"></p>
+        <p id="link-frozen" class="muted" data-text="frozen" hidden></p>
       </section>
       <p id="link-notice" class="muted" role="status" hidden></p>
       <section id="link-fields" hidden>
-        <nt-card class="link-card">
-          <div class="link-fields">
-            <label for="link-goal" data-text="goal"></label>
-            <nt-select id="link-goal" data-aria-label="goal"></nt-select>
-            <label for="link-result" data-text="result"></label>
-            <nt-select id="link-result" data-aria-label="result"></nt-select>
-            <label for="link-role" data-text="role"></label>
-            <nt-select id="link-role" data-aria-label="role" aria-describedby="link-help"></nt-select>
-          </div>
-        </nt-card>
+        <label for="link-goal" data-text="goal"></label>
+        <select id="link-goal"></select>
+        <label for="link-result" data-text="result"></label>
+        <select id="link-result"></select>
+        <label for="link-role" data-text="role"></label>
+        <select id="link-role" aria-describedby="link-help"></select>
         <p id="link-help" class="muted"></p>
         <div id="link-preview" hidden>
-          <nt-card class="link-card">
-            <h2 data-text="destination"></h2>
-            <p id="next-link" aria-live="polite"></p>
-          </nt-card>
+          <h2 data-text="destination"></h2>
+          <p id="next-link" aria-live="polite"></p>
         </div>
       </section>
       <p id="link-error" role="alert" hidden></p>

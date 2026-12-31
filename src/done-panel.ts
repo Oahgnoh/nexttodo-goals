@@ -3,7 +3,7 @@ import { strings } from "./strings";
 import "./review.css";
 
 const main = document.querySelector("main")!;
-const button = document.querySelector<HTMLElement>("#open-review")!;
+const button = document.querySelector("button")!;
 let opening = false;
 // Keep the completed list lightweight. Read goals and user data only on open.
 connect(main, ({ language }) => {

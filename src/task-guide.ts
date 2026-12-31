@@ -29,7 +29,8 @@ const en: typeof zh = {
   all: "Include all", clear: "Keep all as links only", done: "Completed", open: "Not done", untitled: "Untitled task",
   dropped: "Dropped, excluded", repeat: "Repeating tasks cannot count as one-time tasks", hidden: "Not visible. Link kept", deleted: "Deleted, excluded",
   retry: "Retry remaining only", created: "Task created and linked. It won't be created again.", saved: "Task tracking saved.", pending: "Task tracking not yet confirmed.",
-  partial: (n, total) => `${n} confirmed, ${total - n} left to check.`, slow: "Too many changes. Try again later.", check: "Check access and sync. If there is a conflict, close and review the goal and links.", changed: "Tasks or access changed. Review your choices.",
+  partial: (n, total) => `${n} confirmed, ${total - n} left to check.`, slow: "Too many changes. Try again later.",
+  check: "Check access and sync. If there is a conflict, close and review the goal and links.", changed: "Tasks or access changed. Review your choices.",
   linking: "Task created. Linking or cleanup still needs checking. Retry to finish tracking without creating another task.",
 };
 const copy = () => document.documentElement.lang === "en" ? en : zh;
@@ -60,7 +61,7 @@ export class TaskGuide {
 
   get partial() { return !!this.batch; }
   get retryLabel() { return copy().retry; }
-  focus() { this.box.querySelector<HTMLElement>("nt-button, button, [role=checkbox]")?.focus({ preventScroll: true }); }
+  focus() { this.box.querySelector("button")?.focus(); }
   hide() { this.box.hidden = true; this.box.replaceChildren(); }
   reset() {
     this.hide();
@@ -83,17 +84,11 @@ export class TaskGuide {
     this.box.replaceChildren();
     this.box.hidden = !incoming && !rows.length;
     const button = (label: string, id: string, click: () => void) => {
-      const b = el("nt-button", "setup-button", label);
-      b.setAttribute("variant", "tonal");
-      b.setAttribute("tabindex", "-1");
+      const b = el("button", "", label) as HTMLButtonElement;
+      b.type = "button";
       b.id = id;
-      b.toggleAttribute("disabled", locked);
+      b.disabled = locked;
       b.onclick = click;
-      b.onkeydown = event => {
-        if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
-        event.preventDefault();
-        b.click();
-      };
       return b;
     };
     if (incoming) {
@@ -105,33 +100,20 @@ export class TaskGuide {
           document.getElementById(`setup-${role}`)?.focus({ preventScroll: true });
         });
         item.setAttribute("aria-pressed", String(this.choice === role));
-        if (this.choice === role) item.removeAttribute("variant");
         choices.append(item);
       }
-      const decision = el("nt-card", "setup-decision",
-        el("h2", "", t.question), choices, el("p", "muted", t.help));
-      this.box.append(decision);
+      this.box.append(el("h2", "", t.question), choices, el("p", "muted", t.help));
       if (this.choice !== "count") return;
     }
     const available = rows.filter(r => eligible(r.task));
     const notice = el("p", "setup-notice", t.changed);
     if (rows.length) {
-      const intro = el("div", "setup-intro",
-        el("h2", "", t.existing(available.length, available.filter(r => r.task?.status === "done").length)),
-        this.changed ? notice : "",
-        el("p", "muted", t.later));
-      this.box.append(el("nt-card", "setup-intro-card", intro));
+      this.box.append(el("h2", "", t.existing(available.length, available.filter(r => r.task?.status === "done").length)));
+      if (this.changed) this.box.append(notice);
+      this.box.append(el("p", "muted", t.later));
     }
     const summary = el("p", "setup-estimate");
     summary.setAttribute("aria-live", "polite");
-    summary.setAttribute("aria-atomic", "true");
-    const summaryLabel = el("span", "setup-estimate-label", `${t.estimate} ·`);
-    const summaryValue = el("strong", "setup-estimate-value", "");
-    summary.append(summaryLabel, summaryValue);
-    const progress = el("nt-progress", "setup-progress");
-    progress.setAttribute("max", "100");
-    progress.setAttribute("aria-hidden", "true");
-    const summaryCard = el("nt-card", "setup-summary", summary, progress);
     const options = new Map<string, HTMLElement>();
     const toggle = button("", "setup-all", () => {
       this.picks = new Set(this.picks.size === available.length ? [] : options.keys());
@@ -142,60 +124,37 @@ export class TaskGuide {
     const update = () => {
       this.changed = false;
       notice.remove();
-      for (const [id, option] of options) {
-        const picked = this.picks.has(id);
-        option.setAttribute("aria-checked", String(picked));
-        option.toggleAttribute("selected", picked);
-      }
+      for (const [id, option] of options) option.setAttribute("aria-checked", String(this.picks.has(id)));
       toggle.textContent = this.picks.size === available.length ? t.clear : t.all;
-      if (this.picks.size === available.length) toggle.removeAttribute("variant");
-      else toggle.setAttribute("variant", "tonal");
       preview();
     };
     const preview = () => {
       const score = estimate(rows, this.picks, incoming);
-      const incomplete = board.incomplete.has(owner.id) || score.state === "incomplete";
-      const result = incomplete ? t.incomplete : score.percent === null ? t.none :
+      const result = board.incomplete.has(owner.id) || score.state === "incomplete" ? t.incomplete : score.percent === null ? t.none :
         `${score.current}/${score.total} · ${score.percent}%`;
-      summaryValue.textContent = result;
-      const percent = !incomplete && score.percent !== null ? Math.max(0, Math.min(100, score.percent)) : null;
-      progress.hidden = percent === null;
-      if (percent !== null) progress.setAttribute("value", String(percent));
+      summary.textContent = `${t.estimate} · ${result}`;
     };
     preview();
-    this.box.append(summaryCard);
+    this.box.append(summary);
     if (available.length > 1) {
       toggle.textContent = this.picks.size === available.length ? t.clear : t.all;
-      if (this.picks.size === available.length) toggle.removeAttribute("variant");
-      else toggle.setAttribute("variant", "tonal");
-      this.box.append(el("div", "setup-actions", toggle));
+      this.box.append(toggle);
     }
     const list = el("div", "setup-list");
     for (const { task, deleted } of rows) {
-      if (!task) list.append(el("nt-row", "setup-item setup-unavailable", el("p", "muted", deleted ? t.deleted : t.hidden)));
-      else if (task.repeating || task.status === "dropped") list.append(el("nt-row", "setup-item setup-unavailable", el("p", "muted",
-        `${task.title.trim() || t.untitled} · ${task.repeating ? t.repeat : t.dropped}`)));
+      if (!task) list.append(el("p", "muted", deleted ? t.deleted : t.hidden));
+      else if (task.repeating || task.status === "dropped") list.append(el("p", "muted",
+        `${task.title.trim() || t.untitled} · ${task.repeating ? t.repeat : t.dropped}`));
       else {
-        const item = el("nt-chip", "setup-pick", el("span", "setup-pick-label", task.title.trim() || t.untitled));
-        item.id = `include-${task.id}`;
+        const item = button(`${task.title.trim() || t.untitled} · ${task.status === "done" ? t.done : t.open}`,
+          `include-${task.id}`, () => {
+            if (this.picks.has(task.id)) this.picks.delete(task.id); else this.picks.add(task.id);
+            update();
+          });
         item.setAttribute("role", "checkbox");
-        item.setAttribute("tabindex", "0");
         item.setAttribute("aria-checked", String(this.picks.has(task.id)));
-        item.toggleAttribute("selected", this.picks.has(task.id));
-        const activate = () => {
-          if (this.picks.has(task.id)) this.picks.delete(task.id); else this.picks.add(task.id);
-          update();
-        };
-        item.onclick = activate;
-        item.onkeydown = event => {
-          if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
-          event.preventDefault();
-          activate();
-        };
         options.set(task.id, item);
-        const state = el("nt-badge", "setup-state", task.status === "done" ? t.done : t.open);
-        state.setAttribute("color", task.status === "done" ? "primary" : "neutral");
-        list.append(el("nt-row", "setup-item", item, state));
+        list.append(item);
       }
     }
     if (rows.length) this.box.append(list);

@@ -1,7 +1,6 @@
 import { boardReader, connect, errorKey } from "./host";
 import { folderGoals } from "./folder";
 import { el, icon } from "./dom";
-import { bridgeHostFocus } from "./next-view";
 import { strings } from "./strings";
 import "./folder.css";
 
@@ -43,19 +42,12 @@ function draw() {
       el("strong", "", `${t.overall} ${total}`));
     const heading = el("span", "folder-heading", name);
     if (goal.status !== "active") heading.append(el("span", "folder-status", t[goal.status]));
-    info.setAttribute("slot", "sub");
-    const row = el("nt-row", "folder-row", el("span", "folder-copy", heading), info);
-    row.setAttribute("clickable", "");
-    row.setAttribute("chevron", "");
-    row.tabIndex = -1;
-    row.id = `folder-goal-${goal.id}`;
-    row.onclick = () => void open(from, goal.id);
-    // Older test hosts do not register nt-row yet; the real component handles
-    // Enter/Space itself, while this bridge also covers those plain hosts.
-    bridgeHostFocus(row, ".folder-row", !customElements.get("nt-row"));
-    list.append(row);
+    const button = el("button", "folder-row", el("span", "folder-copy", heading, info), icon("chevron-right"));
+    button.id = `folder-goal-${goal.id}`;
+    button.onclick = () => void open(from, goal.id);
+    list.append(button);
   }
-  main.replaceChildren(el("nt-card", "", el("h1", "folder-panel-heading", icon("target"), el("span", "", t.folderGoals)), list));
+  main.replaceChildren(el("nt-card", "", el("h1", "", icon("target"), t.folderGoals), list));
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 

@@ -119,9 +119,8 @@ function updatePreview() {
 function showPresets() {
   presets.replaceChildren();
   if (target && !previous) for (const value of increments(target.mode)) {
-    const button = document.createElement("nt-button");
-    button.className = "preset-button";
-    button.setAttribute("variant", "tonal");
+    const button = document.createElement("button");
+    button.type = "button";
     button.textContent = `+${value}`;
     button.setAttribute("aria-label", `+${value} ${target.mode.unit}`);
     button.onclick = () => {
@@ -142,9 +141,6 @@ function render() {
   main.querySelector("h1")!.textContent = document.title;
   for (const node of fields.querySelectorAll<HTMLElement>("[data-text]")) {
     node.textContent = t[node.dataset.text as EntryKey];
-  }
-  for (const node of fields.querySelectorAll<HTMLElement>("[data-aria-label]")) {
-    node.setAttribute("aria-label", t[node.dataset.ariaLabel as EntryKey]);
   }
   if (fields.hidden) destination.textContent = busy === "loading" ? t.loading : "";
   destination.hidden = !destination.textContent;
@@ -167,7 +163,7 @@ function render() {
   save.toggleAttribute("disabled", !!busy);
   cancel.toggleAttribute("disabled", busy === "saving" || busy === "picking");
   for (const input of [amount, day, time, note]) input.readOnly = !!busy || saved;
-  for (const button of fields.querySelectorAll<HTMLElement>("nt-button, button")) button.toggleAttribute("disabled", !!busy || saved);
+  for (const button of fields.querySelectorAll("button")) button.disabled = !!busy || saved;
 }
 
 function clearIssue() {
