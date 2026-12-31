@@ -66,9 +66,8 @@ export function focusCard(plan: Plan, data?: Data, now = Date.now()): Card | nul
   // Plugin API 1.9+ uses these inert attributes. Earlier hosts ignore them and
   // keep their normal whole-card link to the plugin's first page.
   const open = /^[a-zA-Z0-9_-]{1,64}$/.test(goal.id) ? ` data-open="goals" data-item="${goal.id}"` : "";
-  const rail = value ? `<div class="rail"><div style="width:${value}"></div></div>` : "";
   const html = `<div class="focus"${open}><div class="eyebrow">${t.focused}</div>` +
-    `<div class="headline"><strong>${escape(name)}</strong><b>${state}</b></div>${rail}` +
+    `<div class="headline"><strong>${escape(name)}</strong><b>${state}</b></div>` +
     `<div class="step">${escape(line(step, 150))}</div></div>`;
   return { title, text, ...(value && { value, progress: score.ratio! }), html };
 }

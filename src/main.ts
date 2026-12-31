@@ -103,12 +103,11 @@ function scoreText(score: Score) {
 }
 
 function track(percent: number) {
-  const rail = el("span", "track");
-  const fill = el("span", "fill");
-  fill.style.width = `${percent}%`;
-  rail.append(fill);
-  rail.setAttribute("aria-hidden", "true");
-  return rail;
+  const bar = document.createElement("nt-progress");
+  bar.setAttribute("value", String(percent));
+  bar.setAttribute("max", "100");
+  bar.setAttribute("aria-hidden", "true");
+  return bar;
 }
 
 function clearFeedback() {
@@ -148,13 +147,13 @@ function animateProgress(goalId: string, resultId: string | null, before: Return
     targets.push({ node: tile?.closest(".focus-goal")?.querySelector<HTMLElement>(".tile-copy") ?? tile ?? null,
       from: before.overall, to: after.overall });
   }
-  const animations: { text: HTMLElement; fill: HTMLElement; old: number; value: number }[] = [];
+  const animations: { text: HTMLElement; bar: HTMLElement; old: number; value: number }[] = [];
   for (const { node, from, to } of targets) {
     if (!node || from.percent === null || to.percent === null || from.percent === to.percent) continue;
     const text = node.querySelector<HTMLElement>(".percentage");
-    const fill = node.querySelector<HTMLElement>(".track .fill");
-    if (!text || !fill || text.textContent !== `${to.percent}%`) continue;
-    animations.push({ text, fill, old: from.percent, value: to.percent });
+    const bar = node.querySelector<HTMLElement>("nt-progress");
+    if (!text || !bar || text.textContent !== `${to.percent}%`) continue;
+    animations.push({ text, bar, old: from.percent, value: to.percent });
   }
   if (!animations.length) return;
   let resolveDone!: () => void;
@@ -167,19 +166,19 @@ function animateProgress(goalId: string, resultId: string | null, before: Return
       if (motionDone === done) motionDone = undefined;
     }
   };
-  for (const { text, fill, old, value } of animations) {
+  for (const { text, bar, old, value } of animations) {
     const start = performance.now(), duration = 260;
     text.textContent = `${old}%`;
-    fill.style.width = `${old}%`;
+    bar.setAttribute("value", String(old));
     const frame = (now: number) => {
-      if (!text.isConnected || !fill.isConnected) { finish(); return; }
+      if (!text.isConnected || !bar.isConnected) { finish(); return; }
       const progress = Math.min(1, (now - start) / duration);
       const eased = progress * (2 - progress);
       const percent = old + (value - old) * eased;
       text.textContent = `${Math.round(percent)}%`;
-      fill.style.width = `${percent}%`;
+      bar.setAttribute("value", String(percent));
       if (progress < 1) requestAnimationFrame(frame);
-      else { text.textContent = `${value}%`; fill.style.width = `${value}%`; finish(); }
+      else { text.textContent = `${value}%`; bar.setAttribute("value", String(value)); finish(); }
     };
     requestAnimationFrame(frame);
   }
@@ -479,7 +478,8 @@ function tile(card: OverviewCard) {
 }
 
 function confirmButton(goal: Goal) {
-  const button = el("button", "goal-confirm", icon("check"), t.complete);
+  const button = el("nt-button", "goal-confirm", icon("check"), t.complete);
+  button.setAttribute("variant", "filled");
   button.id = `confirm-${goal.id}`;
   button.setAttribute("aria-label", `${t.complete} · ${shortName(goal.name)}`);
   button.onclick = () => void confirmFromCard(goal.id);
@@ -539,9 +539,15 @@ function focusTile(card: OverviewCard) {
   face.id = `goal-${goal.id}`;
   face.onclick = () => openGoal(goal);
   const stack = el("div", "tile-stack", face);
-  if (confirmable(board, goal, view.evaluation)) stack.append(confirmButton(goal));
-  else if (next) stack.append(stepButton(next, "focus"));
-  if (quick) stack.append(quick);
+  const confirm = confirmable(board, goal, view.evaluation) ? confirmButton(goal) : undefined;
+  const step = !confirm && next ? stepButton(next, "focus") : undefined;
+  step?.classList.add("primary-action");
+  if (confirm) stack.append(confirm);
+  else if (step) stack.append(step);
+  if (quick) {
+    if (!confirm && !step) quick.classList.add("primary-action");
+    stack.append(quick);
+  }
   return el("div", "focus-goal", el("nt-card", "", stack));
 }
 
@@ -578,15 +584,17 @@ function reviewAction(id: string) {
 }
 
 function statusFilter(counts: Record<Filter, number>) {
-  const wide = nt.context.layout === "wide";
   const wrapper = el("div", "status-filter");
-  const status = document.createElement("select");
+  wrapper.id = "goal-filter-wide";
+  const status = document.createElement("nt-select") as HTMLElement & { value: string };
   status.id = "goal-filter";
   status.setAttribute("aria-label", t.goalStatus);
   for (const key of Object.keys(counts) as Filter[]) {
-    status.add(new Option(`${t[key]} · ${counts[key]}`, key, false, filter === key));
+    const option = new Option(`${t[key]} · ${counts[key]}`, key);
+    option.id = `goal-filter-${key}`;
+    status.append(option);
   }
-  status.hidden = wide;
+  status.setAttribute("value", filter);
   const choose = (next: Filter) => {
     if (filter === next) return;
     filter = next;
@@ -595,38 +603,12 @@ function statusFilter(counts: Record<Filter, number>) {
     notice = undefined;
     draw();
     window.scrollTo(0, 0);
-    const target = document.getElementById(wide ? `goal-filter-${filter}` : "goal-filter");
+    const target = document.getElementById("goal-filter");
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest" });
   };
   status.onchange = () => choose(status.value as Filter);
   wrapper.append(status);
-  if (wide) {
-    const group = el("div", "status-radios");
-    group.id = "goal-filter-wide";
-    group.setAttribute("role", "radiogroup");
-    group.setAttribute("aria-label", t.goalStatus);
-    for (const key of Object.keys(counts) as Filter[]) {
-      const input = document.createElement("input");
-      input.type = "radio";
-      input.name = "goal-status";
-      input.value = key;
-      input.id = `goal-filter-${key}`;
-      input.checked = filter === key;
-      input.onchange = () => { if (input.checked) choose(key); };
-      group.append(el("label", "status-radio", input,
-        el("span", "status-face", el("span", "", t[key]), el("span", "status-count", String(counts[key])))));
-    }
-    group.addEventListener("keydown", event => {
-      if (!(event.target instanceof HTMLInputElement) || (event.key !== "Home" && event.key !== "End")) return;
-      event.preventDefault();
-      const keys = Object.keys(counts) as Filter[];
-      const next = keys[event.key === "Home" ? 0 : keys.length - 1];
-      const input = document.getElementById(`goal-filter-${next}`) as HTMLInputElement | null;
-      if (input) { input.checked = true; choose(next); }
-    });
-    wrapper.append(group);
-  }
   return wrapper;
 }
 
@@ -897,7 +879,8 @@ function resultRow(goal: Goal, items: Result[], index: number, score: Score, tot
   const row = el("article", "result");
   row.id = `result-${id}`;
   row.tabIndex = -1;
-  const kind = el("span", "kind", t[progress.kind]);
+  const kind = el("nt-badge", "kind", t[progress.kind]);
+  kind.setAttribute("color", "neutral");
   const meta = el("div", "result-meta", kind);
   if (goal.progress?.kind === "results" && goal.progress.weights && Object.hasOwn(goal.progress.weights, id)) {
     const weight = share(goal.progress, item, items.length);
@@ -1463,10 +1446,8 @@ function draw() {
   }
   if (focusId && focusId !== main.id) {
     let target = document.getElementById(focusId);
-    if (focusId.startsWith("goal-filter") && (!target || !target.getClientRects().length)) {
-      target = document.getElementById(nt.context.layout === "wide" ? `goal-filter-${filter}` : "goal-filter");
-    }
-    if (target?.matches("input, button, select, [tabindex='-1']")) target.focus({ preventScroll: true });
+    if (focusId.startsWith("goal-filter")) target = document.getElementById("goal-filter");
+    if (target?.matches("input, button, select, nt-select, [tabindex='-1']")) target.focus({ preventScroll: true });
     else main.focus({ preventScroll: true }); // nt-button has a closed, non-delegating shadow root.
   }
 }

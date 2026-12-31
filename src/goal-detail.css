@@ -1,5 +1,5 @@
 .detail .score-panel > .pair > .percentage { font-size: 1.55rem; line-height: 1.2; }
-.detail .score-panel > .track, .detail .score-panel > .track .fill { height: .5rem; }
+.detail .score-panel > nt-progress { display: block; width: 100%; height: .5rem; }
 .detail .score-panel .pace-status { font-variant-numeric: tabular-nums; }
 .detail .fold-toggle {
   width: 100%; text-align: start; justify-content: start; padding: .55rem var(--gap);
