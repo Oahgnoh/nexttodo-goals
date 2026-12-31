@@ -44,12 +44,33 @@ let celebrateId: string | undefined;
 let returnSpot: { id: string; offset: number } | undefined;
 let notice: { goalId: string; neighbor?: string } | undefined;
 
+// Named palette entries resolve to the same hues NextTodo uses for folder icons.
+// A custom hex colour passes through; an unset colour keeps the host accent.
+const GOAL_ACCENTS: Record<string, string> = {
+  red: "#e5484d", orange: "#f08c3a", amber: "#e8a220", yellow: "#d9b420",
+  lime: "#7cb342", green: "#2e9e6b", teal: "#159e94", cyan: "#1a9bb8",
+  blue: "#3b6fd4", indigo: "#5b5bd6", purple: "#8b5cf6", pink: "#d94f8a",
+  brown: "#a06a48", gray: "#7d8694",
+};
+function goalAccent(goal: Goal) {
+  const color = goal.color;
+  if (!color) return "";
+  return color.startsWith("#") ? color : GOAL_ACCENTS[color] ?? "";
+}
+
+function accentStyle<T extends HTMLElement>(node: T, goal?: Goal): T {
+  const accent = goal ? goalAccent(goal) : "";
+  if (accent) node.style.setProperty("--goal-accent", accent);
+  if (goal) node.dataset.color = goal.color ?? "default";
+  return node;
+}
+
 function crest(goal: Goal) {
   const glyph = el("nt-glyph");
   glyph.setAttribute("size", "25");
   glyph.setAttribute("icon", goal.icon ?? "target");
   if (goal.color) glyph.setAttribute("color", goal.color);
-  const badge = el("span", "crest", glyph);
+  const badge = accentStyle(el("span", "crest", glyph), goal);
   badge.setAttribute("aria-hidden", "true");
   return badge;
 }
@@ -242,6 +263,7 @@ function tile(card: OverviewCard) {
   if (badge && !pending) meta.append(badge);
   if (meta.hasChildNodes()) copy.append(meta);
   const button = el("button", "tile", copy);
+  accentStyle(button, goal);
   button.dataset.tone = notice?.tone ?? progressTone(goal, score);
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
@@ -293,6 +315,7 @@ function focusTile(card: OverviewCard) {
   }
   // Keep the goal and the native task shortcut separate tab stops.
   const face = el("button", "tile", copy, landscape.content.cloneNode(true));
+  accentStyle(face, goal);
   face.dataset.tone = recovering ? "warn" : progressTone(goal, score, alert?.tone);
   face.id = `goal-${goal.id}`;
   face.onclick = () => openGoal(goal);
@@ -411,7 +434,8 @@ function overview() {
     empty.append(el("span", "hint", t.hint));
     return el("section", "welcome", empty, el("div", "actions", create));
   }
-  const section = el("section", "overview", el("header", "", create));
+  const section = el("section", "overview", el("header", "overview-head",
+    el("h2", "overview-title", t.overview), el("div", "actions", create)));
   const { counts, focus, cards } = overviewPlan(board, filter, !!listTools);
   if (focus) section.append(focusTile(focus));
   const status = statusFilter(counts);
@@ -431,8 +455,8 @@ function overview() {
     };
     status.append(toggle);
   }
-  if (focus && !cards.length) section.append(status);
-  else section.append(el("div", "pair goal-list-heading", el("h2", "", t.overview), status));
+  if (focus && !cards.length) section.append(el("div", "goal-list-heading", status));
+  else section.append(el("div", "pair goal-list-heading", status));
   if (listTools) searchableList(section, cards, listTools);
   else if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
   else if (!counts[filter]) {
@@ -621,7 +645,7 @@ function details(goal: Goal) {
   const header = el("header", "", more);
   const body = el("div", "detail-body", detailHeading(goal, status));
   if (pinned) body.querySelector(".status")!.append(el("span", "focus-hint", ` · ${t.focused}`));
-  const page = el("section", "detail", header, el("nt-card", "", body));
+  const page = accentStyle(el("section", "detail", header, el("nt-card", "", body)), goal);
   const panel = el("section", "score-panel");
   const guidance = el("div", "action-guidance");
   body.append(panel);

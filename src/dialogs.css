@@ -3,3 +3,5 @@
 main label { font-weight: 600; }
 main :is(nt-select, select) { width: 100%; }
 main footer { z-index: 2; box-shadow: 0 -1px var(--line); }
+main .actions { gap: var(--half); }
+main :is(input, textarea):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -1px; }

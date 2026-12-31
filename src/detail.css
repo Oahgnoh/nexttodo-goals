@@ -5,7 +5,7 @@ main:empty { display: none; }
 main nt-card { display: block; margin: 0; }
 .detail-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); padding: var(--inset) var(--gap); }
 .detail-heading, .detail-progress, .detail-actions { display: flex; align-items: center; gap: var(--half); }
-.detail-heading nt-icon { color: var(--nt-primary); flex: none; padding: var(--quarter); border-radius: var(--control-radius); background: var(--accent-wash); }
+.detail-heading nt-icon { color: var(--nt-primary); flex: none; padding: .35rem; border-radius: var(--control-radius); background: var(--accent-wash); }
 .detail-goal { margin: 0; font: 600 var(--card-title-size)/1.4 var(--nt-title-font, var(--nt-font)); }
 .detail-progress { color: var(--nt-text-variant); font-size: var(--aux-size); }
 .detail-progress { flex-wrap: wrap; justify-content: space-between; }

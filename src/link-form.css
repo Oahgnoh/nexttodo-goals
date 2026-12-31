@@ -1,25 +1,26 @@
 #link-form {
-  max-width: 34rem; padding: var(--gap); display: grid; grid-template-columns: minmax(0, 1fr);
+  max-width: 34rem; padding: clamp(18px, 2vw, 24px); display: grid; grid-template-columns: minmax(0, 1fr);
   gap: var(--gap); line-height: 1.5;
 }
-#link-task { font-size: var(--value-size); user-select: text; -webkit-user-select: text; }
-#link-form h2 { margin-bottom: .25em; font-weight: 600; }
-#link-current, #link-preview { border-radius: var(--nt-radius-small); padding: .75em 1em; }
+#link-task { font-size: clamp(1.25rem, 2.4vw, 1.5rem); font-weight: 700; line-height: 1.35; letter-spacing: -.01em; user-select: text; -webkit-user-select: text; }
+#link-form h2 { margin: 0 0 .35em; font-size: .8125rem; font-weight: 600; letter-spacing: .01em; color: var(--nt-text-variant); }
+#link-current, #link-preview { border-radius: var(--nt-radius); padding: .9em 1em; }
 #link-current { background: var(--nt-surface-container); }
 #link-preview { background: var(--nt-primary-container); color: var(--nt-on-primary-container); margin-top: var(--half); }
 #link-form .muted, #link-error { font-size: .9rem; }
 #link-frozen { margin-top: var(--half); }
-#link-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); }
-#link-fields label:not(:first-child) { margin-top: var(--half); }
+#link-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+#link-fields label { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
+#link-fields label:not(:first-child) { margin-top: .5rem; }
 #link-fields select {
   width: 100%; min-width: 0; min-height: 46px; padding: .5em .8em; font: inherit;
   color: var(--nt-text); background: var(--nt-group); border: 1px solid var(--nt-outline-variant);
   border-radius: var(--nt-radius-small); text-overflow: ellipsis;
 }
-#link-fields select:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+#link-fields select:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
 #link-fields select:disabled { opacity: 1; color: var(--nt-text-variant); background: var(--nt-surface-container); }
 #link-error { color: var(--error-text); }
-#link-form footer { justify-content: flex-end; }
+#link-form footer { justify-content: flex-end; gap: var(--half); }
 #unlink { margin-inline-end: auto; }
 @media (min-height: 460px) {
   #link-form footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }

@@ -1,28 +1,38 @@
-#editor { max-width: min(34rem, 640px); padding: var(--gap); }
-#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); padding-bottom: var(--gap); }
-#fields label:not(:first-child) { margin-top: var(--half); }
+#editor { max-width: min(34rem, 640px); padding: clamp(18px, 2vw, 24px); }
+#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; padding-bottom: var(--gap); }
+#fields label { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
+#fields label:not(:first-child) { margin-top: .5rem; }
+#fields > label[for="name"] { margin-inline-start: calc(50px + var(--half)); }
 .input-line { display: flex; align-items: center; gap: var(--half); }
+#fields input { flex: 1; }
 #look {
-  flex: none; width: 46px; height: 46px; display: grid; place-items: center;
-  background: var(--accent-wash); color: var(--nt-primary); border-radius: var(--control-radius);
+  flex: none; width: 50px; height: 50px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--nt-primary) 12%, transparent);
+  color: var(--nt-primary); border-radius: var(--nt-radius);
+  border: 1px solid color-mix(in srgb, var(--nt-primary) 18%, transparent);
 }
 #fields input, #fields textarea {
   font: inherit; width: 100%; min-width: 0; color: var(--nt-text); min-height: 46px;
 }
+#fields :is(input, textarea):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
 #fields textarea { line-height: 1.45; resize: vertical; }
 #fields [aria-invalid] { outline: 2px solid var(--error-mark); outline-offset: -2px; }
-.date-line button { color: var(--nt-primary); }
+.date-line { gap: .375rem; }
+.date-line input { flex: 1; min-width: 0; }
+.date-line button { width: 46px; height: 46px; flex: none; color: var(--nt-primary); border-radius: var(--nt-radius-small); }
+.date-line button:is(:hover, :active) { background: var(--nt-press); }
 .date-line button:last-child { color: var(--nt-text-variant); }
 #editor footer { padding-top: var(--gap); }
-#editor .actions { justify-content: flex-end; }
+#editor .actions { justify-content: flex-end; gap: var(--half); }
 @media (max-height: 560px) {
   #fields label:not(:first-child) { margin-top: 0; }
 }
 .tracking {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half);
-  padding-block-start: var(--half);
+  margin-top: var(--quarter); padding: .55rem .85rem; border-radius: var(--nt-radius-small);
+  background: var(--wash); font-size: var(--aux-size);
 }
-#mode { font-weight: 600; color: var(--nt-primary); }
+#mode { font-weight: 700; color: var(--nt-primary); }
 #pace { min-width: 0; }
 #pace-help { font-size: var(--aux-size); line-height: 1.5; }
 #fields input:read-only { color: var(--nt-text-variant); }

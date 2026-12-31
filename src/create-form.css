@@ -1,29 +1,32 @@
 #create-task {
   max-width: 34rem;
-  padding: var(--gap);
+  padding: clamp(18px, 2vw, 24px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
   line-height: 1.5;
 }
-
-#create-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); }
-#create-fields label:not(:first-child) { margin-top: var(--half); }
-#create-fields input { width: 100%; min-width: 0; }
+#create-title { margin: 0; font-size: clamp(1.25rem, 2.4vw, 1.5rem); font-weight: 700; letter-spacing: -.01em; }
+#create-destination { margin: 0; font-size: var(--aux-size); }
+#create-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+#create-fields label { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
+#create-fields label:not(:first-child) { margin-top: .5rem; }
+#create-fields input { width: 100%; min-width: 0; min-height: 46px; }
 #create-fields input:focus-visible,
-#create-fields [aria-invalid="true"] { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+#create-fields [aria-invalid="true"] { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
 #create-fields [aria-invalid="true"] { outline-color: var(--error-mark); }
-.create-line { display: flex; align-items: center; gap: var(--half); min-width: 0; }
+.create-line { display: flex; align-items: center; gap: .375rem; min-width: 0; }
 .create-line input { flex: 1; min-width: 0; }
 .create-line button, .create-pick {
   min-height: 46px; min-width: 46px; padding: 0 .65em; color: var(--nt-primary);
   background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
 }
-.create-pick { width: 100%; justify-content: space-between; text-align: start; }
+.create-line button:is(:hover, :active) { background: var(--nt-press); }
+.create-pick { width: 100%; justify-content: space-between; text-align: start; gap: var(--half); }
 .create-pick span { min-width: 0; overflow-wrap: anywhere; }
-#create-help { margin: 0; font-size: var(--aux-size); }
+#create-help { margin: 0; font-size: var(--aux-size); color: var(--nt-text-variant); }
 #create-error { margin: 0; color: var(--error-text); font-size: var(--body-size); white-space: pre-line; }
-#create-task footer { justify-content: flex-end; padding-top: var(--half); }
+#create-task footer { justify-content: flex-end; gap: var(--half); padding-top: var(--half); }
 @media (min-height: 360px) {
   #create-task footer { position: sticky; bottom: 0; padding-block: var(--half); background: var(--nt-surface); }
   #create-fields :is(input, nt-select, button), #create-error { scroll-margin-bottom: 7rem; }

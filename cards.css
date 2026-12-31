@@ -7,9 +7,9 @@
 .eyebrow::before { content: ""; width: .55em; height: .55em; background: currentColor; border-radius: 50%; box-shadow: 0 0 0 3px var(--nt-primary-container); margin-inline: 3px; }
 .headline { display: flex; align-items: center; justify-content: space-between; gap: .6em; min-width: 0; }
 .headline strong, .headline b, .step { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.headline strong { font-weight: 600; font-size: 1.08em; }
-.headline b { flex: none; max-width: 55%; color: var(--nt-primary); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-.rail { flex: none; height: 5px; border-radius: 8px; background: var(--nt-rail, var(--nt-surface-high)); }
+.headline strong { font-weight: 600; font-size: 1.1em; }
+.headline b { flex: none; max-width: 55%; color: var(--nt-primary); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.rail { flex: none; height: 6px; border-radius: 999px; background: var(--nt-rail, var(--nt-surface-high)); }
 .rail div { height: 100%; border-radius: inherit; background: var(--nt-primary); }
 .step { font-size: .88em; color: var(--nt-text-variant); }
 @container (max-width: 200px) {
