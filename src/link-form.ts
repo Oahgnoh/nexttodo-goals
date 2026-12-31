@@ -1,9 +1,9 @@
 import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type Board } from "./host";
-import { canCount, type Link } from "./links";
+import type { Link } from "./links";
 import { same } from "./goals";
 import { linkStrings, type LinkText } from "./link-strings";
 import type { NtSelect } from "./dom";
-import "./style.css";
+import "./dialogs.css";
 import "./link-form.css";
 
 type Destination = Pick<Link, "goalId" | "role">;
@@ -83,7 +83,7 @@ function render() {
   node("link-frozen").hidden = !old?.summary;
   remove.hidden = !current;
   remove.toggleAttribute("disabled", pending || stale || reading);
-  const choices = data.goals.filter(g => g.archivedAt === null && g.status !== "completed" && !data.incomplete.has(g.id));
+  const choices = data.goals.filter(g => !g.summary && !data.incomplete.has(g.id));
   const warning = stale ? "conflict" : issue;
   retry.hidden = !(warning === "conflict" || warning === "missing" || (!task && !deleted));
   retry.toggleAttribute("disabled", reading || pending);
@@ -105,7 +105,7 @@ function render() {
     if (goalId && !warning) text("link-error", t.missing);
     return;
   }
-  const countable = canCount(owner, task) && (task.status !== "dropped" ||
+  const countable = !task.repeating && (task.status !== "dropped" ||
     (original?.role === "count" && original.goalId === goalId));
   showRole(countable);
   role.replaceChildren(new Option(t.action, "action"));
@@ -174,7 +174,7 @@ async function submit(unlinking: boolean) {
       if (!owner || !task) { issue = "conflict"; return; }
       if (before && !await ui.confirm(t.movePrompt(describe(data, before, true), describe(data, after, true)))) return;
       if (!same(after, destination) || !board || changed(board.links.get(request.taskId))) { issue = "conflict"; return; }
-      await saveLink({ version: 1, taskId: request.taskId, ...after, resultId: null, linkedAt: Date.now() }, before,
+      await saveLink({ version: 2, taskId: request.taskId, ...after, linkedAt: Date.now() }, before,
         { parent: owner, task });
     }
     saved = true;

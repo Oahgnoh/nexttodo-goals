@@ -3,7 +3,7 @@ import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
 import { validId } from "./links";
 import { editorStrings, type EditorKey } from "./editor-strings";
 import { focusControl, type NtSelect } from "./dom";
-import "./style.css";
+import "./dialogs.css";
 import "./editor.css";
 
 const main = document.querySelector("main")!;
@@ -94,7 +94,7 @@ async function load() {
     if (!request.create) {
       const owner = await store.get(request.goalId);
       if (!owner) { issue = "missing"; return; }
-      if (owner.archivedAt !== null || owner.status === "completed") { issue = "conflict"; return; }
+      if (owner.summary) { issue = "conflict"; return; }
       previous = owner;
       name.value = owner.name;
       description.value = owner.description;
@@ -130,7 +130,7 @@ async function submit() {
   if (fields.hidden || !request) return load();
   const values: GoalFields = { name: name.value.trim(), description: description.value,
     start: start.value.trim() || null, due: due.value.trim() || null, ...appearance,
-    progress: { kind: "tasks" }, evenPace: pace.value === "even" };
+    evenPace: pace.value === "even" };
   const problem = validate(values);
   if (problem === "name") return invalid("required", name);
   if (problem === "range") return invalid("range", due);

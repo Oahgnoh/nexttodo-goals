@@ -2,7 +2,7 @@ import { boardReader, connect, errorKey, openAction, type Board } from "./host";
 import { topActions, type Action } from "./next";
 import { actionButton } from "./next-view";
 import { el, focusControl } from "./dom";
-import { strings } from "./strings";
+import { panels as strings } from "./shared-strings";
 import "./surfaces.css";
 import "./next.css";
 

@@ -16,8 +16,6 @@ Enter dates and notes and choose Progress assessment directly when creating or e
 
 Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes, time calculations and focus card updates. Use the system Back action to return to the overview.
 
-**Upgrading from an earlier version:** Opening Goals does not rewrite or delete your data. Active and paused goals now use only counted one-time tasks. Other historical records are no longer displayed or included in progress. Completed and archived goals keep their snapshots. Returning to live tracking recalculates progress from current tasks.
-
 **Trends & history**
 
 Expand Trends & history in a goal’s details. Select 7, 30 or 90 days including today, or All. Only recorded dates are plotted. Gaps are not zeroes. The daily timeline is the text equivalent of the chart. Select a date to inspect its sources. Both dates and individual records are paginated.
@@ -85,9 +83,9 @@ Task badges show up to 8 characters. After a rename, relink, unlink, archive or 
 
 **Completing, archiving and deleting goals**
 
-Reaching 100% does not automatically finish a goal. On an active, verifiable goal, the focus card, regular cards and details show Confirm completion as the main action. A click re-reads the goal and scoring evidence, then asks for confirmation. Cancelling, or changes to data or access while prompting, write nothing. Completion refreshes focus, counts and recommendations and offers View completed. Reopening clears the summary and recalculates live; confirming again freezes a new snapshot. Archiving preserves progress and the previous status. Deleting a goal permanently removes its links and older details, not the native tasks. If cleanup is interrupted, you can resume it later.
+Reaching 100% does not automatically finish a goal. On an active, verifiable goal, the focus card, regular cards and details show Confirm completion as the main action. A click re-reads the goal and scoring evidence, then asks for confirmation. Cancelling, or changes to data or access while prompting, write nothing. Completion refreshes focus, counts and recommendations and offers View completed. Reopening clears the summary and recalculates live; confirming again freezes a new snapshot. Archiving preserves progress and the previous status. Deleting a goal permanently removes the goal and its links, not the native tasks. If cleanup is interrupted, you can resume it later.
 
-Only an explicitly confirmed completed goal with a retained snapshot shows a memorial card. It highlights the goal name, confirmation date and final progress. A valid start date adds inclusive calendar days from start to confirmation in the account time zone. The first confirmation may have a short transition, which is off on later views or with reduced motion. Archiving a completed goal keeps the real result and Restore action. Archive-only goals, unconfirmed 100% and old summaries do not create a new card.
+After you confirm completion, a memorial card shows the goal name, confirmation date and final progress. A valid start date adds inclusive calendar days from start to confirmation in the account time zone. The first confirmation may have a short transition, which is off on later views or with reduced motion. Archiving a completed goal keeps its card. Archiving alone or reaching 100% without confirmation does not create one.
 
 NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep the editor open and retry. If the goal has changed elsewhere, copy your changes before reopening it to review the latest version. Avoid editing the same goal on multiple devices at once.
 

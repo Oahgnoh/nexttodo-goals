@@ -1,8 +1,8 @@
 import { boardReader, connect, errorKey } from "./host";
 import { folderGoals } from "./folder";
-import { progressTone } from "./health-view";
+import { progressTone, scoreText } from "./health-view";
 import { el, focusControl, icon } from "./dom";
-import { strings } from "./strings";
+import { panels as strings } from "./shared-strings";
 import "./folder.css";
 
 const main = document.querySelector("main")!;
@@ -34,13 +34,11 @@ function draw() {
   }
   const focus = document.activeElement?.id;
   const list = el("div", "folder-list");
-  for (const { goal, count, score, legacy } of rows) {
-    const total = legacy ?? (score.state === "incomplete" ? t.incomplete :
-      score.percent === null ? t.unset : `${score.percent}%`);
+  for (const { goal, count, score } of rows) {
     const name = el("span", "folder-name", goal.name);
     name.title = goal.name;
     const info = el("span", "folder-info", el("span", "", t.localCount(count)),
-      el("strong", "", `${t.overall} ${total}`));
+      el("strong", "", `${t.overall} ${scoreText(t, score)}`));
     const heading = el("span", "folder-heading", name);
     if (goal.status !== "active") {
       const badge = el("nt-badge", "folder-status", t[goal.status]);

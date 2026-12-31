@@ -4,7 +4,7 @@ import { createGoal, transition } from "../src/goals.ts";
 import { createBackgroundSync, shortGoalName } from "../src/background-sync.ts";
 
 const goal = (id, name) => createGoal(id, { name, description: "", icon: null, color: null, start: null, due: null }, 1);
-const link = (taskId, goalId = "g") => ({ version: 1, taskId, goalId, resultId: null, role: "action", linkedAt: 1 });
+const link = (taskId, goalId = "g") => ({ version: 2, taskId, goalId, role: "action", linkedAt: 1 });
 const badge = text => ({ text, color: "primary" });
 
 function fixture(size = 1) {
@@ -12,8 +12,7 @@ function fixture(size = 1) {
   const records = new Map(tasks.map(({ id }) => [`link:${id}`, link(id)]));
   records.set("goal:g", goal("g", "阅读"));
   records.set("goal:unrelated", goal("unrelated", "无关联也检查截止"));
-  records.set("entry:g:1", {});
-  records.set("result:g:r", {});
+  records.set("other:g", {});
   records.set("create:pending", {});
   const own = new Map();
   const reads = [], batches = [];
@@ -72,7 +71,7 @@ test("S08 2,501 links: one read per owner, linear delta, no full native polling,
   records.set("goal:b", transition(records.get("goal:b"), "restore", 3));
   await sync(false);
   assert.deepEqual(batches.at(-1), { t0: badge("改名目标") });
-  records.set("goal:b", { version: 2, id: "b", deleting: true });
+  records.set("goal:b", { version: 3, id: "b", deleting: true });
   await sync(false);
   assert.deepEqual(batches.at(-1), { t0: null });
   records.delete("goal:g");

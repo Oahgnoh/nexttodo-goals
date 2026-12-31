@@ -10,11 +10,8 @@ const day = "2028-02-29", later = "2028-03-01";
 const goal = (id, due = day) => createGoal(id, {
   name: `私人目标 ${id}`, description: "", start: null, due, color: null, icon: null,
 }, 1);
-const result = (id, due = day, doneAt = null) => ({ version: 1, id, goalId: "g", title: "审稿", due, order: 0,
-  progress: { kind: "milestone", doneAt } });
-const link = (taskId, resultId = null, role = "count") => ({ version: 1, taskId, goalId: "g", resultId, role, linkedAt: 1 });
-const mark = (text, color = "primary") => ({ text, color });
-const milestone = text => mark(text, "warn");
+const link = (taskId, role = "count") => ({ version: 2, taskId, goalId: "g", role, linkedAt: 1 });
+const mark = text => ({ text, color: "primary" });
 
 function fixture() {
   const db = new Map(), own = new Map(), calls = [], reads = [], badges = new Map();
@@ -42,14 +39,13 @@ function fixture() {
   return { db, own, calls, reads, nt, sync: createBackgroundSync(nt) };
 }
 
-test("S14 each folder counts direct visible links once; overall ignores old weights and respects hidden references", async () => {
+test("S14 each folder counts direct visible links once; overall respects hidden references and roles", async () => {
   const { db, nt } = fixture();
-  db.set("goal:g", { ...goal("g"), progress: { kind: "results", weights: { r: 60, m: 40 } } });
-  db.set("result:g:r", { ...result("r"), progress: { kind: "tasks" } });
-  db.set("result:g:m", result("m", day, 10));
-  db.set("link:a", link("a", "r"));
-  db.set("link:b", link("b", "r"));
-  db.set("link:c", link("c", "m", "action"));
+  db.set("goal:g", goal("g"));
+  db.set("link:a", link("a"));
+  db.set("link:b", link("b"));
+  db.set("link:c", link("c", "action"));
+  const before = structuredClone(db);
   const saved = await goalStore(nt.storage).list();
   const tasks = new Map(["a", "b", "c"].map(id => [id, taskView({ id, folder_id: id === "b" ? "child" : "parent",
     title: "private", status: id === "a" ? "done" : "ready" })]));
@@ -67,13 +63,13 @@ test("S14 each folder counts direct visible links once; overall ignores old weig
   assert.deepEqual(check("parent"), [[2, 100, "ready"]]);
   tasks.set("b", { ...b, folderId: "parent" });
   assert.deepEqual(check("parent"), [[3, 50, "ready"]]);
-  assert.deepEqual(db.get("goal:g").progress, { kind: "results", weights: { r: 60, m: 40 } });
-  assert.equal(db.size, 6);
+  assert.deepEqual(db, before);
 });
 
 test("S14 paused deadlines remain; confirmed goal keeps its snapshot only in the folder; archive hides both", () => {
   const g = goal("g");
-  const completed = completeGoal(g, 3, { root: { tasks: [{ id: "a", role: "count", status: "done" }] } });
+  const completed = completeGoal(g, 3, { tasks: [{ id: "a", role: "count", status: "done" }] });
+  assert.deepEqual(completed.summary, { at: 3, current: 1, total: 1 });
   const board = { goals: [completed], byGoal: groupLinks([link("a")]),
     tasks: new Map([["a", { folderId: "work", status: "ready" }]]), incomplete: new Set(), deleted: new Set() };
   assert.equal(folderGoals("work", board)[0].score.percent, 100);
@@ -100,26 +96,19 @@ test("S14 one mark per day; active and paused goal counts fit four host characte
   }
 });
 
-test("S14 obsolete marks are cleared without reading milestone records, orphans or unrelated data", async () => {
+test("S14 stale marks are cleared without reading journals or unrelated data or changing storage", async () => {
   const { db, calls, own, reads, sync } = fixture();
-  db.set("goal:g", { ...goal("g", null), progress: { kind: "results" } });
-  own.set(later, milestone("🚩"));
-  db.set("goal:invalid", { version: 1, id: "invalid", fields: goal("invalid") });
-  db.set("result:invalid:r", { ...result("r"), goalId: "invalid" });
-  db.set("result:other:q", { ...result("q"), goalId: "other" });
-  db.set("result:g:done", result("done", day, 2));
-  db.set("result:g:wrong", result("else"));
-  db.set("result:g:bad", result("bad", "2026-02-29"));
-  db.set("result:g:tasks", { ...result("tasks"), progress: { kind: "tasks" } });
-  db.set("result:g:ok", result("ok", later));
-  for (const key of ["entry:g:e", "other:t", "create:x"]) db.set(key, goal("t"));
+  db.set("goal:g", goal("g", null));
+  own.set(later, mark("🎯"));
+  db.set("goal:invalid", { ...goal("invalid"), due: "2026-02-29" });
+  for (const key of ["other:t", "create:x"]) db.set(key, goal("t"));
+  const before = structuredClone(db);
   await sync();
   assert.deepEqual([...own], []);
   assert.deepEqual(reads, ["goal:g", "goal:invalid"]);
-  db.set("result:g:ok", { version: 1, id: "ok", goalId: "g", deleting: true });
   await sync(false);
   assert.deepEqual(calls, [["marks", { [later]: null }]]);
-  assert.deepEqual(db.get("result:g:done"), result("done", day, 2));
+  assert.deepEqual(db, before);
   assert.equal(own.size, 0);
 });
 
@@ -139,11 +128,9 @@ test("S14 shared calendar table: reschedule, archive, restore and delete only ch
   const g = goal("g");
   db.set("goal:g", g);
   db.set("goal:b", goal("b"));
-  db.set("result:g:r", result("r"));
   await sync();
   assert.deepEqual(batches.at(-1), { [day]: mark("🎯2") });
   db.set("goal:g", { ...g, due: later });
-  db.set("result:g:r", result("r", later));
   await sync(false);
   assert.deepEqual(batches.at(-1), { [day]: mark("🎯"), [later]: mark("🎯") });
   db.set("goal:g", transition(g, "archive", 2));
@@ -153,7 +140,7 @@ test("S14 shared calendar table: reschedule, archive, restore and delete only ch
   await sync(false);
   assert.deepEqual(batches.at(-1), { [day]: mark("🎯2") });
   assert.equal(own.has(later), false);
-  db.set("goal:g", { id: "g", version: 2, deleting: true });
+  db.set("goal:g", { id: "g", version: 3, deleting: true });
   db.delete("goal:b");
   await sync(false);
   assert.deepEqual(batches.at(-1), { [day]: null });
@@ -180,7 +167,7 @@ test("S14 replace a full calendar without exceeding 2,000 days; no duplicate wri
 test("S14 failed reads never clear marks, unsupported marks do not block badges, concurrent changes supersede stale reads", async () => {
   const { db, nt, sync, calls, own } = fixture();
   db.set("goal:g", goal("g"));
-  db.set("link:a", link("a", null, "action"));
+  db.set("link:a", link("a", "action"));
   own.set(later, mark("old"));
   const get = nt.storage.get, list = nt.marks.list;
   nt.storage.get = async () => { throw { code: "failed" }; };
@@ -206,7 +193,7 @@ test("S14 host too_fast on batch two stops both writers for a minute, then only 
   t.mock.timers.enable({ apis: ["Date"], now: 1 });
   const { db, own, calls, nt, sync } = fixture();
   for (let i = 0; i < 1001; i++) db.set(`goal:${i}`, goal(String(i), `${3000 + i}-01-01`));
-  db.set("link:a", { ...link("a", null, "action"), goalId: "0" });
+  db.set("link:a", { ...link("a", "action"), goalId: "0" });
   const set = nt.marks.set;
   let attempts = 0;
   nt.marks.set = async batch => {
@@ -225,7 +212,7 @@ test("S14 host too_fast on batch two stops both writers for a minute, then only 
 test("S14 background shares five rolling writes between marks and badges, even on a storm of resume events", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 100 });
   const { db, calls, sync, own } = fixture();
-  db.set("link:a", link("a", null, "action"));
+  db.set("link:a", link("a", "action"));
   for (let i = 0; i < 100; i++) {
     db.set("goal:g", { ...goal("g", i % 2 ? later : day), name: `n${i}` });
     await sync();

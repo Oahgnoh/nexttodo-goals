@@ -1,14 +1,11 @@
 import type { Data, Status } from "@nexttodo/plugin";
-import type { Goal } from "./goals.ts";
-import type { Input, Inputs } from "./progress.ts";
+import type { Input } from "./progress.ts";
 
 // Only Link is persisted. TaskView is a projection of the current authorized snapshot.
 export type Link = {
-  version: 1;
+  version: 2;
   taskId: string;
   goalId: string;
-  // Preserve old storage positions for conflict checks. All new links use null.
-  resultId: string | null;
   role: "count" | "action";
   linkedAt: number;
 };
@@ -49,19 +46,15 @@ export function validId(value: unknown): value is string {
 }
 
 export function isLink(value: unknown, id: string): value is Link {
-  if (!value || typeof value !== "object" || Object.keys(value).length !== 6) return false;
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 5) return false;
   const link = value as Link;
-  return link.version === 1 && validId(id) && link.taskId === id && validId(link.goalId) &&
-    (link.resultId === null || validId(link.resultId)) && (link.role === "count" || link.role === "action") &&
+  return link.version === 2 && validId(id) && link.taskId === id && validId(link.goalId) &&
+    (link.role === "count" || link.role === "action") &&
     Number.isSafeInteger(link.linkedAt) && link.linkedAt >= 0;
 }
 
 export function samePosition(a: Link, b: Link) {
-  return a.taskId === b.taskId && a.goalId === b.goalId && a.resultId === b.resultId && a.role === b.role;
-}
-
-export function canCount(goal: Goal, task: Pick<TaskView, "repeating">) {
-  return goal.progress.kind === "tasks" && !task.repeating;
+  return a.taskId === b.taskId && a.goalId === b.goalId && a.role === b.role;
 }
 
 // Compare only what the user approved. Never persist the native projection.
@@ -97,7 +90,7 @@ export function groupLinks(links: Iterable<Link>) {
 
 // Never infer deletion from absence in a scoped snapshot. Do not use completion
 // counters or deltas: the host's current status is authoritative, even on undo.
-export function inputsFor(goalId: string, board: References): Inputs {
+export function inputsFor(goalId: string, board: References): Input {
   type Row = NonNullable<Input["tasks"]>[number];
   const tasks: Row[] = [];
   let incomplete = board.incomplete.has(goalId);
@@ -107,5 +100,5 @@ export function inputsFor(goalId: string, board: References): Inputs {
     if (status === "invisible") incomplete = true;
     tasks.push({ id: link.taskId, role: link.role, status, repeating: task?.repeating });
   }
-  return { incomplete, root: { tasks } };
+  return { incomplete, tasks };
 }

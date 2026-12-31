@@ -4,15 +4,15 @@ import { isPending } from "../src/links.ts";
 import { confirmationDay, memorialDays } from "../src/memorial.ts";
 
 test("UI05 only verified task journals can produce recovery feedback; stale receipts and private fields are rejected", () => {
-  const link = { version: 1, goalId: "g", resultId: null, taskId: "t", role: "count", linkedAt: 20 };
+  const link = { version: 2, goalId: "g", taskId: "t", role: "count", linkedAt: 20 };
   const receipt = { version: 1, operationId: "op", folderId: "f", step: "verify", link };
   assert.equal(isPending(receipt, "op"), true);
-  assert.equal(isPending({ ...receipt, step: "link", link: { ...link, resultId: "r" } }, "op"), true);
+  assert.equal(isPending({ ...receipt, step: "link", link: { ...link, role: "action" } }, "op"), true);
   for (const bad of [null, true, {}, { added: link }, { ...receipt, operationId: "other" },
     { ...receipt, note: "private" }, { ...receipt, link: null }, { ...receipt, version: 2 }]) {
     assert.equal(isPending(bad, "op"), false);
   }
-  for (const patch of [{ title: "private" }, { goalId: "" }, { taskId: 7 }, { resultId: "" }, { linkedAt: NaN }]) {
+  for (const patch of [{ title: "private" }, { goalId: "" }, { taskId: 7 }, { version: 9 }, { role: "" }, { linkedAt: NaN }]) {
     assert.equal(isPending({ ...receipt, link: { ...link, ...patch } }, "op"), false);
   }
 });

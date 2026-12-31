@@ -1,5 +1,23 @@
-#editor { max-width: min(34rem, 640px); }
-#fields { padding-bottom: var(--gap); }
+#editor { max-width: min(34rem, 640px); padding: var(--gap); }
+#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); padding-bottom: var(--gap); }
+#fields label:not(:first-child) { margin-top: var(--half); }
+.input-line { display: flex; align-items: center; gap: var(--half); }
+#look {
+  flex: none; width: 46px; height: 46px; display: grid; place-items: center;
+  background: var(--accent-wash); color: var(--nt-primary); border-radius: var(--control-radius);
+}
+#fields input, #fields textarea {
+  font: inherit; width: 100%; min-width: 0; color: var(--nt-text); min-height: 46px;
+}
+#fields textarea { line-height: 1.45; resize: vertical; }
+#fields [aria-invalid] { outline: 2px solid var(--error-mark); outline-offset: -2px; }
+.date-line button { color: var(--nt-primary); }
+.date-line button:last-child { color: var(--nt-text-variant); }
+#editor footer { padding-top: var(--gap); }
+#editor .actions { justify-content: flex-end; }
+@media (max-height: 560px) {
+  #fields label:not(:first-child) { margin-top: 0; }
+}
 .tracking {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half);
   padding-block-start: var(--half);
@@ -8,7 +26,7 @@
 #pace { min-width: 0; }
 #pace-help { font-size: var(--aux-size); line-height: 1.5; }
 #fields input:read-only { color: var(--nt-text-variant); }
-#error { display: block; }
+#error { display: block; font-size: var(--body-size); color: var(--error-text); margin-bottom: var(--half); }
 @media (min-height: 360px) {
   #editor footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }
   html:has(#editor) { scroll-padding-bottom: calc(44px + var(--nt-space)); }

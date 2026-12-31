@@ -58,14 +58,6 @@ nt-button > span { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 nt-progress.track { display: block; --nt-primary: var(--signal); }
 main :is(input, textarea, select) { accent-color: var(--nt-primary); caret-color: var(--nt-primary); }
 main :is(h1, h2, h3) { text-wrap: pretty; }
-
-.completion-notice {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--half);
-  padding: var(--half) var(--inset); line-height: 1.5; font-size: var(--body-size);
-  color: var(--nt-on-primary-container); background: var(--accent-wash);
-  border-radius: var(--control-radius); overflow-wrap: anywhere;
-}
-.completion-notice > nt-icon { flex: none; color: var(--signal); }
 @media (prefers-reduced-motion: no-preference) {
   main :is(button, input, textarea, select, .status-face) {
     transition: box-shadow var(--motion), background-color var(--motion), border-color var(--motion);

@@ -2,7 +2,7 @@ import type { Data } from "@nexttodo/plugin";
 import { calendarZone, effectiveTime, localMinute, nextDayStart } from "./entry-time.ts";
 import type { Goal } from "./goals.ts";
 import type { References, TaskView } from "./links.ts";
-import type { Evaluation } from "./progress.ts";
+import type { Score } from "./progress.ts";
 
 type Clock = ReturnType<typeof localMinute>;
 type Source = Pick<References, "byGoal" | "tasks" | "deleted"> & { clock: Clock };
@@ -91,11 +91,11 @@ export function waitingFor(task: TaskView, clock: Clock) {
   return { key: "waiting" as const };
 }
 
-export function blocked(goal: Goal, source: Source, evaluation: Evaluation) {
+export function blocked(goal: Goal, source: Source, score: Score) {
   const links = source.byGoal.get(goal.id) ?? [];
   if (links.some(l => !source.tasks.has(l.taskId) && !source.deleted.has(l.taskId))) return { key: "hiddenTask" as const };
-  if (evaluation.score.state === "incomplete") return { key: "incomplete" as const };
-  if (evaluation.score.achieved) return { key: "ready" as const };
+  if (score.state === "incomplete") return { key: "incomplete" as const };
+  if (score.achieved) return { key: "ready" as const };
   let fallback: ReturnType<typeof waitingFor>;
   for (const link of links) {
     const task = source.tasks.get(link.taskId);

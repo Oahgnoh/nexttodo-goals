@@ -6,9 +6,9 @@ import { shiftDay } from "../src/periods.ts";
 import { groupLinks, taskView } from "../src/links.ts";
 
 const today = "2028-03-01", now = Date.parse("2028-03-01T12:00:00+08:00");
-const goal = createGoal("g", { name: "测试", start: null, due: null, color: null, icon: null, description: "", progress: { kind: "tasks" } }, now);
+const goal = createGoal("g", { name: "测试", start: null, due: null, color: null, icon: null, description: "" }, now);
 const done = (id, day = today, time = "09:00") => taskView({ id, title: id, status: "done", done_at: Date.parse(`${day}T${time}:00+08:00`) });
-const link = (taskId, role = "count", goalId = "g") => ({ version: 1, taskId, role, goalId, resultId: null, linkedAt: now });
+const link = (taskId, role = "count", goalId = "g") => ({ version: 2, taskId, role, goalId, linkedAt: now });
 function board(visible = [], links = visible.map(t => link(t.id))) {
   return { clock: { day: today }, zone: "Asia/Shanghai", at: now, deleted: new Set(), incomplete: new Set(),
     byGoal: groupLinks(links), tasks: new Map(visible.map(task => [task.id, task])) };
@@ -53,18 +53,18 @@ test("S16 task sources sort by newest instant then ID, independent of snapshot o
   assert.deepEqual(days(board(rows.slice(1, 3))), [[today, 2]]);
 });
 
-test("S16 only this goal's links contribute; a historical snapshot never invents activity or percentages", () => {
+test("S16 only this goal's links contribute; an archive never invents activity or percentages", () => {
   const source = board([done("a"), done("b", "2028-02-29")], [link("a"), link("b", "count", "other")]);
   const trace = history(source);
-  const frozen = { ...goal, summary: { at: now, historical: true, evaluation: { score: { current: 98, total: 120 } } } };
+  const frozen = { ...goal, archivedAt: now, summary: { at: now, current: 98, total: 120 } };
   assert.deepEqual(dailyHistory(frozen, source), trace);
   assert.deepEqual(values(trace), [[today, 1]]);
   assert.deepEqual(values(dailyHistory({ ...goal, id: "other" }, source)), [["2028-02-29", 1]]);
   assert.deepEqual(dailyHistory(frozen, board()), { points: [], incomplete: false });
-  assert.doesNotMatch(JSON.stringify(trace), /percent|ratio|weight|target/);
+  assert.doesNotMatch(JSON.stringify(trace), /percent|ratio|total|current/);
 });
 
-test("S16 repeated tasks and old counters cannot contribute; changing a counted task to repeat removes it", () => {
+test("S16 repeating tasks and host counters cannot contribute; changing a counted task to repeat removes it", () => {
   const a = { ...done("a"), repeating: true, completions: 900, completionDays: [today] };
   const b = { ...done("b"), completions: 800, completionDays: [today, today] };
   const source = board([a, b]);

@@ -1,9 +1,9 @@
 import type { Card, Data } from "@nexttodo/plugin";
 import { calendarZone, localMinute } from "./entry-time.ts";
-import { progressOf, type goalStore } from "./goals.ts";
-import { groupLinks, inputsFor, taskView, type TaskView } from "./links.ts";
+import { viewOf, type goalStore } from "./goals.ts";
+import { groupLinks, taskView, type TaskView } from "./links.ts";
 import { annotateTasks, blocked, nextAction } from "./next.ts";
-import { strings } from "./strings.ts";
+import { steps } from "./shared-strings.ts";
 
 export const cardName = "focus";
 type Snapshot = Awaited<ReturnType<ReturnType<typeof goalStore>["list"]>>;
@@ -29,7 +29,7 @@ const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "
 type Plan = NonNullable<ReturnType<typeof focusPlan>>;
 export function focusCard(plan: Plan, data?: Data, now = Date.now()): Card | null {
   const { goal, links, language } = plan;
-  const t = strings[language];
+  const t = steps[language];
   const tasks = new Map<string, TaskView>();
   if (links.length) {
     if (!data) return null;
@@ -41,12 +41,11 @@ export function focusCard(plan: Plan, data?: Data, now = Date.now()): Card | nul
   }
   const source = { tasks, byGoal: groupLinks(links),
     deleted: new Set<string>(), incomplete: new Set<string>(), clock: localMinute(now, calendarZone(data?.prefs?.fixed_time_zone)) };
-  const { evaluation } = progressOf(goal, inputsFor(goal.id, source));
-  const { score } = evaluation;
+  const score = viewOf(goal, source);
   if (score.state === "incomplete") return null;
   const next = nextAction(goal, source);
   // The prompt covers the next task only, not unrelated predecessor titles.
-  const reason = next ? null : blocked(goal, source, evaluation).key;
+  const reason = next ? null : blocked(goal, source, score).key;
   const step = next ? `${t.nextStep} · ${next.task.title}` : reason === "prerequisites" ? t.focusPrerequisite :
     reason === "notStarted" ? t.focusScheduled : t[reason!];
   const name = line(goal.name, 80) || t.focused;

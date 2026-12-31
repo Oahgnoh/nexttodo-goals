@@ -1,4 +1,4 @@
-import { el } from "./dom.ts";
+import { el, progressBar } from "./dom.ts";
 import type { Goal } from "./goals";
 import { advice, type Health } from "./health.ts";
 import type { Score } from "./progress";
@@ -45,6 +45,11 @@ function verdict(t: Labels, health: Health) {
   return `${t[status]} ${value} ${t.points}`;
 }
 
+export function scoreText(t: { incomplete: string; unset: string }, score: Score) {
+  if (score.state === "incomplete") return t.incomplete;
+  return score.percent === null ? t.unset : `${score.percent}%`;
+}
+
 // A position's own score takes precedence over any schedule indication.
 export function progressTone(goal: Goal, score: Score, schedule = "normal") {
   if (score.state === "incomplete") return "error";
@@ -63,12 +68,12 @@ export function healthSummary(t: Labels, health: Health) {
   if (health.stalled) return { tone: "warn", symbol: "clock", text: t.stalled };
 }
 
-export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goal: Goal, health: Health, track: (percent: number) => HTMLElement) {
+export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goal: Goal, health: Health) {
   const { time, comparison, near, stalled } = health;
   const section = el("div", "health");
   if (time) {
     info.append(el("div", "pair", el("span", "", t.time(time.elapsed, time.total)),
-      el("strong", "time-percent", `${time.percent}%`)), track(time.percent));
+      el("strong", "time-percent", `${time.percent}%`)), progressBar(time.percent));
   } else if (goal.evenPace) info.append(el("p", "basis", goal.start && goal.due ? t.sameDay : t.dates));
   const status = comparison ? t.pace[comparison.status] : verdict(t, health);
   const paceTone = health.phase === "overdue" ? "error" : health.phase === "upcoming" ? "muted" :

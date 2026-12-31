@@ -21,12 +21,11 @@ const backgroundHtml = strFromU8(files[manifest.background]);
 const cardCss = strFromU8(files[manifest.cards.css]);
 
 const normal = createGoal("g", { name: "阅读计划", description: "周末留一小时", start: null,
-  due: "2028-02-29", icon: "book", color: "purple", progress: { kind: "tasks" } }, 100);
+  due: "2028-02-29", icon: "book", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
 const task = (id, status = "ready", due = null) => ({ id, status, folder_id: "library", due,
   title: `原生-${id}`, description: "不应复制的正文", tags: ["不应复制的标签"] });
-const a = task("a", "done"), b = task("b", "waiting", { date: "2028-02-28" });
-const link = (taskId, goalId = "g", role = "count") => ({ version: 1, taskId, goalId, resultId: null, linkedAt: 120, role });
+const link = (taskId, linkedAt = 120) => ({ version: 2, taskId, goalId: "g", role: "count", linkedAt });
 const snapshot = frame => frame.evaluate(() => mockNt.snapshot());
 const writes = frame => frame.evaluate(() => mockNt.writes);
 const focus = frame => frame.evaluate(() => document.activeElement.id);
@@ -62,8 +61,8 @@ async function saveForm(host, form) {
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
 }
-async function seed(frame, values, clear = true) {
-  await frame.evaluate(([values, clear]) => mockNt.seed(values, clear), [values, clear]);
+async function seed(frame, values) {
+  await frame.evaluate(values => mockNt.seed(values), values);
 }
 async function native(frame, rows, denied = false) {
   await frame.evaluate(([rows, denied]) => mockNt.native(rows, denied), [rows, denied]);
@@ -73,20 +72,6 @@ async function act(frame, id, confirm = false) {
   await click(frame, id);
   await idle(frame);
 }
-async function openLink(host, taskId, goalId = "g") {
-  await host.frame.evaluate(id => mockNt.pickTask(id), taskId);
-  await click(host.frame, "linkTask");
-  const form = await host.openLink();
-  await form.waitForSelector("#current-link");
-  if (goalId) await form.selectOption("#link-goal", goalId);
-  return form;
-}
-async function closeLink(host, form, button = "link-save", confirm = false) {
-  if (confirm) await form.evaluate(() => mockNt.confirm(true));
-  await click(form, button);
-  await host.page.waitForFunction(() => !window.mockHost.editor);
-  await idle(host.frame);
-}
 async function editorContract(form, language = "zh") {
   assert.equal(await form.innerText("#mode"), language === "zh" ? "完成事项" : "Complete tasks");
   assert.equal(await form.locator("#advanced,#change-mode,#reselect-mode,input[type=radio],#measurement,#period,#count-by,#templates").count(), 0);
@@ -95,6 +80,10 @@ async function editorContract(form, language = "zh") {
 }
 
 test("ZIP manifest and packaged pages exclude retired features", () => {
+  assert.deepEqual(manifest, JSON.parse(readFileSync("plugin.json", "utf8")));
+  for (const asset of [manifest.icon, ...manifest.screenshots, "README.md", "README.en.md"]) {
+    assert.ok(files[asset]?.length, asset);
+  }
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task"]);
@@ -106,6 +95,14 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   assert.doesNotMatch(cardCss, /:host|@import|url\s*\(/i);
   assert.equal(manifest.badges, undefined);
   assert.equal(manifest.network, undefined);
+  assert.match(html, /\.overview\b/);
+  for (const [form, selector] of [[editorHtml, "#editor"], [linkHtml, "#link-form"], [createHtml, "#create-task"]]) {
+    assert.ok(form.includes(selector) && form.includes("[hidden]"), selector);
+    assert.ok(!form.includes(".overview"), selector);
+  }
+  for (const entry of [editorHtml, linkHtml, createHtml, panelHtml, detailHtml, folderHtml, backgroundHtml]) {
+    assert.ok(!entry.includes("Search and sort"));
+  }
   for (const path of ["entry.html", "weights.html", "review.html", "done.html", "template.html"]) {
     assert.equal(files[path], undefined, path);
   }
@@ -134,7 +131,7 @@ test("empty state is plain, bilingual and has one create action", async t => {
   }
 });
 
-test("new and edit goal forms show direct fields and always persist completed tasks", async t => {
+test("new and edit goal forms persist only the current goal fields", async t => {
   const host = await start(t);
   const form = await open(host);
   await editorContract(form);
@@ -151,9 +148,9 @@ test("new and edit goal forms show direct fields and always persist completed ta
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
   const [created] = Object.values(await snapshot(host.frame));
-  assert.equal(created.name, "读完一本书");
-  assert.deepEqual(created.progress, { kind: "tasks" });
-  assert.deepEqual([created.start, created.due, created.description, created.evenPace], ["2027-01-01", "2027-01-06", "每周五", true]);
+  assert.deepEqual(created, { version: 3, id: created.id, name: "读完一本书", description: "每周五", icon: created.icon,
+    color: created.color, start: "2027-01-01", due: "2027-01-06", evenPace: true, createdAt: created.createdAt,
+    updatedAt: created.createdAt, status: "active", archivedAt: null, summary: null });
   const edit = await open(host, "edit");
   await editorContract(edit, "zh");
   assert.equal(await edit.inputValue("#description"), "每周五");
@@ -180,17 +177,15 @@ test("date pace selection survives a failed save and retry without hidden settin
   assert.match(await form.innerText("#error"), /存储/);
   await saveForm(host, form);
   const [goal] = Object.values(await snapshot(host.frame));
-  assert.deepEqual([goal.start, goal.due, goal.evenPace, goal.progress], ["2027-01-01", "2027-01-31", true, { kind: "tasks" }]);
+  assert.deepEqual([goal.start, goal.due, goal.evenPace, goal.summary], ["2027-01-01", "2027-01-31", true, null]);
+  assert.equal(await writes(host.frame), 1);
 });
 
-test("new goal ignores legacy records on cancel and save", async t => {
+test("new goal cancel writes nothing and a fresh save leaves other goals intact", async t => {
   const host = await start(t);
-  const { name, description, start: startDate, due, icon, color, progress } = normal;
-  const legacy = {
-    "template:tpl": { version: 1, id: "tpl", createdAt: 100, fields: { name, description, start: startDate, due, icon, color, progress } },
-    "review:year:2027-01-01": { version: 1, note: "旧记录" },
-  };
-  await seed(host.frame, legacy);
+  const existing = { "goal:g": normal };
+  await seed(host.frame, existing);
+  await host.frame.waitForSelector("#goal-g");
   const form = await open(host);
   await editorContract(form);
   assert.equal(await form.inputValue("#name"), "");
@@ -202,7 +197,7 @@ test("new goal ignores legacy records on cancel and save", async t => {
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
   assert.equal(await writes(host.frame), 0);
-  assert.deepEqual(await snapshot(host.frame), legacy);
+  assert.deepEqual(await snapshot(host.frame), existing);
   const fresh = await open(host);
   assert.equal(await fresh.inputValue("#name"), "");
   await fresh.fill("#name", "全新目标");
@@ -210,31 +205,75 @@ test("new goal ignores legacy records on cancel and save", async t => {
   const records = await snapshot(host.frame);
   const created = Object.values(records).find(row => row.name === "全新目标");
   assert.ok(created);
-  assert.deepEqual(created.progress, { kind: "tasks" });
-  assert.deepEqual(records, { ...legacy, [`goal:${created.id}`]: created });
+  assert.equal(created.version, 3);
+  assert.deepEqual(records, { ...existing, [`goal:${created.id}`]: created });
   assert.equal(await writes(host.frame), 1);
 });
 
-test("link form has no result selector and defaults to count; task creation receives only goalId", async t => {
+test("link form defaults to count and the task menu reads the saved link; task creation receives only goalId", async t => {
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal });
   await native(host.frame, [task("a")]);
   await click(host.frame, "goal-g");
-  const linkForm = await openLink(host, "a");
+  await host.frame.evaluate(() => mockNt.pickTask("a"));
+  await click(host.frame, "linkTask");
+  const linkForm = await host.openLink();
+  await linkForm.waitForSelector("#link-save");
+  assert.equal(await linkForm.inputValue("#link-goal"), "g");
   assert.equal(await linkForm.locator("#link-result").count(), 0);
   assert.equal(await linkForm.inputValue("#link-role select"), "count");
   assert.deepEqual(await linkForm.evaluate(() => nt.context.args), { goalId: "g", taskId: "a" });
-  await closeLink(host, linkForm);
+  await click(linkForm, "link-save");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
   await waitScore(host.frame, "0%");
+  const saved = (await snapshot(host.frame))["link:a"];
+  assert.deepEqual(saved, link("a", saved.linkedAt));
+  const menu = await host.openMenu("a");
+  await waitText(menu, "#current-link", normal.name);
+  assert.equal(await menu.inputValue("#link-role select"), "count");
+  await click(menu, "link-cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
   await click(host.frame, "createTask");
   const create = await host.openCreate();
   assert.deepEqual(await create.evaluate(() => nt.context.args), { goalId: "g" });
   assert.equal(await create.locator("#task-role select").inputValue(), "count");
   assert.equal(await create.locator("#link-result").count(), 0);
   await click(create, "create-cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  assert.equal(await writes(host.frame), 1);
 });
 
-test("link, complete, archive and reopen a task goal without writing any obsolete records", async t => {
+test("interrupted task creation resumes with one direct link and no second native task", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await seed(frame, { "goal:g": normal });
+  await frame.evaluate(() => mockNt.folders([{ id: "library", name: "图书馆", parent_id: null }]));
+  await click(frame, "goal-g");
+  await click(frame, "createTask");
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  await form.fill("#task-title", "读完第一章");
+  await form.evaluate(() => mockNt.pickFolder("library"));
+  await click(form, "pick-folder");
+  await waitText(form, "#task-folder", "图书馆");
+  await form.evaluate(() => mockNt.failNext("exitAfterApply"));
+  await click(form, "create-submit");
+  await frame.waitForSelector(".recovery [id^='retryLink-']");
+  const records = await snapshot(frame);
+  const pending = Object.values(records).find(row => row.operationId);
+  const [[op]] = await frame.evaluate(() => mockNt.applied());
+  assert.deepEqual(op, { op: "task.create", id: pending.link.taskId, title: "读完第一章", folder_id: "library" });
+  const position = link(op.id, pending.link.linkedAt);
+  assert.deepEqual(records, { "goal:g": normal, [`create:${pending.operationId}`]: {
+    version: 1, operationId: pending.operationId, folderId: "library", step: "verify", link: position,
+  } });
+  await act(frame, `retryLink-${pending.operationId}`);
+  await waitScore(frame, "0%");
+  assert.deepEqual(await snapshot(frame), { "goal:g": normal, [`link:${op.id}`]: position });
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [[op]]);
+});
+
+test("link, complete, archive and reopen a task goal with a compact frozen snapshot", async t => {
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal, "link:a": link("a") });
   await native(host.frame, [task("a")]);
@@ -244,23 +283,26 @@ test("link, complete, archive and reopen a task goal without writing any obsolet
   await native(host.frame, [task("a", "done")]);
   await waitScore(host.frame, "100%");
   await act(host.frame, "complete", true);
-  const done = (await snapshot(host.frame))["goal:g"];
+  const stored = await snapshot(host.frame);
+  const done = stored["goal:g"];
   assert.equal(done.status, "completed");
-  assert.equal(done.progress.kind, "tasks");
-  assert.equal(done.summary.evaluation.score.achieved, true);
-  assert.equal(done.summary.evaluation.score.percent, 100);
-  assert.equal(Object.keys(await snapshot(host.frame)).some(key => key.startsWith("entry:") || key.startsWith("result:")), false);
+  assert.deepEqual(done.summary, { at: done.updatedAt, current: 1, total: 1 });
+  assert.deepEqual(stored, { "goal:g": done, "link:a": link("a") });
+  await native(host.frame, [task("a")]);
   await click(host.frame, "viewSummary");
   await host.frame.waitForSelector("#snapshot");
+  await waitScore(host.frame, "100%");
   await act(host.frame, "archive");
   assert.equal((await snapshot(host.frame))["goal:g"].archivedAt !== null, true);
   await act(host.frame, "restore");
   assert.equal((await snapshot(host.frame))["goal:g"].status, "completed");
   await act(host.frame, "reopen", true);
   assert.equal((await snapshot(host.frame))["goal:g"].summary, null);
-  assert.equal((await snapshot(host.frame))["goal:g"].progress.kind, "tasks");
+  await waitScore(host.frame, "0%");
   await act(host.frame, "archive");
-  assert.equal((await snapshot(host.frame))["goal:g"].archivedAt !== null, true);
+  const archived = (await snapshot(host.frame))["goal:g"];
+  assert.notEqual(archived.archivedAt, null);
+  assert.deepEqual(archived.summary, { at: archived.archivedAt, current: 0, total: 1 });
   await act(host.frame, "restore");
   assert.equal((await snapshot(host.frame))["goal:g"].archivedAt, null);
 });
@@ -309,18 +351,25 @@ test("details, Next and folder panels expose only task links and preserve stale-
   const host = await start(t);
   const records = { "goal:g": normal, "link:a": link("a"), "link:b": link("b") };
   await seed(host.frame, records);
-  await native(host.frame, [task("a"), task("b", "waiting")]);
+  await native(host.frame, [task("a"), task("b", "done")]);
+  const next = await host.openPanel();
+  await waitText(next, "#step-a .step-title", "原生-a");
+  assert.equal(await next.locator("h3").count(), 0);
+  assert.equal(await next.innerText(".step-owner"), normal.name);
+  await host.closeEditor();
+  const folder = await host.openFolder("library");
+  await waitText(folder, "#folder-goal-g .folder-name", normal.name);
+  assert.equal(await folder.innerText(".folder-info strong"), "整体进度 50%");
+  await host.closeEditor();
   const detail = await host.openDetail("a");
   await waitText(detail, ".detail-goal", normal.name);
+  assert.equal(await detail.innerText(".detail-value"), "50%");
   assert.equal(await detail.locator(".detail-result,#detail-log-entry").count(), 0);
   assert.equal(await detail.innerText(".detail-basis"), "完成后更新进度");
   await detail.evaluate(() => { window.old = document.querySelector("#view-goal"); });
   await seed(host.frame, { ...records, "link:a": { ...link("a"), goalId: "missing" } });
   await detail.evaluate(() => window.old.click());
   await detail.waitForFunction(() => mockNt.toasts.length === 1);
-  const next = await host.openPanel();
-  assert.equal(await next.locator("h3").count(), 0);
-  await host.closeEditor();
   assert.equal(await writes(host.frame), 0);
 });
 
@@ -333,6 +382,18 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     await frame.evaluate(context => mockNt.setContext(context), { layout, language });
     await frame.waitForSelector(".overview #goal-g");
     assert.equal(await frame.locator(".overview h1,#goalReview,#goalReview-wide").count(), 0);
+    assert.equal(await frame.locator("#goal-filter").count(), layout === "wide" ? 0 : 1);
+    assert.equal(await frame.locator(".status-radio input").count(), layout === "wide" ? 4 : 0);
+    if (layout === "wide") {
+      await frame.locator("#goal-filter-active").press("End");
+      assert.equal(await focus(frame), "goal-filter-archived");
+      await frame.locator("#goal-filter-archived").press("Home");
+      assert.equal(await focus(frame), "goal-filter-active");
+    } else {
+      await frame.selectOption("#goal-filter select", "paused");
+      await waitText(frame, "nt-empty", "没有暂停的目标");
+      await frame.selectOption("#goal-filter select", "active");
+    }
     assert.ok(await frame.isVisible(".overview #create"));
     assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await click(frame, "goal-g");
@@ -385,7 +446,8 @@ test("short editor supports direct date validation, bilingual labels and Enter s
   await form.press("#name", "Enter");
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
-  assert.deepEqual(Object.values(await snapshot(host.frame))[0].progress, { kind: "tasks" });
+  const [saved] = Object.values(await snapshot(host.frame));
+  assert.deepEqual([saved.version, saved.name, saved.start, saved.due], [3, "短屏目标", "2027-01-01", "2027-01-06"]);
   assert.equal(await host.frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 

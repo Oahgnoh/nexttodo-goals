@@ -1,14 +1,13 @@
 import { connect, createDialog, dialogArgs, errorKey, ui } from "./host";
 import { validId } from "./links";
-import { validDay } from "./goals";
+import { validDay, type Goal } from "./goals";
 import { codeOf } from "./creation";
 import { createStrings, type CreateText } from "./create-strings";
 import type { NtSelect } from "./dom";
-import "./style.css";
+import "./dialogs.css";
 import "./create-form.css";
 
 const creation = createDialog();
-type Destination = Awaited<ReturnType<typeof creation.destination>>;
 
 const main = document.querySelector("main")!;
 const title = document.querySelector<HTMLInputElement>("#task-title")!;
@@ -24,7 +23,7 @@ const error = document.querySelector<HTMLElement>("#create-error")!;
 const destinationText = document.querySelector<HTMLElement>("#create-destination")!;
 
 let t = createStrings.zh;
-let destination: Destination | undefined;
+let destination: Goal | undefined;
 let folderId: string | undefined;
 let folderName = "";
 let issue: CreateText | null = null;
@@ -88,7 +87,7 @@ function clearIssue() {
 
 async function load() {
   const args = dialogArgs();
-  if (!args || typeof args !== "object" || Array.isArray(args) || !validId(args.goalId) || args.resultId != null) {
+  if (!args || typeof args !== "object" || Array.isArray(args) || !validId(args.goalId)) {
     loading = false;
     blocked = true;
     issue = "destination";
@@ -97,7 +96,7 @@ async function load() {
   }
   try {
     destination = await creation.destination(args.goalId);
-    destinationText.textContent = destination.parent.name;
+    destinationText.textContent = destination.name;
     destinationText.hidden = false;
     role.value = "count";
   } catch (value) {
@@ -163,34 +162,27 @@ async function submit() {
   if (loading || submitting || saved || blocked || !destination) return;
   clearIssue();
   const value = title.value.trim();
+  const date = due.value.trim() || null;
   if (!value) {
     issue = "required";
-    lastControl = title;
     render();
-    explain(title);
-    return;
+    return explain(title);
   }
   if (!folderId) {
     issue = "chooseFolderError";
-    lastControl = pickFolder;
     render();
-    explain(pickFolder);
-    return;
+    return explain(pickFolder);
   }
-  if (!validDay(due.value.trim() || null)) {
+  if (!validDay(date)) {
     issue = "badDate";
-    lastControl = due;
     render();
-    explain(due);
-    return;
+    return explain(due);
   }
   submitting = true;
-  issue = null;
-  const folder = folderId;
   render();
   try {
-    await creation.submit({ goalId: destination.parent.id, title: value, expected: destination,
-      folderId: folder, due: due.value.trim() || null, role: role.value === "count" ? "count" : "action" });
+    await creation.submit({ goalId: destination.id, title: value, expected: destination,
+      folderId, due: date, role: role.value === "count" ? "count" : "action" });
     saved = true;
     await ui.close(true);
   } catch (valueToHandle) {

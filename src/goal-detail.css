@@ -71,8 +71,4 @@
 .detail-info .notes h3 { margin: 0; font-size: .9rem; font-weight: 500; }
 .detail-info > :first-child { margin-top: 0; border: 0; padding-top: 0; }
 .detail-fold .linked-tasks { padding-top: 0; }
-.detail-suggestion { padding: var(--half) var(--gap); border-bottom: 1px solid var(--nt-outline-variant); }
-.detail-suggestion .step { padding-inline: 0; }
-.detail-suggestion .step-meta { flex-wrap: wrap; }
-.detail-suggestion .step-hint { margin: 0; color: var(--nt-text); font-size: .94rem; }
 .detail .detail-info:focus { outline: 2px solid var(--nt-primary); outline-offset: -2px; }

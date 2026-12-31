@@ -1,5 +1,5 @@
-import { progressOf, type Goal } from "./goals.ts";
-import { inputsFor, type References } from "./links.ts";
+import { viewOf, type Goal } from "./goals.ts";
+import type { References } from "./links.ts";
 
 type Source = References & { goals: Goal[] };
 
@@ -14,7 +14,6 @@ export function folderGoals(folder: string | undefined, board?: Source) {
       if (board.tasks.get(link.taskId)?.folderId === folder) count++;
     }
     if (!count) return [];
-    const { evaluation, legacy } = progressOf(goal, inputsFor(goal.id, board));
-    return [{ goal, count, score: evaluation.score, legacy: legacy?.result }];
+    return [{ goal, count, score: viewOf(goal, board) }];
   }).sort((a, b) => b.goal.updatedAt - a.goal.updatedAt || a.goal.id.localeCompare(b.goal.id));
 }

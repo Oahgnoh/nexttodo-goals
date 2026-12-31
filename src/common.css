@@ -1,0 +1,26 @@
+@import "./surfaces.css";
+
+/* The page and dialogs share the host's canvas, type and controls. */
+[hidden] { display: none !important; }
+main { margin-inline: auto; overflow-wrap: anywhere; color: var(--nt-text); }
+h1, h2, p { margin: 0; }
+h1 {
+  font-family: var(--nt-title-font, var(--nt-font));
+  font-weight: var(--nt-title-weight);
+  letter-spacing: var(--nt-title-tracking);
+  font-size: var(--title-size);
+  line-height: 1.35;
+}
+h2 { font-size: var(--card-title-size); font-weight: var(--nt-title-weight); }
+label { font-size: var(--body-size); font-weight: 500; }
+.muted { color: var(--nt-text-variant); }
+nt-icon, nt-glyph { flex: none; align-items: center; }
+button {
+  display: flex; align-items: center; justify-content: center; gap: var(--half);
+  min-height: 44px; min-width: 44px; padding: 0; white-space: normal; overflow-wrap: anywhere; font: inherit;
+  color: var(--nt-text); background: none; border: 0; box-shadow: none; cursor: pointer;
+}
+button:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -3px; }
+button:active { background-color: var(--nt-press); }
+@media (hover: hover) { button:hover { background-color: var(--nt-press); } }
+.actions { display: flex; align-items: center; gap: var(--half); flex-wrap: wrap; }

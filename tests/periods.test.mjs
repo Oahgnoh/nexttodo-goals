@@ -1,27 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nextDay, shiftDay, validDay } from "../src/periods.ts";
-import { evaluate, measure, validMode } from "../src/progress.ts";
-import { completeGoal, createGoal, decodeGoal, editGoal, goalStore, progressOf, transition } from "../src/goals.ts";
-import { canCount, inputsFor, groupLinks } from "../src/links.ts";
+import { measure } from "../src/progress.ts";
+import { completeGoal, createGoal, editGoal, goalStore, isGoal, progressOf, transition } from "../src/goals.ts";
+import { inputsFor, groupLinks } from "../src/links.ts";
 import { actionClock } from "../src/next.ts";
 import { healthOf } from "../src/health.ts";
 import { dailyHistory } from "../src/history.ts";
 
 const now = Date.parse("2027-01-01T02:00:00Z");
 const today = "2027-01-01";
-const mode = { kind: "tasks" };
-const goal = createGoal("g", { name: "读书", description: "", start: today, due: "2027-12-31", icon: null, color: null,
-  progress: mode }, now);
+const goal = createGoal("g", { name: "读书", description: "", start: today, due: "2027-12-31", icon: null, color: null }, now);
 const task = (id, day = today) => ({ id, role: "count", repeating: false, status: "done", doneAt: Date.parse(`${day}T00:15:00+08:00`) });
-const link = ({ id, role }) => ({ version: 1, taskId: id, goalId: "g", role, resultId: null, linkedAt: now });
+const link = ({ id, role }) => ({ version: 2, taskId: id, goalId: "g", role, linkedAt: now });
 function board(rows, zone = "Asia/Shanghai", at = now) {
   return { ...actionClock([], zone, at),
     tasks: new Map(rows.map(row => [row.id, row])), byGoal: groupLinks(rows.map(link)),
     incomplete: new Set(), deleted: new Set(), readError: false, invalid: 0 };
 }
 const history = source => dailyHistory(goal, source);
-const score = source => progressOf(goal, inputsFor(goal.id, source)).evaluation.score;
+const score = source => progressOf(goal, inputsFor(goal.id, source));
 
 test("S11 daily counts span years and overall progress never resets", () => {
   const rows = Array.from({ length: 100 }, (_, i) => i < 30 ? task(String(i), i < 18 ? "2026-12-27" : today) :
@@ -30,7 +28,7 @@ test("S11 daily counts span years and overall progress never resets", () => {
   const source = board(rows), result = score(source);
   assert.deepEqual([result.current, result.total, result.percent], [30, 100, 30]);
   assert.deepEqual(history(source).points.map(p => [p.day, p.value]), [["2026-12-27", 18], [today, 12]]);
-  assert.deepEqual(measure(mode, { tasks: [...rows, { ...rows[0] }] }), result);
+  assert.deepEqual(measure({ tasks: [...rows, { ...rows[0] }] }), result);
   const next = board(rows, "Asia/Shanghai", Date.parse("2027-01-04T02:00Z"));
   assert.deepEqual(history(next), history(source));
   assert.equal(score(next).current, 30);
@@ -95,7 +93,7 @@ test("S11 no fabricated zeroes on lost scope, conflicting identity or invalid da
   source.deleted.add("b");
   assert.equal(score(source).current, 1);
   assert.equal(history(source).points.length, 1);
-  assert.throws(() => measure(mode, { tasks: [task("a"), { ...task("a"), status: "ready" }] }), { code: "invalid" });
+  assert.throws(() => measure({ tasks: [task("a"), { ...task("a"), status: "ready" }] }), { code: "invalid" });
   for (const date of ["2027-02-29", "2027-00-01", "2027-04-31", "0000-12-01", "1", NaN]) assert.equal(validDay(date), false);
   assert.equal(validDay("2000-02-29"), true);
   assert.equal(validDay("1900-02-29"), false);
@@ -116,44 +114,37 @@ test("S11 a day is lost only after its last counted task is undone, regardless o
   assert.deepEqual(read([task("b"), task("old", "2026-12-30")]), [2, 2]);
 });
 
-test("S11 goal setup and editing reject retired period modes and never reset task counts", () => {
-  assert.equal(canCount(goal, { repeating: true }), false);
-  assert.equal(canCount(goal, { repeating: false }), true);
-  const period = { unit: "week", target: 3 };
-  for (const progress of [{ kind: "frequency", by: "times", target: 30, period }, { kind: "sum", start: 0, target: 9, unit: "m", period },
-    { kind: "tasks", period }, { kind: "tasks", by: "days" }]) {
-    assert.equal(validMode(progress), false);
-    assert.throws(() => createGoal("fresh", { ...goal, progress }, now), { code: "invalid" });
-    assert.throws(() => editGoal(goal, { ...goal, progress }, now), { code: "invalid" });
-  }
+test("S11 changing a goal's dates never resets task counts", () => {
   const input = { tasks: [task("a", "2026-01-01")] };
-  assert.equal(measure(mode, input).current, 1);
-  assert.equal(measure(mode, input).period, undefined);
+  const edited = editGoal(goal, { ...goal, start: "2027-02-01", due: "2027-02-28" }, now + 1);
+  assert.equal(progressOf(goal, input).current, 1);
+  assert.deepEqual(progressOf(edited, input), progressOf(goal, input));
 });
 
 test("S11 activity never auto-completes a goal while any counted task is open", () => {
   const source = board([task("a"), { ...task("b"), status: "ready" }]);
   const inputs = inputsFor(goal.id, source);
-  const view = evaluate(mode, inputs);
+  const result = measure(inputs);
   assert.equal(history(source).points.length, 1);
-  assert.equal(view.score.percent, 50);
-  assert.equal(view.score.achieved, false);
+  assert.equal(result.percent, 50);
+  assert.equal(result.achieved, false);
   assert.throws(() => completeGoal(goal, now, inputs), { code: "conflict" });
 });
 
-test("S11 archived totals retain no period or source rows; restore and pause derive live task progress", () => {
-  const input = { root: { tasks: [task("a"), task("b"), task("c")] } };
+test("S11 archives retain only counts and time; restore and pause derive live task progress", () => {
+  const input = { tasks: [task("a"), task("b"), task("c")] };
   const frozen = transition(goal, "archive", now, input);
-  assert.ok(decodeGoal(frozen, goal.id));
-  assert.doesNotMatch(JSON.stringify(frozen), /completionDays|task_id|doneAt|again|period/);
-  input.root.tasks[0].status = "waiting";
-  assert.equal(progressOf(frozen, input).evaluation.score.current, 3);
+  assert.ok(isGoal(frozen, goal.id));
+  assert.deepEqual(frozen.summary, { at: now, current: 3, total: 3 });
+  assert.doesNotMatch(JSON.stringify(frozen), /completionDays|task_id|doneAt|again/);
+  input.tasks[0].status = "waiting";
+  assert.equal(progressOf(frozen, input).current, 3);
   const restored = transition(frozen, "restore", now);
-  assert.equal(progressOf(restored, input).evaluation.score.current, 2);
-  assert.equal(progressOf(transition(goal, "pause", now), input).evaluation.score.current, 2);
+  assert.equal(progressOf(restored, input).current, 2);
+  assert.equal(progressOf(transition(goal, "pause", now), input).current, 2);
 });
 
-test("S11 store rejects counted repeats, and stale check-in dates cannot trigger a stall", async () => {
+test("S11 store rejects counted repeats, and host repeat dates cannot trigger a stall", async () => {
   const owner = { ...goal, start: null };
   const storage = new Map([["goal:g", owner]]);
   const rows = [task("a"), { ...task("open"), status: "ready" }, { ...task("r"), repeating: true, completionDays: ["2026-12-24"] }];
@@ -167,8 +158,8 @@ test("S11 store rejects counted repeats, and stale check-in dates cannot trigger
   const records = await store.list();
   assert.equal(records.invalid, 0);
   const source = { ...board(rows), ...records, byGoal: groupLinks(records.links.values()) };
-  const view = progressOf(owner, inputsFor(owner.id, source));
-  assert.equal(view.evaluation.score.percent, 50);
-  assert.equal(healthOf(owner, view, source).stalled, undefined);
+  const result = progressOf(owner, inputsFor(owner.id, source));
+  assert.equal(result.percent, 50);
+  assert.equal(healthOf(owner, result, source).stalled, undefined);
   assert.equal(dailyHistory(owner, source).points[0].value, 1);
 });

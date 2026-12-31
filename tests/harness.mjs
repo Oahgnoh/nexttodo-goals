@@ -7,12 +7,9 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
-  let tasks = [], dependencies = [], completions = [], denied = false, pickedTask = null;
-  let folders = [], shares = [], writable = true, pickedFolder = null;
-  let prefs = {};
-  const badges = new Map(), badgeBatches = [], goes = [], backgroundCalls = [];
-  const marks = new Map(), markBatches = [];
-  const cards = new Map(), cardWrites = [];
+  let tasks = [], denied = false, pickedTask = null;
+  let folders = [], shares = [], pickedFolder = null;
+  const badges = new Map(), marks = new Map(), cards = new Map();
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
 
   function mount(source, initial, name = initial.id ?? "background") {
@@ -52,7 +49,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
       if (typeof date !== "string" || Object.keys(op.due).length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
           !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return "invalid";
     }
-    if (denied || !writable) return "forbidden";
+    if (denied) return "forbidden";
     if (usedIds.has(op.id)) return "conflict";
     const seen = new Set();
     for (let id = op.folder_id; id != null;) {
@@ -78,19 +75,13 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
     const fromBackground = source === background?.frame.contentWindow;
     if (!fromMain && !fromDialog && !fromDetail && !fromBackground) return;
     const { id, method, args: [first, second] } = data;
-    if (fromBackground) backgroundCalls.push(method);
     const reply = (value, error) => source.postMessage({ id, value, error }, "*");
-    function failAt(site) {
-      if (!failures.has(site)) return false;
-      reply(undefined, failures.get(site));
-      failures.delete(site);
-      return true;
-    }
     if (method === "apply") attempts.push(first);
-    if (failAt(method)) return;
-    if (method === "set" && first.startsWith("link:") && failAt("linkWrite")) return;
-    if (method === "set" && first.startsWith("link:") && second.role === "count" && failAt("countWrite")) return;
-    if (method === "remove" && first.startsWith("create:") && failAt("pendingRemove")) return;
+    if (failures.has(method)) {
+      reply(undefined, failures.get(method));
+      failures.delete(method);
+      return;
+    }
     switch (method) {
       case "context":
         if (fromMain) context = first;
@@ -111,13 +102,12 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
         return;
       }
       case "close": if (fromDialog) closeEditor(first); return;
-      case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, prefs,
-        dependencies, completions, shares, people: [], attachments: [] });
+      case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, shares,
+        prefs: {}, dependencies: [], completions: [], people: [], attachments: [] });
       case "apply": {
         const error = createTask(first);
         if (error) return reply(undefined, error);
         if (fromDialog && editor.frame.name === "create-task" && failures.delete("exitAfterApply")) return closeEditor();
-        if (failAt("afterApply")) return;
         break;
       }
       case "open": return reply();
@@ -126,7 +116,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
           context = { ...context, place: "page", id: "goals", item: second.item };
           main.frame.contentWindow.postMessage({ event: "context", value: context }, "*");
         }
-        goes.push([first, second]);
         return reply();
       }
       case "pickFolder": {
@@ -141,13 +130,9 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
       }
       // Test controls only. Native changes never pass through the plugin write counter.
       case "applied": return reply(attempts);
-      case "prefs": prefs = first; notify(); break;
       case "folders": folders = first; shares = second; notify(); break;
       case "chooseFolder": pickedFolder = first; break;
-      case "writable": writable = first; notify(); break;
       case "chooseTask": pickedTask = first; break;
-      case "dependencies": dependencies = first; notify(); break;
-      case "completions": completions = first; notify(); break;
       case "native":
         tasks = first;
         for (const task of tasks) usedIds.add(task.id);
@@ -173,16 +158,12 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
         notify();
         break;
       case "seed":
-        if (second) store.clear();
-        for (const [key, value] of Object.entries(first)) {
-          if (value === null) store.delete(key);
-          else store.set(key, value);
-        }
+        store.clear();
+        for (const [key, value] of Object.entries(first)) store.set(key, value);
         notify();
         break;
       case "snapshot": return reply(Object.fromEntries(store));
       case "failNext": failures.set(first, second); break;
-      case "notify": notify(); break;
       case "cards.list": return reply([...cards].map(([name, card]) => ({ name, card })));
       case "cards.set": {
         if (!fromBackground || first !== "focus") throw new Error("Unexpected card writer or name");
@@ -196,7 +177,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
           }
           cards.set(first, second);
         }
-        cardWrites.push(second);
         notify();
         return reply();
       }
@@ -215,7 +195,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
             if (marks.size > 2000) throw new Error("Too many calendar days");
           }
         }
-        markBatches.push(first);
         notify();
         return reply();
       }
@@ -224,7 +203,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
         if (!fromBackground || !first || !Object.keys(first).length || Object.keys(first).length > 1000) {
           throw new Error("Invalid badge writer or batch");
         }
-        badgeBatches.push(first);
         for (const [task, badge] of Object.entries(first)) {
           if (badge === null) badges.delete(task); else badges.set(task, badge);
         }
@@ -236,11 +214,8 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
     reply();
   });
   window.mockHost = {
-    closeEditor,
-    restrictSilently() { tasks = []; }, // A scope change before the next data notification.
+    closeEditor, marks, cards,
     get editor() { return editor; },
-    get background() { return background; },
-    get detail() { return detail; },
     openPanel() {
       if (!panelHtml || editor) throw new Error("Panel unavailable");
       editor = mount(panelHtml, { ...context, place: "panel", id: "goal-next" });
@@ -257,10 +232,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
       detail = mount(detailHtml, { ...context, place: "panel", id: "task-goal", task }, "task-goal");
       return detail.loaded;
     },
-    closeDetail() {
-      detail?.frame.remove();
-      detail = undefined;
-    },
     openBackground() {
       if (!backgroundHtml) throw new Error("Background unavailable");
       background?.frame.remove();
@@ -272,23 +243,9 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
       editor = mount(linkHtml, { ...context, place: "menu", id: "link-menu", task });
       return editor.loaded;
     },
-    reload() {
-      closeEditor();
-      main?.frame.remove();
-      main = mount(html, context);
-      return main.loaded;
-    },
   };
-  window.mockHost.badges = badges;
-  window.mockHost.badgeBatches = badgeBatches;
-  window.mockHost.marks = marks;
-  window.mockHost.markBatches = markBatches;
-  window.mockHost.cards = cards;
-  window.mockHost.cardWrites = cardWrites;
-  window.mockHost.signal = event => background.frame.contentWindow.postMessage({ event }, "*");
-  window.mockHost.goes = goes;
-  window.mockHost.backgroundCalls = backgroundCalls;
-  return window.mockHost.reload();
+  main = mount(html, context);
+  return main.loaded;
 }
 
 export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml) {
@@ -305,7 +262,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtm
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => errors.push(request.url()));
-  // Reopening a named dialog or reloading Goals can briefly leave two frames
+  // Reopening a named dialog can briefly leave two frames
   // with the same name in Playwright. Resolve through the attached DOM instead.
   async function ready(name) {
     const root = await page.frameLocator(`iframe[name="${name}"]`).locator("main").elementHandle({ timeout: 5000 });
@@ -320,10 +277,8 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtm
     return ready(name);
   }
   await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString() });
-  let main = await ready("goals");
   return {
-    page, errors,
-    get frame() { return main; },
+    page, errors, frame: await ready("goals"),
     openEditor: () => dialog("editor"),
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),
@@ -339,7 +294,6 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtm
       await page.evaluate(id => window.mockHost.openDetail(id), taskId);
       return ready("task-goal");
     },
-    closeDetail: () => page.evaluate(() => window.mockHost.closeDetail()),
     async openBackground() {
       await page.evaluate(() => window.mockHost.openBackground());
       return (await page.locator('iframe[name="background"]').elementHandle()).contentFrame();
@@ -349,10 +303,5 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtm
       return ready("link-menu");
     },
     closeEditor: () => page.evaluate(() => window.mockHost.closeEditor()),
-    async reload() {
-      await page.evaluate(() => window.mockHost.reload());
-      main = await ready("goals");
-      return main;
-    },
   };
 }

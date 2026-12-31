@@ -6,8 +6,8 @@ import { groupLinks, inputsFor, taskView } from "../src/links.ts";
 const now = 1_795_000_000_000;
 const goal = id => createGoal(id, { name: id, description: "", icon: null, color: null, due: null, start: null }, now);
 const book = goal("book"), review = goal("review");
-const link = (taskId, goalId = "book", resultId = null, role = "count") =>
-  ({ version: 1, taskId, goalId, resultId, role, linkedAt: now + 1 });
+const link = (taskId, goalId = "book", role = "count") =>
+  ({ version: 2, taskId, goalId, role, linkedAt: now + 1 });
 const task = (id, status = "ready", folder_id = "inbox", due = null) =>
   ({ id, status, folder_id, title: `private-${id}`, due, description: "private notes", tags: ["private tag"] });
 const conflict = { code: "conflict" };
@@ -30,7 +30,7 @@ function setup() {
     const refs = { byGoal: groupLinks(links.values()), incomplete, deleted,
       tasks: new Map([...native.values()].map(t => [t.id, taskView(t)])) };
     const inputs = inputsFor(owner.id, refs);
-    return { inputs, ...progressOf(owner, inputs).evaluation };
+    return { inputs, score: progressOf(owner, inputs) };
   }
   return { store, storage, native, data, view, writes, deleted };
 }
@@ -63,28 +63,27 @@ test("one key per task: duplicate, role change, move, stale move and unlink acro
 
 test("validate live permission, task type, owner and exact schema before writing", async () => {
   const { store, data, writes } = setup();
-  for (const row of [link("r"), link("a", "review", "submit"), link("a", "review", "read"),
-    link("a", "book", "submit", "action"), link("a", "review", "missing", "action")]) {
-    await assert.rejects(store.saveLink(row), conflict);
-  }
+  await assert.rejects(store.saveLink(link("r")), conflict);
   await assert.rejects(store.saveLink(link("unknown")), { code: "unavailable" });
-  await assert.rejects(store.saveLink(link("a", "missing")), conflict);
-  for (const patch of [{ title: "private" }, { version: 2 }, { linkedAt: NaN }, { role: "other" }, { taskId: "" }, { resultId: "" }]) {
+  for (const patch of [{ title: "private" }, { version: 9 }, { linkedAt: NaN }, { role: "other" }, { taskId: "" }, { goalId: "a:b" }]) {
     await assert.rejects(store.saveLink({ ...link("a"), ...patch }), { code: "invalid" });
   }
   data.set("goal:book", transition(book, "archive", now + 2));
-  await assert.rejects(store.saveLink(link("a")), conflict);
+  for (const role of ["count", "action"]) {
+    await assert.rejects(store.saveLink(link("a", "missing", role)), conflict);
+    await assert.rejects(store.saveLink(link("a", "book", role)), conflict);
+  }
   assert.deepEqual(writes, []);
-  await store.saveLink(link("a", "review", null, "action"));
-  await store.saveLink(link("r", "review", null, "action"));
+  await store.saveLink(link("a", "review", "action"));
+  await store.saveLink(link("r", "review", "action"));
   await store.saveLink(link("b", "review"));
-  await store.saveLink(link("c", "pages", null, "action"));
+  await store.saveLink(link("c", "pages", "action"));
   assert.equal(writes.length, 4);
 });
 
 test("derive by current status, not event counts, and never persist a task or running score", async () => {
   const { store, data, native, view, writes, deleted } = setup();
-  for (const id of native.keys()) await store.saveLink(link(id, "book", null, id === "r" ? "action" : "count"));
+  for (const id of native.keys()) await store.saveLink(link(id, "book", id === "r" ? "action" : "count"));
   const before = structuredClone(data);
   const check = async (current, total, percent) => {
     const { score } = await view(book);
@@ -135,7 +134,7 @@ test("lost access hides even an otherwise complete aggregate; restoration, freez
 
 test("unknown link versions cannot be overwritten or deleted; incomplete state is isolated", async () => {
   const { store, data, writes, view } = setup();
-  const row = link("a", "review", "submit");
+  const row = link("a", "review");
   data.set("link:a", { ...row, version: 9 });
   assert.ok((await store.list()).invalidLinks.has("a"));
   assert.equal((await view(review)).score.state, "incomplete");
@@ -150,7 +149,7 @@ test("unknown link versions cannot be overwritten or deleted; incomplete state i
 test("resume deletion after interruption without losing rebindings or changing native tasks", async () => {
   const { store, storage, native, data } = setup();
   const original = structuredClone(native);
-  const a = link("a", "review"), b = link("b", "review", null, "action");
+  const a = link("a", "review"), b = link("b", "review", "action");
   await store.saveLink(a);
   await store.saveLink(b);
   await store.saveLink(link("c"));
@@ -168,25 +167,28 @@ test("resume deletion after interruption without losing rebindings or changing n
   assert.deepEqual(native, original);
 });
 
-test("old task positions aggregate once by owner; only an explicit change writes a direct position", async () => {
-  const { store, data, writes, view } = setup();
-  const prior = link("a", "book", "retired");
-  data.set("link:a", prior);
-  data.set("link:b", link("b"));
-  data.set("link:r", link("r", "book", "other"));
-  data.set("link:d", link("d", "book", "other"));
+test("changes to task recurrence and status recalculate the score without rewriting links", async () => {
+  const { store, data, native, writes, view } = setup();
+  for (const id of ["a", "b", "r", "d"]) data.set(`link:${id}`, link(id));
   const state = await store.list();
   assert.equal(state.invalid, 0);
-  assert.deepEqual(state.links.get("a"), prior);
+  assert.deepEqual(state.links.get("r"), link("r"));
+  const recurring = native.get("r").due;
+  native.get("r").due = null;
+  native.get("d").status = "ready";
+  assert.equal((await view(book)).score.percent, 25);
+  native.get("r").due = recurring;
+  native.get("d").status = "dropped";
   const { score, inputs } = await view(book);
   assert.deepEqual([score.current, score.total, score.percent], [1, 2, 50]);
-  assert.equal(inputs.root.tasks.length, 4);
+  assert.equal(inputs.tasks.length, 4);
+  await assert.rejects(store.saveLink(link("r"), link("r")), conflict);
+  const action = link("r", "book", "action");
+  await assert.rejects(store.saveLink(action, { ...link("r"), linkedAt: now }), conflict);
   assert.deepEqual(writes, []);
-  await assert.rejects(store.saveLink(link("a"), { ...prior, resultId: "elsewhere" }), conflict);
-  await assert.rejects(store.saveLink(prior, prior), conflict);
-  await store.saveLink(link("a"), prior);
-  assert.deepEqual(data.get("link:a"), link("a"));
-  assert.deepEqual(writes, ["link:a"]);
+  await store.saveLink(action, link("r"));
+  assert.deepEqual(data.get("link:r"), action);
+  assert.deepEqual(writes, ["link:r"]);
   assert.deepEqual((await view(book)).score, score);
 });
 
@@ -195,7 +197,7 @@ test("preflight detects silent permission, completion, repeat, parent and owners
     ({ native }) => native.delete("a"), ({ native }) => native.get("a").status = "ready",
     ({ native }) => native.get("a").due = { repeat: {} }, ({ native }) => native.get("a").status = "dropped",
     ({ native }) => native.get("a").folder_id = "other", ({ native }) => native.get("a").title = "edited",
-    ({ data }) => data.set("goal:book", { ...book, name: "edited" }), ({ data }) => data.set("link:a", link("a", "review", "submit")),
+    ({ data }) => data.set("goal:book", { ...book, name: "edited" }), ({ data }) => data.set("link:a", link("a", "review")),
     ({ data }) => data.set("link:a", { ...link("a"), linkedAt: now + 3 }),
   ]) {
     const f = setup();
@@ -218,8 +220,8 @@ test("retry only an unacknowledged link; never overwrite a changed position or o
     };
     await assert.rejects(save(), /interrupted/);
     storage.set = set;
-    if (fault === "reassigned") data.set("link:b", link("b", "review", "submit"));
-    if (fault === "reverted") data.set("link:b", link("b", "book", null, "action"));
+    if (fault === "reassigned") data.set("link:b", link("b", "review"));
+    if (fault === "reverted") data.set("link:b", link("b", "book", "action"));
     if (fault === "changed owner") data.set("goal:book", { ...book, name: "another device" });
     if (fault !== "rejected" && fault !== "lost") {
       await assert.rejects(save(), conflict);
@@ -236,7 +238,7 @@ test("large existing sets are calculated in memory without rewriting confirmed k
   const { store, data, native, view, writes } = setup();
   for (let i = 0; i < 120; i++) {
     const id = `extra-${i}`;
-    data.set(`link:${id}`, link(id, "book", i % 2 ? null : "old"));
+    data.set(`link:${id}`, link(id));
     native.set(id, task(id, i < 60 ? "done" : "waiting"));
   }
   assert.equal((await view(book)).score.percent, 50);

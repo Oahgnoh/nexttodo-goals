@@ -2,12 +2,10 @@ import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, Ta
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
 type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "folder" | "user" | "item">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickTime" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
-type FailureSite = keyof Nt["storage"] | "open" | "data" | "pickTask" | "pickFolder" | "apply" | "afterApply" | "go" | "badges.set" |
-  "linkWrite" | "countWrite" | "pendingRemove" | "exitAfterApply" | "entryReply" |
-  "marks.list" | "marks.set" | "cards.list" | "cards.set";
+type FailureSite = keyof Nt["storage"] | "exitAfterApply";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
 export function installMockNt(initial: FrameContext, writes = 0) {
@@ -21,11 +19,9 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   const changes = new Set<() => void>();
   const deletions = new Set<(task: Events["task.deleted"]) => void>();
   const signals = new Map<string, Set<() => void>>();
-  let cardsEnabled = true;
   const backs: Array<() => void> = [];
-  const unexpected: string[] = [], toasts: string[] = [], confirms: string[] = [], opened: string[] = [];
-  let confirmed = false, date: string | null = null, time: string | null = null;
-  let look: Awaited<ReturnType<MockUi["pickLook"]>> = null;
+  const toasts: string[] = [];
+  let confirmed = false;
 
   let sequence = 0;
   const pending = new Map<number, (value: unknown, error?: ErrorCode) => void>();
@@ -57,7 +53,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   });
 
   function forbidden(name: string): never {
-    unexpected.push(name);
     throw Object.assign(new Error(`Unexpected API: ${name}`), { code: "forbidden" });
   }
   function guarded<T extends object>(target: T, prefix = "") {
@@ -74,13 +69,12 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   };
   const ui: MockUi = {
     async toast(text) { toasts.push(text); },
-    async confirm(text) { confirms.push(text); const answer = confirmed; confirmed = false; return answer; },
-    async pickDate() { const answer = date; date = null; return answer; },
-    async pickTime({ at }) { if (!(at instanceof Element)) return forbidden("ui.pickTime.at"); const answer = time; time = null; return answer; },
-    async pickLook() { const answer = look; look = null; return answer; },
+    async confirm() { const answer = confirmed; confirmed = false; return answer; },
+    async pickDate() { return null; },
+    async pickLook() { return null; },
     pickTask: () => call<TaskId | null>("pickTask"),
     pickFolder: () => call<FolderId | null>("pickFolder"),
-    open(id) { opened.push(id); return call("open", id); },
+    open: id => call("open", id),
     go(...to) { return call("go", ...to); },
     onBack(back) {
       backs.push(back);
@@ -128,12 +122,10 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       list: (from: string, to: string) => call("marks.list", from, to),
       set: (value: Record<string, unknown>) => call("marks.set", value),
     }, "marks."),
-    get cards() {
-      return cardsEnabled ? guarded({
-        list: () => call("cards.list"),
-        set: (name: string, value: unknown) => call("cards.set", name, value),
-      }, "cards.") : undefined;
-    },
+    cards: guarded({
+      list: () => call("cards.list"),
+      set: (name: string, value: unknown) => call("cards.set", name, value),
+    }, "cards."),
     storage: guarded(storage, "storage."), ui: guarded(ui, "ui."),
     format: guarded({
       async date(day: string) {
@@ -142,25 +134,14 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     }, "format."),
   };
   const mockNt = {
-    unexpected, toasts, confirms, opened,
+    toasts,
     get writes() { return writes; },
-    get subscriptions() { return contexts.size + changes.size; },
     get listeners() { return { context: contexts.size, data: changes.size, back: backs.length }; },
-    get deletionListeners() { return deletions.size; },
-    get nativeListeners() { return [...signals.values()].reduce((n, listeners) => n + listeners.size, deletions.size); },
-    cardsEnabled(enabled: boolean) { cardsEnabled = enabled; },
     confirm(answer: boolean) { confirmed = answer; },
-    pickDate(answer: string | null) { date = answer; },
-    pickTime(answer: string | null) { time = answer; },
-    prefs: (values: Data["prefs"]) => call("prefs", values),
-    pickLook(answer: typeof look) { look = answer; },
     pickTask: (id: TaskId | null) => call("chooseTask", id),
     pickFolder: (id: FolderId | null) => call("chooseFolder", id),
     folders: (folders: FixtureFolder[], shares: Data["shares"] = []) => call("folders", folders, shares),
-    writable: (enabled: boolean) => call("writable", enabled),
     applied: () => call<PluginOp[][]>("applied"),
-    dependencies: (edges: Data["dependencies"]) => call("dependencies", edges),
-    completions: (rows: Data["completions"]) => call("completions", rows),
     native: (tasks: FixtureTask[], denied = false) => call("native", tasks, denied),
     deleted: (id: TaskId) => call("deleted", id),
     back() {
@@ -169,8 +150,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       else if (context.place === "dialog" || context.place === "menu") void ui.close();
       return !!callback;
     },
-    seed: (values: Record<string, Json>, replace = false) => call("seed", values, replace),
-    notify: () => call("notify"),
+    seed: (values: Record<string, Json>) => call("seed", values),
     snapshot: () => call<Record<string, Json>>("snapshot"),
     failNext: (method: FailureSite, code: ErrorCode = "failed") => call("failNext", method, code),
     setContext(next: Partial<Pick<FrameContext, "language" | "layout" | "task" | "folder" | "item">> & { theme?: Partial<Appearance["theme"]> }) {
@@ -289,26 +269,6 @@ export function installMockNt(initial: FrameContext, writes = 0) {
         if (host.hasAttribute("clickable") && ["Enter", " "].includes(event.key)) { event.preventDefault(); host.click(); }
       };
     });
-  customElements.define("nt-switch", class extends HTMLElement {
-    static observedAttributes = ["checked", "disabled"];
-    get checked() { return this.hasAttribute("checked"); }
-    set checked(value: boolean) { this.toggleAttribute("checked", value); }
-    constructor() {
-      super();
-      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:inline-flex;align-items:center;gap:12px}button{width:48px;height:28px}</style>
-        <slot></slot><button role="switch"></button>`;
-      this.shadowRoot!.querySelector("button")!.onclick = () => {
-        this.checked = !this.checked;
-        this.dispatchEvent(new Event("change", { bubbles: true }));
-      };
-    }
-    connectedCallback() { this.attributeChangedCallback(); }
-    attributeChangedCallback() {
-      const button = this.shadowRoot!.querySelector("button")!;
-      button.setAttribute("aria-checked", String(this.checked));
-      button.disabled = this.hasAttribute("disabled");
-    }
-  });
   // A local picker stands in for the host's menu. Only the documented value,
   // disabled, focus and change contract crosses the component boundary.
   customElements.define("nt-select", class extends HTMLElement {

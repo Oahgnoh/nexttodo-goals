@@ -1,10 +1,9 @@
 import { localMinute } from "./entry-time.ts";
 import type { Goal } from "./goals.ts";
 import type { References } from "./links.ts";
-import type { Evaluation, Score } from "./progress.ts";
+import type { Score } from "./progress.ts";
 
 type Source = Pick<References, "byGoal" | "tasks"> & { clock: { day: string }; zone: string; at: number };
-type View = { evaluation: Evaluation };
 type Time = { elapsed: number; total: number; percent: number };
 type Comparison = { status: "ahead" | "onTrack" | "behind"; points: number };
 export type Health = {
@@ -55,8 +54,7 @@ function idleGap(since: string, start: string | null, openDay: string) {
 }
 
 // No schedule judgment for frozen, complete or unverified goals.
-export function healthOf(goal: Goal, { evaluation }: View, source: Source): Health | undefined {
-  const { score } = evaluation;
+export function healthOf(goal: Goal, score: Score, source: Source): Health | undefined {
   if (goal.status !== "active" || goal.archivedAt !== null || score.achieved || score.ratio === null) return;
   const { start, due } = goal;
   const today = source.clock.day;

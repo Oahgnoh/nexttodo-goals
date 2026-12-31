@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGoal, decodeGoal, editGoal, progressOf, transition } from "../src/goals.ts";
+import { createGoal, editGoal, isGoal, progressOf, transition } from "../src/goals.ts";
 import { advice, healthOf } from "../src/health.ts";
 import { healthStrings, healthSummary } from "../src/health-view.ts";
 import { groupLinks, inputsFor, taskView } from "../src/links.ts";
@@ -10,9 +10,8 @@ import { measure } from "../src/progress.ts";
 const zone = "Asia/Shanghai";
 const at = day => Date.parse(`${day}T12:00:00+08:00`);
 const today = "2027-02-01";
-const mode = { kind: "tasks" };
 const base = createGoal("g", { name: "Run", description: "", start: "2027-01-26", due: "2027-02-04",
-  icon: null, color: null, progress: mode }, at("2027-01-01"));
+  icon: null, color: null }, at("2027-01-01"));
 const even = editGoal(base, { ...base, evenPace: true }, at("2027-01-02"));
 const done = (id, day = today) => ({ id, status: "done", done_at: at(day) });
 const open = { id: "open", status: "ready" };
@@ -20,10 +19,9 @@ const counted = (current, total, day = today) => Array.from({ length: total }, (
   ({ ...(i < current ? done(String(i), day) : { id: String(i), status: "waiting" }), role: "count" }));
 function check(goal = even, { day = today, tasks = [open], links, incomplete = false } = {}) {
   const source = { ...actionClock([], zone, at(day), true), tasks: new Map(tasks.map(row => [row.id, taskView(row)])),
-    byGoal: groupLinks(links ?? tasks.map(({ id, role }) => ({ taskId: id, goalId: goal.id, role: role ?? "count", resultId: null }))),
+    byGoal: groupLinks(links ?? tasks.map(({ id, role }) => ({ version: 2, taskId: id, goalId: goal.id, role: role ?? "count", linkedAt: goal.createdAt }))),
     incomplete: new Set(incomplete ? [goal.id] : []), deleted: new Set() };
-  const view = progressOf(goal, inputsFor(goal.id, source));
-  return healthOf(goal, view, source);
+  return healthOf(goal, progressOf(goal, inputsFor(goal.id, source)), source);
 }
 
 test("UI02 regular cards select one warning without changing the full health assessment", () => {
@@ -43,12 +41,13 @@ test("UI02 regular cards select one warning without changing the full health ass
 });
 
 test("S10 opt in explicitly, retain the preference on rename, reject malformed preferences", () => {
-  assert.equal(check(decodeGoal(base, "g")).comparison, undefined);
+  assert.equal(isGoal(base, "g"), true);
+  assert.equal(check(base).comparison, undefined);
   assert.equal(check(base).time, undefined);
   assert.equal(editGoal(even, { ...base, name: "new" }, at(today)).evenPace, true);
   assert.equal(check(editGoal(even, { ...base, evenPace: false }, at(today))).comparison, undefined);
-  assert.equal(decodeGoal({ ...base, evenPace: "yes" }, "g"), undefined);
-  assert.equal(decodeGoal({ ...base, evenPace: 1 }, "g"), undefined);
+  assert.equal(isGoal({ ...base, evenPace: "yes" }, "g"), false);
+  assert.equal(isGoal({ ...base, evenPace: 1 }, "g"), false);
 });
 
 test("S10 40% vs 60% is 20 points behind across months; compare before rounding and include ±10", () => {
@@ -92,7 +91,7 @@ test("S10 quiet for paused, frozen, achieved, empty, incomplete and lost scopes"
   }
   assert.equal(check(even, { incomplete: true }), undefined);
   for (const role of ["count", "action"]) {
-    const links = [open.id, "lost"].map(taskId => ({ taskId, goalId: "g", role: taskId === "lost" ? role : "count", resultId: null }));
+    const links = [open.id, "lost"].map(taskId => ({ version: 2, taskId, goalId: "g", role: taskId === "lost" ? role : "count", linkedAt: even.createdAt }));
     assert.equal(check(even, { links }), undefined);
   }
 });
@@ -144,20 +143,20 @@ test("S10 use scored one-offs without counting actions, dropped tasks or repeats
 });
 
 test("S10 36 tasks over 9 days = 4/day; use only the goal deadline and verified incomplete scores", () => {
-  const score = measure(mode, { tasks: counted(64, 100) });
+  const score = measure({ tasks: counted(64, 100) });
   const split = due => advice(score, "2027-01-27", due);
   assert.deepEqual(split(even.due), { amount: 36, left: 9, daily: 4 });
   assert.equal(split("2027-01-28").daily, 18);
   assert.equal(split("2027-01-27").daily, 36);
   for (const due of [null, "2027-01-26"]) assert.deepEqual(split(due), { amount: 36, left: null, daily: null });
   for (const input of [{ incomplete: true }, {}, { tasks: counted(4, 4) }]) {
-    assert.equal(advice(measure(mode, input), today, even.due), undefined);
+    assert.equal(advice(measure(input), today, even.due), undefined);
   }
 });
 
 test("S10 discrete daily suggestions always round up and never include actions", () => {
   const tasks = counted(0, 5);
-  const read = () => advice(measure(mode, { tasks }), today, even.due);
+  const read = () => advice(measure({ tasks }), today, even.due);
   assert.deepEqual(read(), { amount: 5, left: 4, daily: 2 });
   tasks.push({ ...open, role: "action" });
   assert.deepEqual(read(), { amount: 5, left: 4, daily: 2 });

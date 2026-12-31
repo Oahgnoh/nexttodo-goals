@@ -8,7 +8,7 @@ const now = Date.parse("2028-02-29T08:30:00+08:00");
 const goal = (id = "g") => createGoal(id, { name: "读完一本书", description: "private description",
   start: null, due: null, icon: null, color: null }, now);
 const choice = { version: 1, goalId: "g", language: "zh" };
-const link = (taskId, role = "count", resultId = null) => ({ version: 1, taskId, goalId: "g", resultId, role, linkedAt: now });
+const link = (taskId, role = "count") => ({ version: 2, taskId, goalId: "g", role, linkedAt: now });
 const task = (id, status = "ready") => ({ id, title: `任务 ${id}`, description: "private body", status });
 const native = (...tasks) => ({ user: { id: "me" }, tasks, folders: [], shares: [], dependencies: [], completions: [],
   prefs: { fixed_time_zone: "Asia/Shanghai" } });
@@ -82,7 +82,7 @@ test("S15 unselected, malformed, missing, paused, completed or archived goals ne
   assert.deepEqual(writes, []);
   db.set(focusKey, choice);
   for (const disabled of [transition(goal(), "archive", now), transition(goal(), "pause", now),
-    completeGoal(goal(), now, { root: { tasks: [{ ...task("a", "done"), role: "count" }] } }), undefined]) {
+    completeGoal(goal(), now, { tasks: [{ ...task("a", "done"), role: "count" }] }), undefined]) {
     if (disabled) db.set("goal:g", disabled); else db.delete("goal:g");
     assert.equal(focusPlan(await store.list(true, undefined, true)), undefined);
     await sync(false);
@@ -98,7 +98,7 @@ test("S15 interrupted deletion hides immediately, resumes cleanup without removi
   const remove = nt.storage.remove;
   nt.storage.remove = async key => { if (key === focusKey) throw { code: "failed" }; await remove(key); };
   await assert.rejects(store.remove(goal()), { code: "failed" });
-  assert.equal(db.get("goal:g").deleting, true);
+  assert.deepEqual(db.get("goal:g"), { version: 3, id: "g", deleting: true });
   await sync(false);
   assert.equal(shown.at(-1), null);
   db.set("goal:h", goal("h"));
@@ -145,8 +145,8 @@ test("S15 distinguish setup from zero, hide missing data and never export prereq
   assert.equal(done.progress, 1);
 });
 
-test("S15 historical links contribute once per ordinary task, never per repeat or completion record", () => {
-  const p = plan([link("a", "count", "old"), link("b"), link("r", "count", "runs")]);
+test("S15 links contribute once per ordinary task, never per repeat or completion record", () => {
+  const p = plan([link("a"), link("b"), link("r")]);
   const data = native(task("a", "done"), task("b"), { ...task("r"), completions: 99, due: { date: "2028-02-29", repeat: {} } });
   Object.defineProperty(data, "completions", { get() { assert.fail("must not read the completion ledger"); } });
   const card = focusCard(p, data, now);
@@ -159,17 +159,16 @@ test("S15 historical links contribute once per ordinary task, never per repeat o
   assert.equal(focusCard(p, data, now), null);
 });
 
-test("S15 retired data is never read; task changes, undo, loss of visibility and remote cancellation converge", async t => {
+test("S15 ignore unrelated keys; task changes, undo, loss of visibility and remote cancellation converge", async t => {
   t.mock.timers.enable({ apis: ["Date"], now });
   const { db, reads, sync, shown, writes, state } = fixture();
   db.set(focusKey, choice);
-  db.set("entry:g:e", { note: "private" });
-  db.set("result:g:r", { title: "private" });
+  db.set("other:g", { note: "private" });
   db.set("link:a", link("a"));
   db.set("link:b", link("b"));
   state.data = native(task("a", "done"), task("b"));
   await sync();
-  db.set("entry:g:e", { note: "private change" });
+  db.set("other:g", { note: "private change" });
   await sync(false);
   assert.equal(reads.filter(k => k === "native").length, 1);
   for (const data of [native(task("a"), task("b")), native(task("a")), native(task("a", "done"), task("b"))]) {
@@ -181,7 +180,7 @@ test("S15 retired data is never read; task changes, undo, loss of visibility and
   db.delete(focusKey);
   await sync(false);
   assert.deepEqual(shown.map(c => c?.value ?? null), ["50%", "0%", null, "50%", null]);
-  assert.ok(!reads.some(k => /^(entry|result):/.test(k)));
+  assert.ok(!reads.includes("other:g"));
   assert.deepEqual(writes, ["badges"]);
 });
 

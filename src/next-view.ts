@@ -1,8 +1,8 @@
 import { el, icon } from "./dom";
 import type { Action, blocked } from "./next";
-import type { strings } from "./strings";
+import type { steps } from "./shared-strings";
 
-type Labels = typeof strings.zh;
+type Labels = typeof steps.zh;
 
 export function reasonText(t: Labels, reason: ReturnType<typeof blocked>) {
   return "detail" in reason && reason.detail ? `${t[reason.key]} · ${reason.detail}` : t[reason.key];

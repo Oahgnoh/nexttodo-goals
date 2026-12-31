@@ -1,0 +1,5 @@
+@import "./common.css";
+
+main label { font-weight: 600; }
+main :is(nt-select, select) { width: 100%; }
+main footer { z-index: 2; box-shadow: 0 -1px var(--line); }

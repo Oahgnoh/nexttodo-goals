@@ -1,9 +1,8 @@
-import { progressOf } from "./goals";
-import { canCount, inputsFor, samePosition, type Link } from "./links";
+import { viewOf } from "./goals";
+import { samePosition, type Link } from "./links";
 import { boardReader, connect, errorKey, type Board } from "./host";
-import { progressTone } from "./health-view";
-import type { Score } from "./progress";
-import { strings } from "./strings";
+import { progressTone, scoreText } from "./health-view";
+import { panels as strings } from "./shared-strings";
 import { el, focusControl, icon, ntButton, progressBar } from "./dom";
 import "./detail.css";
 
@@ -13,19 +12,13 @@ let taskId = nt.context.task;
 let board: Board | undefined;
 let opening = false;
 
-function scoreText(score: Score) {
-  if (score.state === "incomplete") return t.incomplete;
-  return score.percent === null ? t.unset : `${score.percent}%`;
-}
-
 function position() {
   if (!taskId || !board) return;
   const task = board.tasks.get(taskId), link = board.links.get(taskId);
   if (!task || !link) return;
   const goal = board.goals.find(item => item.id === link.goalId);
   if (!goal) return;
-  const { evaluation } = progressOf(goal, inputsFor(goal.id, board));
-  return { task, link, goal, score: evaluation.score };
+  return { task, link, goal, score: viewOf(goal, board) };
 }
 
 async function open(link: Link) {
@@ -54,19 +47,17 @@ function draw() {
   }
   const { task, link, goal, score } = current;
   const state = goal.archivedAt !== null ? t.archived : t[goal.status];
-  const progress = goal.summary?.legacy?.result ?? scoreText(score);
+  const progress = scoreText(t, score);
   const heading = el("div", "detail-heading", icon("target"), el("h1", "detail-goal", goal.name));
   const summary = el("div", "detail-progress", el("span", "", `${state} · ${t.progress}`), el("strong", "detail-value", progress));
   const body = el("section", "detail-card", heading, summary);
   summary.dataset.tone = progressTone(goal, score);
-  if (!goal.summary?.legacy && score.state === "ready" && score.percent !== null) {
+  if (score.percent !== null) {
     body.dataset.tone = summary.dataset.tone;
     body.append(progressBar(score.percent));
   }
-  if (!goal.summary?.historical && !goal.summary?.legacy) {
-    const role = link.role === "count" && canCount(goal, task) && task.status !== "dropped" ? t.countRole : t.actionRole;
-    body.append(el("div", "detail-basis", role));
-  }
+  const role = link.role === "count" && !task.repeating && task.status !== "dropped" ? t.countRole : t.actionRole;
+  body.append(el("div", "detail-basis", role));
   const view = ntButton("text", t.viewGoal, icon("chevron-right"));
   view.id = "view-goal";
   view.onclick = () => void open(link);

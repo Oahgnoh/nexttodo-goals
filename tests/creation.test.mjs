@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, goalStore, transition } from "../src/goals.ts";
-import { creationLinked, resolveCreate, taskCreation, writableFolder } from "../src/creation.ts";
-import { taskView } from "../src/links.ts";
+import { resolveCreate, taskCreation, writableFolder } from "../src/creation.ts";
+import { samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
-const goal = createGoal("g", { name: "阅读", icon: null, color: null, description: "", start: null, due: null,
-  progress: { kind: "tasks" } }, now);
+const goal = createGoal("g", { name: "阅读", icon: null, color: null, description: "", start: null, due: null }, now);
 const root = { id: "root", parent_id: null, name: "parent" };
 const folder = { id: "chosen", parent_id: root.id, name: "private folder" };
 const draft = { goalId: "g", role: "count", folderId: folder.id, title: " private title ", due: "2028-02-29" };
@@ -45,16 +44,18 @@ function fixture() {
 
 test("S05 journal precedes one native batch, then the existing link and cleanup, even on double submit", async () => {
   const { creation, attempts, data, events, records } = fixture();
-  const first = creation.submit(draft);
+  const expected = await creation.destination(goal.id);
+  assert.deepEqual(expected, goal);
+  const first = creation.submit({ ...draft, expected });
   await assert.rejects(creation.submit(draft), { code: "too_fast" });
   await first;
   assert.deepEqual(attempts, [[{ op: "task.create", id: "id2", title: "private title", folder_id: "chosen", due: { date: draft.due } }]]);
   assert.deepEqual(events, [["create:id1", "verify"], ["task.create", "id2"], ["create:id1", "link"],
     ["link:id2", undefined], ["create:id1", "remove"]]);
   assert.equal(data.tasks.length, 1);
-  assert.equal(records.get("link:id2").goalId, goal.id);
-  assert.equal(records.get("link:id2").resultId, null);
-  assert.equal(records.get("link:id2").role, "count");
+  const saved = records.get("link:id2");
+  assert.ok(Number.isSafeInteger(saved.linkedAt));
+  assert.deepEqual(saved, { version: 2, taskId: "id2", goalId: goal.id, role: "count", linkedAt: saved.linkedAt });
   assert.doesNotMatch(JSON.stringify([...records]), /private|chosen/);
 });
 
@@ -75,7 +76,7 @@ test("S05 folder checks include scope, loops, archived ancestors, plugin access 
 
 test("S05 reject invalid destinations, changed access and a failed or unacknowledged journal before apply", async () => {
   for (const patch of [{ title: " " }, { due: "2026-02-29" }, { goalId: "other" }, { goalId: null }, { role: "bogus" },
-    { expected: { parent: { ...goal, name: "changed" } } }]) {
+    { expected: { ...goal, name: "changed" } }]) {
     const { creation, events } = fixture();
     await assert.rejects(creation.submit({ ...draft, ...patch }));
     assert.deepEqual(events, []);
@@ -150,20 +151,22 @@ test("S05 link or checkpoint failure survives restart; lost replies and cleanup 
   }
 });
 
-test("S05 recovery of an older journal makes one direct link and keeps the action role on cleanup retry", async () => {
+test("S05 journal recovery links only once and keeps the action role on cleanup retry", async () => {
   const { storage, data, records, resolve, attempts, events } = fixture();
-  const link = { version: 1, taskId: "t", goalId: goal.id, resultId: "old", role: "action", linkedAt: now };
+  const link = { version: 2, taskId: "t", goalId: goal.id, role: "action", linkedAt: now };
   const item = { version: 1, operationId: "id1", step: "link", folderId: folder.id, link };
-  assert.equal(creationLinked(undefined, item), false);
-  assert.equal(creationLinked(link, item), true);
-  assert.equal(creationLinked({ ...link, goalId: "other" }, item), false);
+  assert.equal(samePosition({ ...link, linkedAt: now + 1 }, item.link), true);
+  assert.equal(samePosition({ ...link, goalId: "other" }, item.link), false);
+  assert.equal(samePosition({ ...link, role: "count" }, item.link), false);
   data.tasks.push({ id: "t", title: "read", status: "ready", folder_id: folder.id });
   records.set("create:id1", item);
+  await assert.rejects(resolve(item, "cleanup"), { code: "conflict" });
+  assert.equal(records.has("link:t"), false);
   const remove = storage.remove;
   storage.remove = async () => { throw error("failed"); };
   await assert.rejects(resolve(item), { code: "cleanup" });
-  assert.deepEqual(records.get("link:t"), { ...link, resultId: null });
-  assert.equal(creationLinked(records.get("link:t"), item), true);
+  assert.deepEqual(records.get("link:t"), link);
+  assert.equal(samePosition(records.get("link:t"), item.link), true);
   assert.deepEqual(records.get("create:id1"), item);
   storage.remove = remove;
   await resolve(item, "cleanup");
@@ -179,7 +182,7 @@ test("S05 stale recovery never overwrites a moved link, a newer journal or an un
   records.delete("link:id2");
   await assert.rejects(resolve(item, "cleanup"), { code: "conflict" });
   assert.equal(records.has("link:id2"), false);
-  const other = { ...item.link, role: "action", resultId: null };
+  const other = { ...item.link, role: "action" };
   records.set("link:id2", other);
   await assert.rejects(resolve(item), { code: "conflict" });
   records.set("create:id1", { ...item, version: 9 });
