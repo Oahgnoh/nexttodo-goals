@@ -1,36 +1,37 @@
 #create-task {
-  max-width: 34rem;
-  padding: var(--gap);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap);
-  line-height: 1.5;
+  max-width: 34rem; padding: var(--gap); display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap); line-height: 1.5;
 }
-
+#create-task [hidden] { display: none !important; }
+#create-task nt-card { display: block; min-width: 0; padding: var(--gap); }
 #create-task h1 { margin: 0; font-size: 1.35rem; }
 #create-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); }
-#create-fields label:not(:first-child) { margin-top: var(--half); }
-#create-fields input, #create-fields select {
+.create-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); align-content: start; }
+.create-fields label { font-size: .88rem; font-weight: 600; color: var(--nt-text-variant); }
+.create-fields label:not(:first-child) { margin-top: var(--half); }
+#create-fields input {
   width: 100%; min-width: 0; min-height: 46px; padding: .5em .8em;
   font: inherit; color: var(--nt-text); background: var(--nt-group);
   border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
 }
-#create-fields input:focus-visible, #create-fields select:focus-visible,
-#create-fields [aria-invalid="true"] { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
-#create-fields [aria-invalid="true"] { outline-color: var(--nt-error); }
-#create-fields select:disabled { opacity: 1; color: var(--nt-text-variant); background: var(--nt-surface-container); }
+#create-fields nt-select { display: inline-flex; width: 100%; min-width: 0; }
+#create-fields input:focus-visible,
+#create-fields :is(nt-select, nt-button):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
+#create-fields [aria-invalid="true"] { outline: 2px solid var(--nt-error); outline-offset: -2px; }
 .create-line { display: flex; align-items: center; gap: var(--half); min-width: 0; }
 .create-line input { flex: 1; min-width: 0; }
-.create-line button, .create-pick {
-  min-height: 46px; min-width: 46px; padding: 0 .65em; color: var(--nt-primary);
-  background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
-}
-.create-pick { width: 100%; justify-content: space-between; text-align: start; }
-.create-pick span { min-width: 0; overflow-wrap: anywhere; }
+.create-line .icon-button { flex: none; min-width: 46px; min-height: 46px; padding: 0; }
+.create-pick { width: 100%; min-width: 0; min-height: 46px; }
+.create-pick #task-folder { min-width: 0; overflow-wrap: anywhere; text-align: start; }
 #create-help, #role-help { margin: 0; font-size: .88rem; }
-#create-error { margin: 0; color: var(--nt-error); font-size: .9rem; white-space: pre-line; }
+#create-task .muted { color: var(--nt-text-variant); }
+#create-error {
+  margin: 0; padding: .55em .7em; border-radius: var(--nt-radius-small);
+  color: var(--nt-error); background: var(--nt-error-container);
+  font-size: .9rem; line-height: 1.45; white-space: pre-line;
+}
 #create-task footer { justify-content: flex-end; padding-top: var(--half); }
 @media (min-height: 360px) {
-  #create-task footer { position: sticky; bottom: 0; padding-block: var(--half); background: var(--nt-surface); }
-  #create-fields :is(input, select, button), #create-error { scroll-margin-bottom: 7rem; }
+  #create-task footer { position: sticky; bottom: 0; z-index: 1; padding-block: var(--half); background: var(--nt-surface); }
+  #create-fields :is(input, nt-select, nt-button), #role-help, #create-error { scroll-margin-bottom: 7rem; }
 }
