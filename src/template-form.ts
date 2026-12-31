@@ -50,8 +50,9 @@ const savingTemplate = request?.action === "saveTemplate", library = request?.ac
 const repository = templateStore(nt.storage);
 const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
+type NtSelect = HTMLElement & { value: string };
 const name = document.querySelector<HTMLInputElement>("#copy-name")!, date = document.querySelector<HTMLInputElement>("#copy-date")!;
-const list = document.querySelector<HTMLSelectElement>("#template-list")!, dates = document.querySelector<HTMLSelectElement>("#copy-dates")!;
+const list = document.querySelector<NtSelect>("#template-list")!, dates = document.querySelector<NtSelect>("#copy-dates")!;
 const cancel = node("template-cancel"), submit = node("template-save"), error = node("template-error"), preview = node("copy-preview");
 const discard = node("copy-discard"), remove = node("template-delete"), pick = node("template-pick");
 let t = zh;
@@ -87,21 +88,23 @@ function showPreview(before: Structure, after: Structure) {
   glyph.setAttribute("icon", fields.icon ?? "target");
   if (fields.color) glyph.setAttribute("color", fields.color);
   const top = el("div", "preview-top", el("span", "crest", glyph), el("h2", "", name.value.trim() || t.preview));
-  const card = el("div", "preview-goal", top);
-  if (fields.description) card.append(el("p", "basis", fields.description));
-  card.append(el("p", "basis", `${modeText(fields.progress)} · ${fields.evenPace ? t.evenPace : t.deadlines}`));
+  const panel = el("div", "preview-panel", top);
+  if (fields.description) panel.append(el("p", "basis", fields.description));
+  panel.append(el("p", "basis", `${modeText(fields.progress)} · ${fields.evenPace ? t.evenPace : t.deadlines}`));
   function showDate(label: string, from: string | null, to: string | null) {
     const change = from && from !== to ? `${from} → ` : "";
     return el("p", "preview-dates", `${label} · ${change}${to ?? t.none}`);
   }
-  if (!dateAnchor(before)) card.append(el("p", "basis", t.noDates));
-  else card.append(showDate(t.start, before.fields.start, fields.start), showDate(t.due, before.fields.due, fields.due));
-  if (fields.progress?.kind === "results") card.append(el("p", "basis", `${t.results} · ${results.length}`));
+  if (!dateAnchor(before)) panel.append(el("p", "basis", t.noDates));
+  else panel.append(showDate(t.start, before.fields.start, fields.start), showDate(t.due, before.fields.due, fields.due));
+  if (fields.progress?.kind === "results") panel.append(el("p", "basis", `${t.results} · ${results.length}`));
+  const card = el("nt-card", "preview-goal", panel);
   preview.replaceChildren(card);
   results.forEach((row, i) => {
     const weight = fields.progress?.kind === "results" && fields.progress.weights?.[row.id];
     const text = modeText(row.progress) + (weight ? ` · ${t.weight} ${weight}%` : "");
-    preview.append(el("article", "preview-result", el("b", "", row.title), el("p", "basis", text), showDate(t.due, before.results[i].due, row.due)));
+    const panel = el("div", "preview-panel", el("b", "", row.title), el("p", "basis", text), showDate(t.due, before.results[i].due, row.due));
+    preview.append(el("nt-card", "preview-result", panel));
   });
 }
 
@@ -125,14 +128,17 @@ function draw() {
   node("copy-label").textContent = savingTemplate ? t.templateName : t.name;
   node("date-policy").hidden = !source || savingTemplate || resume || !dateAnchor(source);
   node("dates-label").textContent = t.dates;
-  dates.options[0].text = t.shift;
-  dates.options[1].text = t.clearAll;
+  list.setAttribute("aria-label", t.templates);
+  dates.setAttribute("aria-label", t.dates);
+  const dateOptions = dates.querySelectorAll("option");
+  dateOptions[0].text = t.shift;
+  dateOptions[1].text = t.clearAll;
   node("date-shift").hidden = dates.value === "clear";
   const label = source?.fields.start ? t.anchorStart : source?.fields.due ? t.anchorDue : t.anchorResult;
   node("date-label").textContent = label;
   pick.setAttribute("aria-label", t.pick + label);
-  name.readOnly = date.readOnly = list.disabled = dates.disabled = locked;
-  for (const control of [pick, remove]) control.toggleAttribute("disabled", locked);
+  name.readOnly = date.readOnly = locked;
+  for (const control of [list, dates, pick, remove]) control.toggleAttribute("disabled", locked);
   for (const control of [cancel, submit, discard]) control.toggleAttribute("disabled", busy);
   discard.hidden = !resume || !source || saved;
   discard.textContent = t.discard;
@@ -165,6 +171,7 @@ async function load() {
     if (library) {
       ({ templates, invalid } = await repository.list());
       list.replaceChildren(...templates.map(row => new Option(row.fields.name, row.id)));
+      list.value = templates[0]?.id ?? "";
       select(templates[0]);
     } else if (resume) {
       attempt = await repository.pending(request.id);
@@ -194,7 +201,11 @@ async function save() {
   draw();
   try {
     if (!attempt) {
-      if (library) await repository.checkTemplate(templates[list.selectedIndex]);
+      const selected = templates.find(row => row.id === list.value);
+      if (library) {
+        if (!selected) { issue = "stale"; return; }
+        await repository.checkTemplate(selected);
+      }
       else if (!same(source, await repository.source(request.id))) { issue = "stale"; return; }
       attempt = makePlan(view, name.value, newId, Date.now());
     }
@@ -228,7 +239,7 @@ async function save() {
 
 async function destroy() {
   if (busy || saved || !source) return;
-  const item = resume ? attempt : templates[list.selectedIndex];
+  const item = resume ? attempt : templates.find(row => row.id === list.value);
   if (!item) return;
   busy = true;
   issue = undefined;
@@ -244,7 +255,7 @@ async function destroy() {
   finally { busy = false; draw(); }
 }
 
-list.onchange = () => { select(templates[list.selectedIndex]); draw(); };
+list.onchange = () => { select(templates.find(row => row.id === list.value)); draw(); };
 dates.onchange = name.oninput = date.oninput = () => { issue = undefined; draw(); };
 for (const input of [name, date]) input.onfocus = () => { lastField = input; };
 pick.onclick = async () => {
