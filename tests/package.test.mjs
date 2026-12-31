@@ -5022,9 +5022,9 @@ test("UX01 packaged editor across languages, themes, small viewports and large d
   await matrix(host, form, "expanded amount", (s, _, where) => assert.equal(s.scrolled, true, where));
   await host.page.setViewportSize({ width: 320, height: 180 });
   await form.evaluate(() => { document.documentElement.style.fontSize = "24px"; });
-  await form.locator("#save").scrollIntoViewIfNeeded();
-  assert.equal(await form.evaluate(() => document.documentElement.scrollWidth <= innerWidth && scrollY > 0 &&
-    document.querySelector("#save").getBoundingClientRect().bottom <= innerHeight + 1), true);
+  await form.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  assert.ok(await form.evaluate(() => scrollY > 0 && document.documentElement.scrollWidth <= innerWidth));
+  await assertPhoneTargets(form, "#cancel, #save");
   await click(form, "cancel");
   await idle(host.frame);
   await native(host.frame, [], true);
@@ -7246,7 +7246,7 @@ test("UI04 native radio navigation, bilingual names and direct fields; selection
     assert.equal(await form.locator("#mode :checked").count(), 1);
     assert.ok(await form.evaluate(() => getComputedStyle(document.activeElement.nextElementSibling).outlineStyle !== "none"));
     assert.deepEqual(await form.locator("#counting select:visible,#measurement input:visible,#period-fields :is(input,select):visible")
-      .evaluateAll(nodes => nodes.map(n => n.id)), fields);
+      .evaluateAll(nodes => nodes.map(n => n.getRootNode().host?.id ?? n.id)), fields);
     await host.page.keyboard.press("Enter");
     assert.equal(await form.isVisible("#error"), false);
     assert.equal(await focus(form), `method-${kind}`);
@@ -7258,6 +7258,49 @@ test("UI04 native radio navigation, bilingual names and direct fields; selection
   await idle(host.frame);
   assert.equal(await writes(host.frame), 0);
   assert.deepEqual(await snapshot(host.frame), {});
+});
+
+// Check before any Playwright action can implicitly scroll a target into view.
+async function assertPhoneTargets(form, selector) {
+  const missed = await form.locator(selector).evaluateAll(nodes => nodes.filter(node => {
+    const b = node.getBoundingClientRect();
+    return b.width < 44 || b.height < 44 || b.left < 0 || b.right > innerWidth || b.top < 0 || b.bottom > innerHeight ||
+      !node.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+  }).map(node => node.id || node.tagName));
+  assert.deepEqual(missed, []);
+}
+
+test("UI04 phone fits the new goal on one screen and advances through missing fields above the keyboard", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await form.fill("#due", "2028-02-29");
+  const common = "#name, #due, #pick-due, #clear-due, #advanced > summary, #save, #cancel";
+  assert.ok(await form.evaluate(() => {
+    const due = document.querySelector("#due");
+    return innerWidth === 320 && innerHeight === 568 && due.scrollWidth <= due.clientWidth;
+  }));
+  await assertPhoneTargets(form, `${common}, #mode input`);
+  await chooseMethod(form, "frequency");
+  await assertPhoneTargets(form, `${common}, #count-by, #target, #period, #period-target, #reselect-mode`);
+  await chooseMethod(form, "sum");
+  await assertPhoneTargets(form, `${common}, #measurement input`);
+  assert.equal(await form.evaluate(() => scrollY), 0);
+  await host.page.setViewportSize({ width: 320, height: 180 });
+  await form.fill("#name", "读完一本书");
+  await assertPhoneTargets(form, "#name, #save, #cancel");
+  for (const [before, after, value] of [["name", "target", "300"], ["target", "unit", "页"]]) {
+    assert.equal(await form.getAttribute(`#${before}`, "enterkeyhint"), "next");
+    await form.press(`#${before}`, "Enter");
+    assert.equal(await focus(form), after);
+    await assertPhoneTargets(form, `#${after}, #save, #cancel`);
+    await form.fill(`#${after}`, value);
+  }
+  assert.equal(await writes(host.frame), 0);
+  assert.equal(await form.getAttribute("#unit", "enterkeyhint"), "done");
+  await form.press("#unit", "Enter");
+  await host.frame.waitForSelector(".detail");
+  assert.equal(await writes(host.frame), 1);
+  assert.deepEqual(Object.values(await snapshot(host.frame))[0].progress, pageMode);
 });
 
 test("UI04 compare three widths, recover hidden validation and save with a compressed keyboard viewport", async t => {
@@ -7285,11 +7328,11 @@ test("UI04 compare three widths, recover hidden validation and save with a compr
   assert.deepEqual(grid.slice(0, 2), [2, 3]);
   await chooseMethod(form, "sum");
   const measured = await form.evaluate(() => {
-    const footer = document.querySelector("footer").getBoundingClientRect().top;
+    const footer = document.querySelector("footer").getBoundingClientRect().bottom;
     const inputs = [...document.querySelectorAll("#measurement input")];
     const boxes = inputs.map(n => n.getBoundingClientRect());
     return { footer, top: boxes[1].top, bottom: boxes[2].bottom, rows: new Set(boxes.map(b => b.top)).size,
-      visible: boxes.every((b, i) => b.top >= 0 && b.bottom <= Math.min(footer, innerHeight) && b.height >= 44 &&
+      visible: boxes.every((b, i) => b.top >= footer && b.bottom <= innerHeight && b.height >= 44 &&
         b.width >= 44 && inputs[i] === document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) };
   });
   assert.ok(measured.visible && measured.rows === 1, JSON.stringify(measured));
@@ -7319,15 +7362,8 @@ test("UI04 compare three widths, recover hidden validation and save with a compr
   }));
   await form.fill("#period-target", "20");
   assert.equal(await form.isVisible("#error"), false);
-  for (const id of ["cancel", "save"]) {
-    const control = form.locator(`#${id}`);
-    await control.scrollIntoViewIfNeeded();
-    assert.ok(await control.evaluate(button => {
-      const b = button.getBoundingClientRect();
-      return innerHeight === 180 && document.documentElement.scrollWidth <= innerWidth && b.top >= 0 && b.bottom <= innerHeight &&
-        button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
-    }));
-  }
+  assert.ok(await form.evaluate(() => innerHeight === 180 && document.documentElement.scrollWidth <= innerWidth));
+  await assertPhoneTargets(form, "#cancel, #save");
   await saveForm(host, form);
   assert.equal(await writes(host.frame), 1);
   assert.deepEqual(Object.values(await snapshot(host.frame))[0].progress, { ...pageMode, period: { unit: "week", target: 20 } });
@@ -7478,7 +7514,8 @@ test("UI04 packaged radio cards: empty, ordinary, long, subgoal, 120 linked task
     assert.deepEqual(s.invalid, [], where);
     assert.deepEqual(s.checked, [kind], where);
     assert.equal(s.count, count, where);
-    assert.equal(s.columns, count > 1 && (s.width >= 1100 || lang === "zh" && s.width === 390) ? 2 : 1, where);
+    const phoneCreation = ["empty", "ordinary", "long"].includes(label) && s.width <= 390;
+    assert.equal(s.columns, count > 1 && (phoneCreation || s.width >= 1100 || lang === "zh" && s.width === 390) ? 2 : 1, where);
     assert.equal(s.heading, lang === "zh" ? "如何跟踪进度？" : "How do you want to track progress?", where);
     assert.equal(s.save, lang === "zh" ? "保存" : "Save", where);
     check(state, where);

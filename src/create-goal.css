@@ -1,0 +1,65 @@
+/* A mobile host can either shrink the frame or cover its bottom with the
+   keyboard. Keep the original buttons in the first row in both cases. */
+@media (max-width: 44rem), (pointer: coarse), (max-height: 359px) {
+  html:has(.creation-sheet) { scroll-padding-block: calc(4rem + env(safe-area-inset-top)) .5rem; }
+  #editor.creation-sheet {
+    display: grid; grid-template-columns: minmax(0, 1fr);
+    container: sheet / inline-size;
+    padding: 0 var(--inset) env(safe-area-inset-bottom);
+  }
+  #editor.creation-sheet footer {
+    grid-row: 1; position: sticky; top: 0; bottom: auto; align-self: start;
+    padding-block: max(4px, env(safe-area-inset-top)) 4px;
+    background-color: var(--nt-surface); box-shadow: 0 1px var(--line);
+  }
+  #editor.creation-sheet .actions { justify-content: space-between; gap: var(--quarter); }
+  .creation-sheet #save { min-width: 5.5rem; }
+  .creation-sheet #fields { gap: .375rem; padding-block: var(--half); }
+  .creation-sheet #fields :is(label, #mode-label) { font-size: var(--aux-size); margin: 0; }
+  .creation-sheet #fields :is(input[type=text], select, textarea) { font-size: max(16px, 1rem); }
+  .creation-sheet .date-line { gap: var(--quarter); }
+  .creation-sheet #due { padding-inline: .375rem; }
+  .creation-sheet :is(#mode, #measurement, #counting, #period-fields, #measurement > div, #period-fields > div) {
+    gap: .375rem; margin: 0; padding: 0;
+  }
+  .creation-sheet .method-heading { margin: 0; font-size: var(--aux-size); }
+  .creation-sheet .method-face { padding: .25rem .375rem; line-height: 1.25; }
+  .creation-sheet .method-copy { gap: 0; }
+  .creation-sheet .method-copy strong { font-size: var(--aux-size); }
+  .creation-sheet .method-face nt-icon { padding: 0; }
+  .creation-sheet #mode:not(.compact) .method-face nt-icon { background: transparent; color: var(--nt-primary); }
+  .creation-sheet :is(#mode-help, #period-help) { font-size: var(--caption-size); line-height: 1.4; }
+  .creation-sheet #advanced { margin: 0; }
+  .creation-sheet #advanced summary { padding-block: .5rem; }
+
+  /* Inline the optional date and the three check-in values only when there
+     is enough room. Large text falls back to the ordinary stacked form. */
+  @container sheet (min-width: 17rem) {
+    .creation-sheet #fields { grid-template-columns: minmax(0, .85fr) repeat(2, minmax(0, 1.075fr)); }
+    .creation-sheet #fields > * { grid-column: 1 / -1; }
+    .creation-sheet #fields > label[for=due] { grid-column: 1; align-self: center; text-wrap: balance; }
+    .creation-sheet #fields > .date-line { grid-column: 2 / 4; }
+    .creation-sheet #fields > #templates:not([hidden]) { grid-area: 1 / 2 / 2 / 4; justify-self: end; }
+    .creation-sheet #fields > #templates:not([hidden]) ~ label[for=name] { grid-area: 1 / 1; align-self: center; }
+    /* Fill the space before Change with the selected card, preserving the
+       native radio and its keyboard order. */
+    .creation-sheet #fields:has(#mode.compact) { grid-auto-flow: dense; }
+    .creation-sheet #fields > .method-heading:has(#reselect-mode:not([hidden])) { grid-column: 3; justify-content: end; }
+    .creation-sheet #fields > .method-heading:has(#reselect-mode:not([hidden])) #mode-label {
+      position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    .creation-sheet #fields > #mode.compact { grid-column: 1 / 3; }
+    .creation-sheet #mode.compact .example { display: none; }
+    .creation-sheet #fields > #measurement.frequency, .creation-sheet #fields > #required-period #period-fields { display: contents; }
+    .creation-sheet #required-period #period { padding-inline: .25rem; }
+    .creation-sheet #period-fields > div, .creation-sheet #measurement.frequency > div { grid-template-rows: 1fr auto; }
+  }
+  @container (min-width: 17rem) {
+    .creation-sheet #mode:not(.compact) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .creation-sheet #period-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container (max-width: 22rem) {
+    .creation-sheet #mode:lang(en):not(.compact) .method-face { grid-template-columns: minmax(0, 1fr) auto; }
+    .creation-sheet #mode:lang(en):not(.compact) nt-icon { display: none; }
+  }
+}

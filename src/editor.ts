@@ -11,6 +11,7 @@ import { measured, measurementDrafts, methodsFor, symbols, type Method } from ".
 import { el, focusControl, icon, type NtSelect } from "./dom";
 import "./style.css";
 import "./editor.css";
+import "./create-goal.css";
 
 const main = document.querySelector("main")!;
 const fields = document.querySelector<HTMLElement>("#fields")!;
@@ -85,6 +86,8 @@ function requestFor(args: ReturnType<typeof dialogArgs>): { goalId: string; resu
 
 const request = requestFor(args);
 const isResult = !!request?.resultId;
+const creatingGoal = request?.create && !isResult;
+if (creatingGoal) main.classList.add("creation-sheet");
 let method: Method = isResult ? "milestone" : "";
 let folded = false;
 const cards = methodsFor(isResult).map(kind => {
@@ -204,6 +207,7 @@ function foldMethods(compact: boolean) {
 reselect.onclick = () => {
   foldMethods(false);
   selectedRadio().focus();
+  if (creatingGoal && mode.offsetHeight < innerHeight - footer.offsetHeight) mode.scrollIntoView({ block: "nearest" });
 };
 mode.onkeydown = event => {
   if (event.key.startsWith("Arrow")) foldMethods(false);
@@ -341,6 +345,7 @@ function labels() {
   whole.hidden = measurement.hidden || frequency;
   help.textContent = t.help[kind];
   help.hidden = !!configured;
+  if (creatingGoal) updateEnterHints();
   lock.textContent = switching ? t.switching : !configured ? "" : isResult ? (numeric(configured) ? t.lockResultScale : t.lockResult)
     : !canSwitch ? t.unavailableMode : numeric(configured) ? t.fixedScale : "";
   lock.hidden = !lock.textContent;
@@ -609,12 +614,32 @@ whole.querySelector("span")!.onclick = () => {
 target.oninput = quota.oninput = previewChange;
 fields.addEventListener("input", resetIssue);
 fields.addEventListener("input", settingsSummary);
+// The keyboard can cover the bottom of the host dialog. Only advance to an
+// empty required field; a complete draft still submits on Enter.
+function nextMissing(current: HTMLInputElement) {
+  if (!creatingGoal || !measured(method)) return;
+  const inputs = method === "frequency" ? [name, target, quota] : [name, baseline, target, unit];
+  const index = inputs.indexOf(current);
+  if (index >= 0) return inputs.slice(index + 1).find(input => !input.value.trim());
+}
+function updateEnterHints() {
+  for (const input of [name, baseline, target, unit, quota]) {
+    input.enterKeyHint = nextMissing(input) ? "next" : "done";
+  }
+}
 fields.addEventListener("focusin", ({ target }) => {
   if (target instanceof HTMLElement && target.matches("input, textarea, select, nt-select, nt-switch")) lastInput = target;
+  if (creatingGoal && target instanceof HTMLInputElement) updateEnterHints();
 });
 fields.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target.type === "text") {
     event.preventDefault();
+    const next = nextMissing(event.target);
+    if (next && event.target.value.trim() && !pending && !saved) {
+      next.focus({ preventScroll: true });
+      next.scrollIntoView({ block: "nearest" });
+      return;
+    }
     void submit();
   }
 });
