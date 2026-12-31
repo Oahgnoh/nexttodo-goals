@@ -1,0 +1,14 @@
+.task-list { min-width: 0; }
+.task-list .tabs { min-width: 0; }
+.task-list .tabs nt-segmented { display: block; width: 100%; }
+.task-list > .basis { display: block; margin-block: var(--half); }
+.task-group { margin-top: var(--gap); }
+.task-group h3 {
+  margin: 0 0 var(--half); color: var(--nt-text-variant); font-size: .84rem;
+  font-weight: 600; line-height: 1.45; overflow-wrap: anywhere;
+}
+.task-copy { display: flex; flex-direction: column; min-width: 0; }
+.task-title { font-weight: 500; overflow-wrap: anywhere; }
+.task-list .basis { display: block; font-weight: 400; }
+.task-list .row-action { flex: none; }
+.task-empty { display: block; margin-block: var(--gap); }

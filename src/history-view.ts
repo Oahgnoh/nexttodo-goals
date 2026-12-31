@@ -44,12 +44,32 @@ type State = { open: boolean; id: string | null; range: WindowSize; page: number
 export const newHistory = (): State => ({ open: false, id: null, range: 30, page: 0, day: "", sourcePage: 0 });
 const pageSize = 7, sourceSize = 8;
 
-function button(id: string, text: string, click: () => void) {
-  const node = document.createElement("button");
-  node.textContent = text;
+type NativeButton = HTMLElement & { disabled: boolean };
+type NativeSelect = HTMLElement & { value: string };
+
+function action(id: string, content: (Node | string)[], click: () => void, variant = "text") {
+  const node = document.createElement("nt-button") as NativeButton;
   node.id = id;
+  node.setAttribute("variant", variant);
+  node.append(...content);
   node.onclick = click;
   return node;
+}
+
+function button(id: string, text: string, click: () => void, variant = "text") {
+  return action(id, [text], click, variant);
+}
+
+function emptyState(text: string) {
+  const node = el("nt-empty", "history-empty", text);
+  node.setAttribute("role", "status");
+  node.setAttribute("icon", "trending-up");
+  return node;
+}
+
+function setDisabled(control: NativeButton, disabled: boolean) {
+  control.disabled = disabled;
+  control.toggleAttribute("disabled", disabled);
 }
 
 function graph(view: ReturnType<typeof historyWindow>, counts: boolean, t: typeof zh) {
@@ -100,9 +120,11 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
   const t = language === "zh" ? zh : en;
   const body = el("div", "history-body");
   body.id = "history-body";
-  const toggle = button("history-toggle", t.title, () => { state.open = !state.open; render(); });
+  const chevron = icon("chevron-down");
+  const toggle = action("history-toggle", [icon("trending-up"), document.createTextNode(t.title), chevron],
+    () => { state.open = !state.open; render(); });
+  toggle.setAttribute("tabindex", "-1");
   toggle.setAttribute("aria-controls", body.id);
-  toggle.prepend(icon("trending-up"));
   const section = el("section", "", el("h2", "", toggle));
   const card = el("nt-card", "history", section);
   let summary: HTMLElement | undefined;
@@ -126,28 +148,30 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     render();
     const control = document.getElementById(focus) ?? toggle;
     control.focus({ preventScroll: true });
+    if (document.activeElement !== control) {
+      control.setAttribute("tabindex", "-1");
+      control.focus({ preventScroll: true });
+    }
     control.scrollIntoView({ block: "nearest" });
   }
   function pages(index: number, last: number, sources: boolean, go: (i: number) => void) {
     const prefix = sources ? "sources" : "history";
     const prev = button(`${prefix}-prev`, sources ? t.before : t.newer, () => go(index - 1));
     const next = button(`${prefix}-next`, sources ? t.after : t.older, () => go(index + 1));
-    prev.disabled = index === 0;
-    next.disabled = index === last;
+    setDisabled(prev, index === 0);
+    setDisabled(next, index === last);
     return el("div", "history-pages", prev, el("span", "basis", `${index + 1} / ${last + 1}`), next);
   }
   function timeline(point: DayPoint, series: Series, unit: string) {
     const { day, value, delta, sources } = point;
     const id = `history-${day}`, open = state.day === day;
-    const row = button(id, "", () => change({ day: open ? "" : day, sourcePage: 0 }, id));
-    row.className = "history-day";
+    const row = action(id, [el("span", "", el("time", "", day), el("span", "basis", t.entries(sources.length))),
+      el("span", "history-number", series.mode.kind === "milestone" ? t.reached : `${value} ${unit}`),
+      icon(open ? "chevron-up" : "chevron-down")], () => change({ day: open ? "" : day, sourcePage: 0 }, id));
+    row.classList.add("history-day");
     row.setAttribute("aria-expanded", String(open));
-    const when = el("time", "", day);
-    when.setAttribute("datetime", day);
-    const count = t.entries(sources.length);
-    const label = series.mode.kind === "milestone" ? t.reached : `${value} ${unit}`;
-    row.append(el("span", "", when, el("span", "basis", count)), el("span", "history-number", label), icon(open ? "chevron-up" : "chevron-down"));
-    if (delta !== undefined) row.children[1].append(el("span", "basis", `${t.added} +${delta} ${unit}`));
+    row.querySelector("time")!.setAttribute("datetime", day);
+    if (delta !== undefined) row.querySelector(".history-number")!.append(el("span", "basis", `${t.added} +${delta} ${unit}`));
     const item = el("li", "", row);
     if (open) {
       const last = Math.ceil(sources.length / sourceSize) - 1;
@@ -165,6 +189,7 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
   }
   function render() {
     toggle.setAttribute("aria-expanded", String(state.open));
+    chevron.setAttribute("name", state.open ? "chevron-up" : "chevron-down");
     if (summary) {
       summary.hidden = state.open;
       if (state.open) toggle.removeAttribute("aria-describedby");
@@ -176,13 +201,15 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     const series = seriesFor(goal, board.results.get(goal.id) ?? []);
     const selected = series.find(s => s.id === state.id) ?? series[0];
     if (goal.summary) body.append(el("p", "basis", t.frozen));
-    if (!selected) { body.append(el("p", "history-empty", t.empty)); return; }
+    if (!selected) { body.append(emptyState(t.empty)); return; }
     if (state.id !== selected.id) Object.assign(state, { id: selected.id, day: "", page: 0 });
     if (series.length > 1) {
-      const select = document.createElement("select");
+      const select = document.createElement("nt-select") as NativeSelect;
       select.id = "history-series";
       select.setAttribute("aria-label", t.source);
-      series.forEach((s, i) => select.add(new Option(`${i + 1}. ${s.title}`, s.id!, false, s === selected)));
+      select.setAttribute("tabindex", "-1");
+      series.forEach((s, i) => select.append(new Option(`${i + 1}. ${s.title}`, s.id!, false, s === selected)));
+      select.value = selected.id!;
       select.onchange = () => { data = undefined; change({ id: select.value, page: 0, day: "" }, select.id); };
       body.append(select);
     }
@@ -192,8 +219,10 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     ranges.setAttribute("aria-label", t.range);
     for (const range of [7, 30, 90, "all"] as const) {
       const id = `history-range-${range}`;
-      const option = button(id, range === "all" ? t.all : t.recent(range), () => change({ range, page: 0, day: "" }, id));
-      option.setAttribute("aria-pressed", String(range === state.range));
+      const option = el("nt-chip", "history-range", range === "all" ? t.all : t.recent(range));
+      option.id = id;
+      option.toggleAttribute("selected", range === state.range);
+      option.onclick = () => change({ range, page: 0, day: "" }, id);
       ranges.append(option);
     }
     body.append(ranges);
@@ -213,7 +242,7 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
       const headline = key === "milestone" ? t.reached : `${amount} ${unit}`;
       header.append(el("span", "history-value", el("span", "basis", counts ? t.total : t.last), headline));
       body.append(graph(view, counts, t));
-    } else header.append(el("span", "history-empty", t.empty));
+    } else body.append(emptyState(t.empty));
     body.append(el("p", "basis", t[`${key}Note`], " ", t.basis));
     if (!days.length) return;
     const last = Math.ceil(days.length / pageSize) - 1;
