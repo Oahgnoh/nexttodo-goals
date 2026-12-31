@@ -9,16 +9,18 @@ import "./create-form.css";
 const creation = createDialog();
 type Request = { goalId: string; resultId: string | null };
 type Destination = Awaited<ReturnType<typeof creation.destination>>;
+type Select = HTMLElement & { value: string };
 
 const main = document.querySelector("main")!;
 const title = document.querySelector<HTMLInputElement>("#task-title")!;
-const pickFolder = document.querySelector<HTMLButtonElement>("#pick-folder")!;
+const pickFolder = document.querySelector<HTMLElement>("#pick-folder")!;
 const folder = document.querySelector<HTMLElement>("#task-folder")!;
-const role = document.querySelector<HTMLSelectElement>("#task-role")!;
+const role = document.querySelector<Select>("#task-role")!;
+const roleLabel = main.querySelector<HTMLElement>('label[for="task-role"]');
 const roleHelp = document.querySelector<HTMLElement>("#role-help")!;
 const due = document.querySelector<HTMLInputElement>("#task-due")!;
-const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
-const clearDue = document.querySelector<HTMLButtonElement>("#clear-due")!;
+const pickDue = document.querySelector<HTMLElement>("#pick-due")!;
+const clearDue = document.querySelector<HTMLElement>("#clear-due")!;
 const submitButton = document.querySelector<HTMLElement>("#create-submit")!;
 const cancelButton = document.querySelector<HTMLElement>("#create-cancel")!;
 const error = document.querySelector<HTMLElement>("#create-error")!;
@@ -85,6 +87,7 @@ function render() {
   folder.classList.toggle("muted", !folderName);
   pickDue.setAttribute("aria-label", t.pickDue);
   clearDue.setAttribute("aria-label", t.clearDue);
+  role.setAttribute("aria-label", t.role);
   submitButton.textContent = submitting ? t.creating : t.create;
   cancelButton.textContent = saved || blocked ? t.close : t.cancel;
   cancelButton.toggleAttribute("disabled", submitting);
@@ -93,8 +96,9 @@ function render() {
     node.toggleAttribute("disabled", submitting || saved || blocked || loading);
   }
   const kind = destination?.result?.progress.kind ?? destination?.parent.progress?.kind;
-  role.hidden = role.labels![0].hidden = !destination?.countable;
-  role.disabled = role.hidden || submitting || saved || blocked || loading;
+  role.hidden = !destination?.countable;
+  if (roleLabel) roleLabel.hidden = role.hidden;
+  role.toggleAttribute("disabled", role.hidden || submitting || saved || blocked || loading);
   if (role.hidden) role.value = "action";
   roleHelp.hidden = !kind;
   roleHelp.textContent = kind === "frequency" ? t.repeat : kind === "results" ? t.root : kind === "milestone" ? t.manual :
@@ -271,11 +275,17 @@ async function submit() {
 }
 
 title.onfocus = () => { lastControl = title; };
-role.onfocus = () => { lastControl = role; };
+role.addEventListener("focusin", () => { lastControl = role; });
 due.onfocus = () => { lastControl = due; };
 title.oninput = clearIssue;
 due.oninput = clearIssue;
 pickFolder.onclick = () => void chooseFolder();
+pickFolder.setAttribute("tabindex", "-1");
+pickFolder.addEventListener("keydown", event => {
+  if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault();
+  pickFolder.click();
+});
 pickDue.onclick = () => void chooseDue();
 clearDue.onclick = () => { if (!submitting && !saved && !blocked) { clearIssue(); due.value = ""; due.focus(); } };
 submitButton.onclick = () => void submit();
