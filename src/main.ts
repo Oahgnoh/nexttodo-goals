@@ -104,6 +104,7 @@ function scoreText(score: Score) {
 
 function track(percent: number) {
   const bar = document.createElement("nt-progress");
+  bar.className = "track";
   bar.setAttribute("value", String(percent));
   bar.setAttribute("max", "100");
   bar.setAttribute("aria-hidden", "true");
@@ -465,6 +466,10 @@ function tile(card: OverviewCard) {
   tileProgress(copy, meta, goal, score);
   if (goal.due) meta.append(el("span", "date", icon("calendar"), day(goal.due)));
   const notice = tileNotice(card);
+  if (notice && copy.querySelector("nt-progress")) {
+    const color = { success: "green", warn: "orange", error: "red", muted: "gray" }[notice.tone as "success" | "warn" | "error" | "muted"];
+    if (color) copy.querySelector("nt-progress")!.setAttribute("color", color);
+  }
   if (notice) meta.append(el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text));
   if (meta.hasChildNodes()) copy.append(meta);
   const button = el("button", "tile", copy);
@@ -584,17 +589,15 @@ function reviewAction(id: string) {
 }
 
 function statusFilter(counts: Record<Filter, number>) {
+  const wide = nt.context.layout === "wide";
   const wrapper = el("div", "status-filter");
-  wrapper.id = "goal-filter-wide";
-  const status = document.createElement("nt-select") as HTMLElement & { value: string };
+  const status = document.createElement("select");
   status.id = "goal-filter";
   status.setAttribute("aria-label", t.goalStatus);
   for (const key of Object.keys(counts) as Filter[]) {
-    const option = new Option(`${t[key]} · ${counts[key]}`, key);
-    option.id = `goal-filter-${key}`;
-    status.append(option);
+    status.add(new Option(`${t[key]} · ${counts[key]}`, key, false, filter === key));
   }
-  status.setAttribute("value", filter);
+  status.hidden = wide;
   const choose = (next: Filter) => {
     if (filter === next) return;
     filter = next;
@@ -603,12 +606,41 @@ function statusFilter(counts: Record<Filter, number>) {
     notice = undefined;
     draw();
     window.scrollTo(0, 0);
-    const target = document.getElementById("goal-filter");
+    const target = document.getElementById(wide ? `goal-filter-${filter}` : "goal-filter");
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest" });
   };
   status.onchange = () => choose(status.value as Filter);
   wrapper.append(status);
+  if (wide) {
+    const group = el("div", "status-radios");
+    group.id = "goal-filter-wide";
+    group.setAttribute("role", "radiogroup");
+    group.setAttribute("aria-label", t.goalStatus);
+    for (const key of Object.keys(counts) as Filter[]) {
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "goal-status";
+      input.value = key;
+      input.id = `goal-filter-${key}`;
+      input.checked = filter === key;
+      input.onchange = () => { if (input.checked) choose(key); };
+      group.append(el("label", "status-radio", input,
+        el("span", "status-face", el("span", "", t[key]), el("span", "status-count", String(counts[key])))));
+    }
+    group.addEventListener("keydown", event => {
+      if (!(event.target instanceof HTMLInputElement) || !["Home", "End", "ArrowDown", "ArrowLeft", "ArrowUp", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      const keys = Object.keys(counts) as Filter[];
+      const current = Math.max(0, keys.indexOf(event.target.value as Filter));
+      const next = event.key === "Home" ? keys[0] :
+        event.key === "End" ? keys[keys.length - 1] :
+        keys[(current + (["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1) + keys.length) % keys.length];
+      const input = document.getElementById(`goal-filter-${next}`) as HTMLInputElement | null;
+      if (input) { input.checked = true; choose(next); }
+    });
+    wrapper.append(group);
+  }
   return wrapper;
 }
 
@@ -1446,9 +1478,12 @@ function draw() {
   }
   if (focusId && focusId !== main.id) {
     let target = document.getElementById(focusId);
-    if (focusId.startsWith("goal-filter")) target = document.getElementById("goal-filter");
-    if (target?.matches("input, button, select, nt-select, [tabindex='-1']")) target.focus({ preventScroll: true });
-    else main.focus({ preventScroll: true }); // nt-button has a closed, non-delegating shadow root.
+    if (focusId.startsWith("goal-filter")) {
+      target = document.getElementById(nt.context.layout === "wide" ? `goal-filter-${filter}` : "goal-filter");
+    }
+    target?.focus({ preventScroll: true });
+    // A native control with a closed shadow root may reject host focus.
+    if (!target || document.activeElement !== target) main.focus({ preventScroll: true });
   }
 }
 

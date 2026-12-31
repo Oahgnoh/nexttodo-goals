@@ -63,6 +63,7 @@ export function taskList(t: typeof strings.zh, refs: References & { clock: { day
     if (task) {
       row.id = `open-${taskId}`;
       row.title = t.openTask;
+      row.tabIndex = -1;
       row.setAttribute("clickable", "");
       row.setAttribute("chevron", "");
       row.onclick = () => actions.open(taskId);

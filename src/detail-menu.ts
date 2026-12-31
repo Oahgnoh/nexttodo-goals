@@ -10,7 +10,8 @@ export function closeDetailMenu() {
 export function attachMenu(_page: HTMLElement, trigger: HTMLElement, items: HTMLElement[]) {
   trigger.setAttribute("aria-haspopup", "menu");
   trigger.setAttribute("aria-expanded", "false");
-  trigger.onclick = () => {
+  trigger.dataset.menuItems = items.map((item, index) => item.id || `menu-item-${index}`).join(" ");
+  trigger.onclick = async () => {
     const token = ++generation;
     openTrigger = trigger;
     const options = items.map((item) => {
@@ -20,15 +21,19 @@ export function attachMenu(_page: HTMLElement, trigger: HTMLElement, items: HTML
     });
     const checked = items.find(item => item.getAttribute("aria-checked") === "true");
     trigger.setAttribute("aria-expanded", "true");
-    void nt.ui.choose(options, { at: trigger, ...(checked && { value: checked.id }) }).then(chosen => {
-      if (openTrigger === trigger) {
-        openTrigger = undefined;
-        trigger.setAttribute("aria-expanded", "false");
-      }
+    try {
+      const chosen = await nt.ui.choose(options, { at: trigger, ...(checked && { value: checked.id }) });
       if (token !== generation) return;
       if (chosen === null || chosen === undefined) return;
       const item = items.find(candidate => candidate.id === chosen);
       item?.click();
-    });
+    } catch {
+      // The page remains usable when the native menu service is unavailable.
+    } finally {
+      if (openTrigger === trigger) {
+        openTrigger = undefined;
+        trigger.setAttribute("aria-expanded", "false");
+      }
+    }
   };
 }

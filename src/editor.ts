@@ -92,9 +92,11 @@ const cards = methodsFor(isResult).map(kind => {
   radio.name = "method";
   radio.value = kind;
   radio.id = `method-${kind || "later"}`;
+  radio.className = "method-radio";
   const title = el("strong"), example = el("span", "example");
   title.id = `${radio.id}-title`;
   example.id = `${radio.id}-example`;
+  radio.setAttribute("aria-labelledby", title.id);
   const face = el("label", "method-face", icon(symbols[kind]), el("span", "method-copy", title, example), radio);
   face.setAttribute("for", radio.id);
   const card = el("nt-card", "method-card");
@@ -582,7 +584,8 @@ target.oninput = quota.oninput = previewChange;
 fields.addEventListener("input", resetIssue);
 fields.addEventListener("input", settingsSummary);
 fields.addEventListener("focusin", ({ target }) => {
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) lastInput = target;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.matches("nt-select"))) lastInput = target;
 });
 fields.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target.type === "text") {

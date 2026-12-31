@@ -15,17 +15,25 @@
 #fields #mode .method-face {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--half);
   min-height: 3.5rem; margin: 0; padding: .65rem .75rem; line-height: 1.35;
-  border-radius: var(--nt-radius); cursor: pointer;
+  position: relative; border-radius: var(--nt-radius); cursor: pointer;
+}
+#mode .method-face::after {
+  content: ""; display: grid; place-items: center; box-sizing: border-box;
+  inline-size: 1.35rem; block-size: 1.35rem; border: 2px solid var(--nt-outline); border-radius: 50%;
+  color: var(--nt-on-primary); font-size: .8rem; font-weight: 700; line-height: 1;
 }
 .method-copy { display: grid; gap: .125rem; }
 .method-copy strong { font-size: 1rem; font-weight: 600; }
 .method-copy .example { color: var(--nt-text-variant); font-size: .85rem; font-weight: 400; }
 #fields #mode .method-radio {
-  inline-size: 1.2rem; block-size: 1.2rem; margin: 0; padding: 0;
-  flex: none; cursor: pointer; accent-color: var(--nt-primary);
+  position: absolute; inset: 0; inline-size: 100%; block-size: 100%;
+  margin: 0; padding: 0; opacity: 0; cursor: pointer;
 }
 #mode .method-face:has(.method-radio:checked) {
   background: var(--nt-primary-container); color: var(--nt-on-primary-container);
+}
+#mode .method-face:has(.method-radio:checked)::after {
+  content: "✓"; border-color: var(--nt-primary); background: var(--nt-primary);
 }
 #mode .method-face:has(.method-radio:checked) .example { color: inherit; }
 #mode .method-face:has(.method-radio:focus-visible) { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
@@ -58,13 +66,22 @@
 #fields input:disabled { opacity: 1; color: var(--nt-text-variant); background-color: var(--nt-surface-container); }
 #mode-help, #mode-lock, #pace-help, #period-help, #preview { font-size: .87rem; line-height: 1.5; }
 #fields #whole-label {
-  display: flex; align-items: center; gap: var(--half); min-height: 44px;
+  position: relative; display: flex; align-items: center; gap: var(--half); min-height: 44px;
   margin-top: 0; cursor: pointer; font-size: .9rem; font-weight: 500;
 }
-#fields #whole {
-  flex: none; inline-size: 1.25rem; block-size: 1.25rem; margin: 0; padding: 0;
-  cursor: pointer; accent-color: var(--nt-primary);
+#fields #whole-label::before {
+  content: ""; display: grid; place-items: center; flex: none; box-sizing: border-box;
+  inline-size: 1.25rem; block-size: 1.25rem; border: 2px solid var(--nt-outline); border-radius: .25rem;
+  color: var(--nt-on-primary); font-size: .75rem; font-weight: 700; line-height: 1;
 }
+#fields #whole-label:has(#whole:checked)::before {
+  content: "✓"; border-color: var(--nt-primary); background: var(--nt-primary);
+}
+#fields #whole {
+  position: absolute; inset: 0; inline-size: 100%; block-size: 100%;
+  margin: 0; padding: 0; opacity: 0; cursor: pointer;
+}
+#fields #whole-label:has(#whole:focus-visible) { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 #measurement, #measurement > div, #counting, #period-fields, #period-fields > div, .settings-body {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); align-content: start;
 }

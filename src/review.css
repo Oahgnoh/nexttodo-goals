@@ -1,7 +1,8 @@
 main { --gap: var(--nt-space); --half: calc(var(--gap) / 2); color: var(--nt-text); overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 h1, h2, p, nt-card { margin: 0; }
-#open-review { display: block; width: 100%; text-align: start; }
+#open-review { display: flex; width: 100%; min-height: 44px; text-align: start; }
+nt-button { min-height: 44px; }
 #open-review span { flex: 1; min-width: 0; color: var(--nt-text); text-align: start; }
 nt-icon { flex: none; }
 small, .subtle, label { display: block; color: var(--nt-text-variant); font-size: .84rem; line-height: 1.45; }
