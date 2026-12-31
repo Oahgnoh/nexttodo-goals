@@ -2,6 +2,7 @@ import { viewOf } from "./goals";
 import { samePosition, type Link } from "./links";
 import { boardReader, connect, errorKey, type Board } from "./host";
 import { progressTone, scoreText } from "./health-view";
+import { goalAccent } from "./accent";
 import { panels as strings } from "./shared-strings";
 import { el, focusControl, icon, ntButton, progressBar } from "./dom";
 import "./detail.css";
@@ -52,6 +53,8 @@ function draw() {
   const summary = el("div", "detail-progress", el("span", "", `${state} · ${t.progress}`), el("strong", "detail-value", progress));
   const body = el("section", "detail-card", heading, summary);
   summary.dataset.tone = progressTone(goal, score);
+  const accent = goalAccent(goal);
+  if (accent) body.style.setProperty("--goal-accent", accent);
   if (score.percent !== null) {
     body.dataset.tone = summary.dataset.tone;
     body.append(progressBar(score.percent));

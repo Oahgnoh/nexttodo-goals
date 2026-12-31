@@ -33,8 +33,9 @@
 .regular > .goal-confirm:is(:hover, :active) { background: var(--nt-primary); color: var(--nt-on-primary); }
 .regular .tile {
   height: auto; padding: var(--half) var(--inset) var(--inset);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; border-radius: var(--nt-radius);
 }
+.regular .tile:focus-visible { outline-offset: -3px; }
 .regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; }
 .tile-heading { display: flex; align-items: center; gap: var(--half); min-height: max(44px, 2.9rem); }
 .tile-heading .crest { width: var(--crest-size); height: var(--crest-size); border-radius: 12px; }

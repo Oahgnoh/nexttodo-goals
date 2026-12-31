@@ -2,6 +2,7 @@ import { createGoal, editGoal, validate, type Goal, type GoalFields } from "./go
 import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
 import { validId } from "./links";
 import { editorStrings, type EditorKey } from "./editor-strings";
+import { goalAccent } from "./accent";
 import { focusControl, type NtSelect } from "./dom";
 import "./dialogs.css";
 import "./editor.css";
@@ -51,6 +52,9 @@ function labels() {
   const glyph = look.querySelector("nt-glyph")!;
   glyph.setAttribute("icon", appearance.icon ?? "target");
   glyph.setAttribute("color", appearance.color ?? "");
+  const accent = goalAccent({ color: appearance.color });
+  if (accent) look.style.setProperty("--goal-accent", accent);
+  else look.style.removeProperty("--goal-accent");
   for (const key of ["start", "due"] as const) {
     for (const action of ["pick", "clear"] as const) {
       document.getElementById(`${action}-${key}`)!.setAttribute("aria-label", t[action] + t[key]);

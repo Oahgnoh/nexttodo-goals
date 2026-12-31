@@ -38,8 +38,8 @@ header { justify-content: flex-end; flex-wrap: wrap; }
   padding-block: var(--quarter) var(--inset);
 }
 .overview-title {
-  margin: 0; font-size: clamp(1.375rem, 2.6vw, 1.75rem); font-weight: 700;
-  line-height: 1.25; letter-spacing: -.02em;
+  margin: 0; font-family: var(--nt-title-font, var(--nt-font)); font-size: clamp(1.375rem, 2.6vw, 1.75rem);
+  font-weight: var(--nt-title-weight, 700); line-height: 1.25; letter-spacing: var(--nt-title-tracking, -.02em);
 }
 
 /* Empty state */
@@ -81,8 +81,9 @@ header { justify-content: flex-end; flex-wrap: wrap; }
 .overview #goal-find, .overview #goal-clear { color: var(--nt-text-variant); border-radius: var(--nt-radius-button); }
 .overview #goal-find[aria-expanded="true"] { background: var(--accent-wash); color: var(--nt-primary); }
 .overview .goal-tools { display: flex; flex-wrap: wrap; gap: var(--half); margin-bottom: var(--inset); align-items: center; }
-.overview .search-box { min-width: 0; flex: 1 1 13rem; display: flex; align-items: center; gap: var(--quarter); }
+.overview .search-box { min-width: 0; flex: 1 1 13rem; max-width: 30rem; display: flex; align-items: center; gap: var(--quarter); }
 .overview #goal-search { flex: 1; min-width: 0; cursor: text; }
+.overview #goal-search:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
 .overview #goal-search::-webkit-search-cancel-button { display: none; }
 .overview #goal-sort { flex: 0 1 auto; min-width: 0; }
 
@@ -120,7 +121,6 @@ header { justify-content: flex-end; flex-wrap: wrap; }
 [data-layout="wide"] .grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: var(--inset);
 }
-.overview .grid > nt-card:only-child { grid-column: 1 / -1; }
 .tile {
   width: 100%; height: 100%; text-align: start; padding: var(--gap); gap: var(--half);
   border-radius: var(--nt-radius); justify-content: flex-start;
@@ -269,11 +269,12 @@ dd { text-align: end; }
 .health-summary { font-size: var(--caption-size); }
 .pace-status, .pace-detail { margin-top: var(--half); font-weight: 600; color: var(--signal-text); }
 .remaining { padding: var(--half) var(--gap); background: var(--nt-surface-container); border-radius: var(--nt-radius-small); }
-.daily { display: block; font-weight: 600; color: var(--nt-primary); }
+.daily { display: block; margin-top: .1rem; font-weight: 500; font-size: var(--caption-size); color: var(--nt-text-variant); }
 .basis, .snapshot { font-size: var(--aux-size); color: var(--nt-text-variant); line-height: 1.5; }
 .basis, .met { margin-top: var(--half); }
 .met { color: var(--signal-text); display: block; font-size: var(--aux-size); }
-button.row-action { color: var(--nt-primary); font-size: .9rem; padding-inline: .6rem; border-radius: var(--nt-radius-button); }
+button.row-action { color: var(--nt-primary); font-size: .875rem; padding-inline: .6rem; border-radius: var(--nt-radius-button); }
+button.row-action:is(:hover, :active) { background: var(--nt-press); }
 
 /* Linked tasks */
 .linked-tasks { padding: var(--gap); }
@@ -289,9 +290,11 @@ button.row-action { color: var(--nt-primary); font-size: .9rem; padding-inline: 
 .task-list .tabs { display: flex; flex-wrap: wrap; gap: var(--quarter); margin-block: var(--half) var(--half); }
 .task-list .tab { flex: 0 1 auto; font-size: var(--aux-size); }
 .task-group { margin-top: var(--gap); }
-.task-row { display: flex; align-items: center; gap: var(--half); padding-block: var(--half); }
+.task-row { display: flex; align-items: center; gap: var(--quarter); padding-block: .35rem; min-height: 52px; }
 .task-row + .task-row { border-top: 1px solid var(--hairline); }
-.task-open { display: flex; flex: 1; align-items: center; gap: var(--half); min-width: 0; text-align: start; border-radius: var(--control-radius); }
+.task-open { display: flex; flex: 1; align-items: center; gap: var(--half); min-width: 0; padding: .3rem .45rem; margin-inline-start: -.45rem; text-align: start; border-radius: var(--control-radius); }
+.task-open:is(:hover, :active) { background: var(--nt-press); }
+.task-open:hover nt-icon { color: var(--nt-primary); }
 .task-open nt-icon { color: var(--nt-text-variant); }
 .task-copy { flex: 1; min-width: 0; }
 .task-title, .task-copy .basis { display: block; }

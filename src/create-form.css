@@ -6,25 +6,44 @@
   gap: var(--gap);
   line-height: 1.5;
 }
-#create-title { margin: 0; font-size: clamp(1.25rem, 2.4vw, 1.5rem); font-weight: 700; letter-spacing: -.01em; }
+#create-title { margin: 0; font-family: var(--nt-title-font, var(--nt-font)); font-size: clamp(1.25rem, 2.4vw, 1.5rem); font-weight: var(--nt-title-weight, 700); letter-spacing: var(--nt-title-tracking, -.01em); }
 #create-destination { margin: 0; font-size: var(--aux-size); }
-#create-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
-#create-fields label { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
-#create-fields label:not(:first-child) { margin-top: .5rem; }
-#create-fields input { width: 100%; min-width: 0; min-height: 46px; }
-#create-fields input:focus-visible,
-#create-fields [aria-invalid="true"] { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
-#create-fields [aria-invalid="true"] { outline-color: var(--error-mark); }
+#create-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+#create-fields label { display: block; color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
+#create-fields label:not(:first-child) { margin-top: .25rem; }
+#create-fields input { width: 100%; min-width: 0; min-height: 48px; }
+#create-fields input:focus-visible:not([aria-invalid="true"]) { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
+#create-fields input[aria-invalid="true"] { outline: 2px solid var(--error-mark); outline-offset: -1px; }
 .create-line { display: flex; align-items: center; gap: .375rem; min-width: 0; }
 .create-line input { flex: 1; min-width: 0; }
-.create-line button, .create-pick {
-  min-height: 46px; min-width: 46px; padding: 0 .65em; color: var(--nt-primary);
+
+/* Due date: one bordered field with picker and clear affordances inside. */
+.create-line:has(#task-due) {
+  gap: 0; padding-inline: 14px 2px; min-height: 48px;
   background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
 }
-.create-line button:is(:hover, :active) { background: var(--nt-press); }
-.create-pick { width: 100%; justify-content: space-between; text-align: start; gap: var(--half); }
+.create-line:has(#task-due) input { padding-inline: 0; border: 0; background: transparent; box-shadow: none; }
+#create-fields .create-line:has(#task-due) input:focus-visible,
+#create-fields .create-line:has(#task-due) input[aria-invalid="true"] { outline: none; }
+.create-line:has(#task-due):focus-within { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
+.create-line:has(#task-due):has([aria-invalid="true"]) { outline: 2px solid var(--error-mark); outline-offset: -1px; }
+.create-line:has(#task-due) button {
+  width: 42px; min-width: 42px; height: 44px; min-height: 44px; flex: none; padding: 0;
+  color: var(--nt-primary); background: transparent; border: 0; border-radius: var(--nt-radius-small);
+}
+.create-line:has(#task-due) button:is(:hover, :active) { background: var(--nt-press); }
+.create-line:has(#task-due) button:last-child { color: var(--nt-text-variant); }
+
+.create-pick {
+  width: 100%; min-height: 48px; justify-content: space-between; text-align: start; gap: var(--half);
+  padding: 0 14px; color: var(--nt-text); background: var(--nt-group);
+  border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
+}
+.create-pick:is(:hover, :active) { background: var(--nt-press); }
+.create-pick nt-icon { color: var(--nt-text-variant); }
 .create-pick span { min-width: 0; overflow-wrap: anywhere; }
-#create-help { margin: 0; font-size: var(--aux-size); color: var(--nt-text-variant); }
+.create-pick .muted { color: var(--nt-text-variant); }
+#create-help { margin: 0; font-size: var(--caption-size); color: var(--nt-text-variant); line-height: 1.5; }
 #create-error { margin: 0; color: var(--error-text); font-size: var(--body-size); white-space: pre-line; }
 #create-task footer { justify-content: flex-end; gap: var(--half); padding-top: var(--half); }
 @media (min-height: 360px) {

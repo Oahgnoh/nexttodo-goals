@@ -2,18 +2,23 @@
   max-width: 34rem; padding: clamp(18px, 2vw, 24px); display: grid; grid-template-columns: minmax(0, 1fr);
   gap: var(--gap); line-height: 1.5;
 }
-#link-task { font-size: clamp(1.25rem, 2.4vw, 1.5rem); font-weight: 700; line-height: 1.35; letter-spacing: -.01em; user-select: text; -webkit-user-select: text; }
-#link-form h2 { margin: 0 0 .35em; font-size: .8125rem; font-weight: 600; letter-spacing: .01em; color: var(--nt-text-variant); }
-#link-current, #link-preview { border-radius: var(--nt-radius); padding: .9em 1em; }
-#link-current { background: var(--nt-surface-container); }
-#link-preview { background: var(--nt-primary-container); color: var(--nt-on-primary-container); margin-top: var(--half); }
+#link-task { font-size: clamp(1.2rem, 2.4vw, 1.4rem); font-weight: 700; line-height: 1.35; letter-spacing: -.01em; user-select: text; -webkit-user-select: text; }
+#link-form h2 { margin: 0 0 .25em; font-size: .8125rem; font-weight: 600; letter-spacing: .01em; color: var(--nt-text-variant); }
+#link-current, #link-preview { border-radius: var(--nt-radius-small); padding: .7em .9em; }
+#link-current { background: var(--wash); }
+#link-preview {
+  margin-top: 0; color: var(--nt-text);
+  background: color-mix(in srgb, var(--nt-primary) 8%, var(--nt-group));
+  border-inline-start: 3px solid var(--nt-primary);
+  border-radius: 0 var(--nt-radius-small) var(--nt-radius-small) 0;
+}
+#link-preview h2 { color: var(--nt-primary); }
 #link-form .muted, #link-error { font-size: .9rem; }
 #link-frozen { margin-top: var(--half); }
-#link-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
-#link-fields label { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
-#link-fields label:not(:first-child) { margin-top: .5rem; }
+#link-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+#link-fields label { display: block; color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
 #link-fields select {
-  width: 100%; min-width: 0; min-height: 46px; padding: .5em .8em; font: inherit;
+  width: 100%; min-width: 0; min-height: 48px; padding: .5em .8em; font: inherit;
   color: var(--nt-text); background: var(--nt-group); border: 1px solid var(--nt-outline-variant);
   border-radius: var(--nt-radius-small); text-overflow: ellipsis;
 }

@@ -8,35 +8,47 @@
   <body>
     <main id="editor">
       <div id="fields" hidden>
-        <label for="name" data-text="name"></label>
-        <div class="input-line">
-          <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
-          <input id="name" type="text" autocomplete="off" enterkeyhint="done" required />
+        <div class="field">
+          <label for="name" data-text="name"></label>
+          <div class="input-line">
+            <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
+            <input id="name" type="text" autocomplete="off" enterkeyhint="done" required />
+          </div>
         </div>
-        <label for="start" data-text="optionalStart"></label>
-        <div class="input-line date-line">
-          <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
-          <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
-          <button id="clear-start" type="button" hidden><nt-icon name="x"></nt-icon></button>
+        <div class="date-fields">
+          <div class="field">
+            <label for="start" data-text="optionalStart"></label>
+            <div class="input-line date-line">
+              <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
+              <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
+              <button id="clear-start" type="button" hidden><nt-icon name="x"></nt-icon></button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="due" data-text="optionalDue"></label>
+            <div class="input-line date-line">
+              <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
+              <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
+              <button id="clear-due" type="button" hidden><nt-icon name="x"></nt-icon></button>
+            </div>
+          </div>
         </div>
-        <label for="due" data-text="optionalDue"></label>
-        <div class="input-line date-line">
-          <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
-          <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
-          <button id="clear-due" type="button" hidden><nt-icon name="x"></nt-icon></button>
+        <div class="field">
+          <label for="description" data-text="description"></label>
+          <textarea id="description" rows="2"></textarea>
         </div>
-        <label for="description" data-text="description"></label>
-        <textarea id="description" rows="2"></textarea>
         <div class="tracking">
           <span data-text="modeLabel"></span>
           <strong id="mode" data-text="tasks"></strong>
         </div>
-        <label for="pace" data-text="paceLabel"></label>
-        <nt-select id="pace" value="deadlines" aria-describedby="pace-help">
-          <option value="deadlines" data-text="deadlines"></option>
-          <option value="even" data-text="evenPace"></option>
-        </nt-select>
-        <p id="pace-help" class="muted" data-text="paceHelp" hidden></p>
+        <div class="field">
+          <label for="pace" data-text="paceLabel"></label>
+          <nt-select id="pace" value="deadlines" aria-describedby="pace-help">
+            <option value="deadlines" data-text="deadlines"></option>
+            <option value="even" data-text="evenPace"></option>
+          </nt-select>
+          <p id="pace-help" class="muted" data-text="paceHelp" hidden></p>
+        </div>
       </div>
       <footer>
         <span id="error" role="alert" hidden></span>

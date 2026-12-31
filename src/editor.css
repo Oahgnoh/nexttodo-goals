@@ -1,42 +1,61 @@
 #editor { max-width: min(34rem, 640px); padding: clamp(18px, 2vw, 24px); }
-#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; padding-bottom: var(--gap); }
-#fields label { color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; }
-#fields label:not(:first-child) { margin-top: .5rem; }
-#fields > label[for="name"] { margin-inline-start: calc(50px + var(--half)); }
-.input-line { display: flex; align-items: center; gap: var(--half); }
+#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-bottom: var(--half); }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; min-width: 0; }
+#fields label { display: block; color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; line-height: 1.4; }
+.input-line { display: flex; align-items: center; gap: .625rem; min-width: 0; }
 #fields input { flex: 1; }
+#fields input, #fields textarea {
+  font: inherit; width: 100%; min-width: 0; color: var(--nt-text); min-height: 48px;
+}
+
+/* The icon and colour picker reads as the goal's crest, matching the cards. */
 #look {
   flex: none; width: 50px; height: 50px; display: grid; place-items: center;
-  background: color-mix(in srgb, var(--nt-primary) 12%, transparent);
-  color: var(--nt-primary); border-radius: var(--nt-radius);
-  border: 1px solid color-mix(in srgb, var(--nt-primary) 18%, transparent);
+  color: var(--goal-accent, var(--nt-primary)); background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
+  border-radius: var(--nt-radius); border: 0;
 }
-#fields input, #fields textarea {
-  font: inherit; width: 100%; min-width: 0; color: var(--nt-text); min-height: 46px;
+#look:is(:hover, :active) { background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 24%, var(--nt-group)); }
+#look:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
+
+#fields :is(input, textarea):focus-visible:not([aria-invalid]) { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
+#fields textarea { min-height: 72px; line-height: 1.5; resize: vertical; }
+#fields :is(input, textarea)[aria-invalid] { outline: 2px solid var(--error-mark); outline-offset: -1px; }
+
+/* Start and due dates share one row on roomy dialogs and read as a range. */
+.date-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem .75rem; }
+@media (min-width: 30rem) {
+  .date-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-#fields :is(input, textarea):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
-#fields textarea { line-height: 1.45; resize: vertical; }
-#fields [aria-invalid] { outline: 2px solid var(--error-mark); outline-offset: -2px; }
-.date-line { gap: .375rem; }
-.date-line input { flex: 1; min-width: 0; }
-.date-line button { width: 46px; height: 46px; flex: none; color: var(--nt-primary); border-radius: var(--nt-radius-small); }
+.date-line {
+  gap: 0; padding-inline: 14px 2px; min-height: 48px;
+  background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
+}
+.date-line input { flex: 1; min-width: 0; padding-inline: 0; border: 0; background: transparent; box-shadow: none; }
+.date-line input:focus-visible { outline: none; }
+.date-line:focus-within { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
+.date-line:has(input[aria-invalid]) { outline: 2px solid var(--error-mark); outline-offset: -1px; }
+#fields .date-line input[aria-invalid] { outline: none; }
+.date-line button { width: 42px; min-width: 42px; height: 44px; flex: none; color: var(--nt-primary); border-radius: var(--nt-radius-small); }
 .date-line button:is(:hover, :active) { background: var(--nt-press); }
 .date-line button:last-child { color: var(--nt-text-variant); }
+
+.tracking {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half);
+  padding: .6rem .9rem; border-radius: var(--nt-radius-small); background: var(--wash); font-size: var(--aux-size);
+}
+.tracking > span { color: var(--nt-text-variant); }
+#mode { font-weight: 600; color: var(--nt-primary); }
+#pace { min-width: 0; }
+#pace-help { margin: 0; font-size: var(--caption-size); line-height: 1.5; }
+#fields input:read-only { color: var(--nt-text-variant); }
+#error { display: block; font-size: var(--body-size); color: var(--error-text); }
+.field #error { margin-top: .125rem; }
+#editor footer #error { margin-bottom: var(--half); }
 #editor footer { padding-top: var(--gap); }
 #editor .actions { justify-content: flex-end; gap: var(--half); }
 @media (max-height: 560px) {
-  #fields label:not(:first-child) { margin-top: 0; }
+  #fields { gap: .625rem; }
 }
-.tracking {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half);
-  margin-top: var(--quarter); padding: .55rem .85rem; border-radius: var(--nt-radius-small);
-  background: var(--wash); font-size: var(--aux-size);
-}
-#mode { font-weight: 700; color: var(--nt-primary); }
-#pace { min-width: 0; }
-#pace-help { font-size: var(--aux-size); line-height: 1.5; }
-#fields input:read-only { color: var(--nt-text-variant); }
-#error { display: block; font-size: var(--body-size); color: var(--error-text); margin-bottom: var(--half); }
 @media (min-height: 360px) {
   #editor footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }
   html:has(#editor) { scroll-padding-bottom: calc(44px + var(--nt-space)); }
@@ -53,9 +72,8 @@
   }
   #editor.new-goal .actions { justify-content: space-between; gap: var(--quarter); }
   .new-goal #save { min-width: 5.5rem; }
-  .new-goal #fields { padding-block: var(--half); gap: .375rem; }
-  .new-goal #fields label, .new-goal .tracking { font-size: var(--aux-size); margin-top: 0; }
+  .new-goal #fields, .new-goal .date-fields { gap: .75rem; }
+  .new-goal #fields { padding-block: var(--half); }
+  .new-goal #fields label, .new-goal .tracking { font-size: .8125rem; }
   .new-goal #fields :is(input, textarea) { font-size: max(16px, 1rem); }
-  .new-goal .date-line { gap: var(--quarter); }
-  .new-goal #fields .date-line input { padding-inline: .375rem; }
 }

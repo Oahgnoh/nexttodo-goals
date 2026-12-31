@@ -1,20 +1,8 @@
-#goals:has(> .detail) { container-type: inline-size; }
-.detail { --section-gap: var(--inset); }
+.detail { --section-gap: var(--inset); max-width: 42rem; }
 .detail > header { padding-bottom: 0; border-bottom: 0; }
 .detail > header #more { margin-inline-end: calc(-1 * var(--half)); }
 .detail-body { padding: var(--panel-inset); }
 .detail-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-content: start; }
-@container (min-width: 53rem) {
-  .detail { --section-gap: var(--panel-inset); }
-  .detail:has(> .detail-log) {
-    width: 100%; max-width: none; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    /* Header, goal and links. The last track absorbs a tall history. */
-    grid-template-rows: repeat(3, auto) 1fr; row-gap: 0; align-items: start;
-  }
-  .detail:has(> .detail-log) > header { grid-column: 1 / 2; }
-  .detail:has(> .detail-log) > nt-card { grid-column: 1; margin-top: var(--section-gap); }
-  .detail > .detail-log { grid-area: 2 / 2 / -1 / 3; margin-top: var(--section-gap); }
-}
 
 /* Heading: status pill, title and crest. */
 .detail-body .status {
@@ -51,16 +39,16 @@
 .detail .score-panel .pace-status { font-variant-numeric: tabular-nums; }
 .detail .remaining { background: var(--wash); border-radius: var(--nt-radius-small); }
 
-/* Guidance and pacing hint */
+/* Guidance and pacing hint: a quiet note above the single primary action. */
 .action-guidance {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem var(--half);
-  margin-top: var(--inset); padding: var(--inset); background: var(--tint); border-radius: var(--nt-radius);
-  border: 1px solid color-mix(in srgb, var(--nt-primary) 14%, transparent);
+  margin-top: var(--inset); padding: var(--half) var(--inset); background: var(--wash);
+  border-radius: var(--nt-radius-small); font-size: var(--aux-size);
 }
-.action-guidance .remaining { background: none; padding: 0; }
+.action-guidance .remaining { background: none; padding: 0; font-weight: 500; color: var(--nt-text); }
 .action-guidance .health { display: flex; flex-wrap: wrap; gap: .15rem var(--half); }
 .action-guidance :is(.remaining, .health, .pace-status, .health-flag) { margin: 0; min-width: 0; }
-.action-guidance :is(.pace-status, .health-flag) { font-size: var(--aux-size); display: flex; align-items: baseline; gap: .4rem; }
+.action-guidance :is(.pace-status, .health-flag) { font-size: var(--caption-size); display: flex; align-items: baseline; gap: .4rem; font-weight: 600; }
 .action-guidance :is(.pace-status, .health-flag)::before {
   content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: var(--signal); flex: none;
 }

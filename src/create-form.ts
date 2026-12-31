@@ -57,6 +57,7 @@ function render() {
   folder.classList.toggle("muted", !folderName);
   pickDue.setAttribute("aria-label", t.pickDue);
   clearDue.setAttribute("aria-label", t.clearDue);
+  clearDue.hidden = !due.value.trim();
   submitButton.textContent = submitting ? t.creating : t.create;
   cancelButton.textContent = saved || blocked ? t.close : t.cancel;
   cancelButton.toggleAttribute("disabled", submitting);
@@ -201,7 +202,7 @@ async function submit() {
 title.onfocus = () => { lastControl = title; };
 due.onfocus = () => { lastControl = due; };
 title.oninput = clearIssue;
-due.oninput = clearIssue;
+due.oninput = () => { clearIssue(); render(); };
 pickFolder.onclick = () => void chooseFolder();
 pickDue.onclick = () => void chooseDue();
 clearDue.onclick = () => { if (!submitting && !saved && !blocked) { clearIssue(); due.value = ""; due.focus(); } };
