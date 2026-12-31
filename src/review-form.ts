@@ -9,11 +9,16 @@ import { reviewStrings } from "./review-strings";
 import { strings } from "./strings";
 import "./review.css";
 
+type NativeButton = HTMLElement & { disabled: boolean };
+type NativeSelect = HTMLElement & { value: string; disabled: boolean };
+type NativeSegmented = HTMLElement & { value: string };
+
 const main = document.querySelector("main")!;
 const node = (name: string) => document.getElementById(`review-${name}`)!;
-const button = (name: string) => node(name) as HTMLButtonElement;
+const button = (name: string) => node(name) as NativeButton;
 const note = node("note") as HTMLTextAreaElement, step = node("step") as HTMLTextAreaElement;
-const scope = node("export-scope") as HTMLSelectElement;
+const scope = node("export-scope") as NativeSelect;
+const periods = main.querySelector(".units") as NativeSegmented;
 const units = ["week", "month", "year"] as const;
 const notes = reviewNotes(nt.storage);
 const batch = 6;
@@ -42,26 +47,34 @@ function invalidate() {
   scope.value = "";
   message(t.stale, true);
 }
+function setDisabled(control: NativeButton, disabled: boolean) {
+  control.disabled = disabled;
+  control.toggleAttribute("disabled", disabled);
+}
 function controls() {
   const blocked = busy || reading || !report;
-  for (const key of [...units, "prev", "next", "current", "date"]) button(key).disabled = blocked;
+  for (const key of ["prev", "next", "current", "date"]) setDisabled(button(key), blocked);
+  periods.setAttribute("aria-disabled", String(blocked));
+  for (const option of periods.querySelectorAll("option")) option.toggleAttribute("disabled", blocked);
   if (board && report) {
-    button("next").disabled ||= report.period.to >= board.clock.day;
-    button("prev").disabled ||= report.period.from <= "0001-01-01";
+    setDisabled(button("next"), button("next").disabled || report.period.to >= board.clock.day);
+    setDisabled(button("prev"), button("prev").disabled || report.period.from <= "0001-01-01");
   }
   note.disabled = step.disabled = !journalPeriod || baseline === null;
   note.readOnly = step.readOnly = busy || reading || !report;
-  button("save").disabled = blocked || conflicted || !dirty() || baseline === null;
-  button("reload").disabled = button("close").disabled = busy;
+  setDisabled(button("save"), blocked || conflicted || !dirty() || baseline === null);
+  setDisabled(button("reload"), busy);
+  setDisabled(button("close"), busy);
   scope.disabled = blocked;
-  button("export").disabled = blocked || !scope.value || !!file;
+  scope.toggleAttribute("disabled", blocked);
+  setDisabled(button("export"), blocked || !scope.value || !!file);
   button("download").hidden = !file;
   if (dirty() && !dropBack) dropBack = ui.onBack(() => { dropBack = undefined; void close(); });
   if (!dirty() && dropBack) { dropBack(); dropBack = undefined; }
 }
 
 function goalRow(row: Report["active"][number], current: boolean) {
-  const card = el("article", "", el("h3", "", row.name));
+  const card = el("nt-card", "goal-row", el("h3", "", row.name));
   if (row.completedOn) card.append(el("p", "", el("strong", "", t.completed), ` · ${row.completedOn}`));
   if (row.idle) card.append(el("p", "", `${current ? t.stalled : t.gap} · ${t.idle(row.idle)}`));
   for (const s of row.series) {
@@ -140,7 +153,7 @@ function draw() {
   const list = node("goals"), stats = node("stats");
   const selection = scope.value;
   scope.replaceChildren(new Option(t.select, ""));
-  for (const key of units) button(key).setAttribute("aria-pressed", String(unit === key));
+  periods.value = unit;
   button("more").hidden = true;
   if (!report) {
     for (const field of [list, stats, node("range"), node("basis"), node("calendar"), document.getElementById("activity-chart")!,
@@ -168,10 +181,9 @@ function draw() {
   node("basis").textContent = [t.recordedDays(days), t.basis, current ? t.now : t.past].join(" · ");
   main.querySelector('label[for="review-note"]')!.textContent = t.noteLabels[unit];
   main.querySelector('label[for="review-step"]')!.textContent = t.stepLabels[unit];
-  scope.add(new Option(t.all, "all"));
-  active.forEach((row, i) => scope.add(new Option(`${i + 1}. ${row.name}`, `goal:${row.id}`)));
-  scope.value = selection;
-  if (!scope.value) scope.selectedIndex = 0;
+  scope.append(new Option(t.all, "all"));
+  active.forEach((row, i) => scope.append(new Option(`${i + 1}. ${row.name}`, `goal:${row.id}`)));
+  scope.value = selection || "";
   controls();
 }
 
@@ -237,9 +249,9 @@ function close() {
   return run(async () => { if (await discard()) await ui.close(); });
 }
 function change(target: Unit, date?: string) {
-  if (!board || (date && (!validDay(date) || date > board.clock.day))) return;
+  if (!board || (date && (!validDay(date) || date > board.clock.day))) { periods.value = unit; return; }
   void run(async () => {
-    if (!await discard()) return;
+    if (!await discard()) { periods.value = unit; return; }
     anchor = date;
     unit = target;
     await display(board);
@@ -269,7 +281,7 @@ async function prepare() {
   const { period } = report;
   const expected = reviewExport(report, scopeId, baseline, version);
   const ticket = revision;
-  const label = scope.selectedOptions[0].text;
+  const label = [...scope.querySelectorAll("option")].find(option => option.value === scopeId)?.textContent ?? "";
   if (!await ui.confirm(t.ask(node("range").textContent!, label.length > 160 ? label.slice(0, 159) + "…" : label, expected.goals.length))) {
     message(t.cancel);
     return;
@@ -320,7 +332,11 @@ note.oninput = step.oninput = () => {
 button("save").onclick = save;
 button("reload").onclick = () => run(async () => { if (!report || await discard()) { message(); await refresh(); } });
 button("close").onclick = close;
-for (const key of units) button(key).onclick = () => change(key, anchor);
+periods.onchange = () => {
+  const next = periods.value as Unit;
+  if (!units.includes(next) || busy || reading || !report) { periods.value = unit; return; }
+  change(next, anchor);
+};
 button("current").onclick = () => change(unit);
 button("prev").onclick = () => report && change(unit, shiftDay(report.period.from, -1));
 button("next").onclick = () => report && change(unit, shiftDay(report.period.to, 1));
