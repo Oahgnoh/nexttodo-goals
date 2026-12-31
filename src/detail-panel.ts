@@ -7,6 +7,7 @@ import { periodText } from "./period-view";
 import type { Score } from "./progress";
 import { strings } from "./strings";
 import { el, icon } from "./dom";
+import { bridgeHostFocus } from "./next-view";
 import "./detail.css";
 
 const main = document.querySelector("main")!;
@@ -17,6 +18,7 @@ let opening = false;
 let feedback: FeedbackContext | undefined;
 let feedbackTimer = 0;
 let feedbackExpired = false;
+const detailFocusGroup = ".detail-button, .feedback-action";
 
 function clearFeedback() {
   window.clearTimeout(feedbackTimer);
@@ -130,14 +132,19 @@ function draw() {
   body.append(el("div", "detail-basis", result ? `${basis} · ${scoreText(score)}` : basis));
   if (period) body.append(el("div", "detail-period", period));
 
-  const view = el("button", "detail-button", t.viewGoal, icon("chevron-right"));
+  const view = el("nt-button", "detail-button", t.viewGoal, icon("chevron-right"));
+  view.setAttribute("variant", "tonal");
+  view.tabIndex = -1;
   view.id = "view-goal";
   view.onclick = () => void open(link, false);
+  bridgeHostFocus(view, detailFocusGroup);
   const actions = el("div", "detail-actions", view);
   if (logLabel) {
-    const record = el("button", "detail-button", icon("plus"), logLabel);
+    const record = el("nt-button", "detail-button", icon("plus"), logLabel);
+    record.tabIndex = -1;
     record.id = "detail-log-entry";
     record.onclick = () => void open(link, true);
+    bridgeHostFocus(record, detailFocusGroup);
     actions.append(record);
   }
   body.append(actions);
@@ -150,9 +157,12 @@ function draw() {
     const current = `${score.current} / ${score.total} ${mode.unit} · ${score.percent}%`;
     bar.append(icon(entry.revoked ? "rotate-ccw" : "check"),
       el("span", "feedback-text", entry.revoked ? t.feedbackUndone(current) : t.feedbackLogged(value, current)));
-    const toggle = el("button", "feedback-action", t[entry.revoked ? "restoreEntry" : "undoEntry"]);
+    const toggle = el("nt-button", "feedback-action", t[entry.revoked ? "restoreEntry" : "undoEntry"]);
+    toggle.setAttribute("variant", "text");
+    toggle.tabIndex = -1;
     toggle.id = "feedback-toggle";
     toggle.onclick = () => void toggleFeedback();
+    bridgeHostFocus(toggle, detailFocusGroup);
     bar.append(toggle);
     body.append(bar);
   }

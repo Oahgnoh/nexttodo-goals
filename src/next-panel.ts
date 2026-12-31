@@ -1,7 +1,7 @@
 import { boardReader, connect, errorKey, openAction, type Board } from "./host";
 import { topActions, type Action } from "./next";
 import { actionButton } from "./next-view";
-import { el } from "./dom";
+import { el, icon } from "./dom";
 import { strings } from "./strings";
 import "./next.css";
 
@@ -30,7 +30,8 @@ function draw() {
     return;
   }
   const list = el("div", "steps", ...actions.map(action => actionButton(t, action, () => void open(action), "panel")));
-  main.replaceChildren(el("nt-card", "", el("h1", "", t.nextGoals), list));
+  const heading = el("h1", "next-heading", el("span", "next-heading-icon", icon("target")), el("span", "", t.nextGoals));
+  main.replaceChildren(el("nt-card", "", heading, list));
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
