@@ -27,8 +27,8 @@ const en: typeof zh = {
   newer: "Newer dates", older: "Older dates", before: "Previous sources", after: "Next sources", detail: "Source details",
 };
 
-type State = { open: boolean; range: WindowSize; page: number; day: string; sourcePage: number };
-export const newHistory = (): State => ({ open: false, range: 30, page: 0, day: "", sourcePage: 0 });
+type State = { range: WindowSize; page: number; day: string; sourcePage: number };
+export const newHistory = (): State => ({ range: 30, page: 0, day: "", sourcePage: 0 });
 const pageSize = 7, sourceSize = 8;
 
 function button(id: string, text: string, click: () => void) {
@@ -74,23 +74,20 @@ function recentChange(points: DayPoint[], t: typeof zh) {
   return row;
 }
 
-export function historyCard(goal: Goal, board: Board, state: State, language: string,
-    disclosure: (id: string, label: string, content: HTMLElement) => HTMLElement, reveal: (target: HTMLElement) => void) {
+export function historyCard(goal: Goal, board: Board, state: State, language: string) {
   const t = language === "zh" ? zh : en;
+  const card = el("section", "detail-card history");
+  card.id = "history-card";
   const body = el("div", "history-body");
   body.id = "history-body";
-  const toggle = button("history-toggle", t.title, () => { state.open = !state.open; render(); });
-  toggle.setAttribute("aria-controls", body.id);
-  toggle.prepend(icon("trending-up"));
-  const section = el("section", "", el("h2", "", toggle));
-  const card = el("nt-card", "history", section);
+  body.tabIndex = -1;
+  card.append(el("div", "card-head", el("h2", "card-title", icon("trending-up"), el("span", "", t.title))), body);
   let data: ReturnType<typeof dailyHistory> | undefined;
-  section.append(body);
+
   function change(patch: Partial<State>, focus: string) {
     Object.assign(state, patch);
     render();
-    const control = document.getElementById(focus) ?? toggle;
-    reveal(control);
+    const control = document.getElementById(focus) ?? body;
     focusControl(control);
     control.scrollIntoView({ block: "nearest" });
   }
@@ -132,12 +129,9 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
     return item;
   }
   function render() {
-    toggle.setAttribute("aria-expanded", String(state.open));
-    body.hidden = !state.open;
     body.replaceChildren();
-    if (!state.open) return;
     if (goal.summary) body.append(el("p", "basis", t.frozen));
-    const info = el("div");
+    const info = el("div", "history-info");
     info.id = "history-info";
     const ranges = el("div", "history-ranges");
     ranges.setAttribute("role", "group");
@@ -166,17 +160,21 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
       if (sparse) info.append(el("p", "basis", t.sparse));
     } else header.append(el("span", "history-empty", t.empty));
     info.append(el("p", "basis", t.tasksNote, " ", t.basis));
-    body.append(disclosure(info.id, t.info, info));
-    if (!days.length) return;
+    if (!days.length) {
+      body.append(info);
+      return;
+    }
     const last = Math.ceil(days.length / pageSize) - 1;
     state.page = Math.min(state.page, last);
     const end = days.length - state.page * pageSize;
     const list = el("ol", "history-timeline");
     for (let i = end - 1; i >= Math.max(0, end - pageSize); i--) list.append(timeline(days[i]));
-    const dates = el("div", "", list);
+    const dates = el("div", "history-days");
     dates.id = "history-days";
+    dates.append(list);
     if (last) dates.append(pages(state.page, last, false, page => change({ page, day: "" }, `history-${days[days.length - page * pageSize - 1].day}`)));
-    body.append(disclosure(dates.id, t.timeline, dates));
+    const timelineBlock = el("div", "history-timeline-block", el("h3", "history-subtitle", t.timeline), dates);
+    body.append(timelineBlock, info);
   }
   render();
   return card;

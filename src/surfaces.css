@@ -37,7 +37,12 @@
   --radius-small: var(--nt-radius-small, 8px);
   --radius-button: var(--nt-radius-button, 8px);
   --radius-pill: 999px;
-  --radius-crest: calc(var(--radius) * .75);
+  --radius-crest: 50%;
+  --radius-card: calc(var(--radius) + 2px);
+  --radius-hero: calc(var(--radius) + 6px);
+
+  /* Card edge: host token when present, a soft hairline and shadow otherwise. */
+  --card-edge: var(--nt-card-edge, 0 0 0 1px color-mix(in srgb, var(--nt-outline-variant) 55%, transparent), 0 1px 3px color-mix(in srgb, var(--nt-text) 5%, transparent));
 
   /* Control heights: button / input and select / single primary action. */
   --control: 44px;

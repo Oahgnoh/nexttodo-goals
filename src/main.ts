@@ -5,7 +5,7 @@ import { category, matchingCards, overviewPlan, type Filter, type ListTools, typ
 import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, nextAction, type Action } from "./next";
 import { actionButton, reasonText } from "./next-view";
-import { detailAction, detailDestination, shouldFoldLinks } from "./detail-action";
+import { detailAction, detailDestination } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
 import { healthStrings, healthSummary, progressTone, scoreText, showAdvice, showHealth } from "./health-view";
@@ -26,7 +26,6 @@ let healthText = healthStrings.zh;
 let board: Board;
 let taskFilter: TaskFilter = "allTasks";
 let historyState = newHistory();
-const detailFolds = new Map<string, boolean>();
 let filter: Filter = "active";
 let listTools: ListTools | undefined;
 let selected: string | null = null;
@@ -38,7 +37,6 @@ let loadIssue: TextKey | null = null;
 let pendingItem: string | undefined;
 let lastItem: string | undefined;
 let appearance = "";
-let titleExpanded = false;
 let summaryExpanded = false;
 let celebrateId: string | undefined;
 let returnSpot: { id: string; offset: number } | undefined;
@@ -254,7 +252,7 @@ function tile(card: OverviewCard) {
   button.onclick = () => openGoal(goal);
   const stack = el("div", "regular", button);
   if (confirmable(board, goal, score)) stack.append(confirmButton(goal, true));
-  return el("nt-card", "", stack);
+  return el("article", "goal-card", stack);
 }
 
 function confirmButton(goal: Goal, regular = false) {
@@ -268,7 +266,7 @@ function confirmButton(goal: Goal, regular = false) {
 }
 
 function selectedFilter() {
-  return document.getElementById(nt.context.layout === "wide" ? `goal-filter-${filter}` : "goal-filter");
+  return document.getElementById(`goal-filter-${filter}`);
 }
 
 function statusFilter(counts: Record<Filter, number>) {
@@ -284,41 +282,32 @@ function statusFilter(counts: Record<Filter, number>) {
     window.scrollTo(0, 0);
     const target = selectedFilter();
     target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest" });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
-  if (nt.context.layout === "wide") {
-    const group = el("div", "status-radios");
-    group.id = "goal-filter-wide";
-    group.setAttribute("role", "radiogroup");
-    group.setAttribute("aria-label", t.goalStatus);
-    for (const key of keys) {
-      const input = document.createElement("input");
-      input.type = "radio";
-      input.name = "goal-status";
-      input.value = key;
-      input.id = `goal-filter-${key}`;
-      input.checked = filter === key;
-      input.onchange = () => { if (input.checked) choose(key); };
-      group.append(el("label", "status-radio", input,
-        el("span", "status-face", el("span", "", t[key]), el("span", "status-count", String(counts[key])))));
-    }
-    group.addEventListener("keydown", event => {
-      if (!(event.target instanceof HTMLInputElement) || (event.key !== "Home" && event.key !== "End")) return;
-      event.preventDefault();
-      const next = keys[event.key === "Home" ? 0 : keys.length - 1];
-      const input = document.getElementById(`goal-filter-${next}`) as HTMLInputElement | null;
-      if (input) { input.checked = true; choose(next); }
-    });
-    wrapper.append(group);
-  } else {
-    const status = el("nt-select") as NtSelect;
-    status.id = "goal-filter";
-    status.setAttribute("aria-label", t.goalStatus);
-    for (const key of keys) status.append(new Option(`${t[key]} · ${counts[key]}`, key));
-    status.value = filter;
-    status.onchange = () => choose(status.value as Filter);
-    wrapper.append(status);
+  const group = el("div", "status-radios");
+  group.id = "goal-filter-bar";
+  group.setAttribute("role", "radiogroup");
+  group.setAttribute("aria-label", t.goalStatus);
+  for (const key of keys) {
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "goal-status";
+    input.value = key;
+    input.id = `goal-filter-${key}`;
+    input.checked = filter === key;
+    input.onchange = () => { if (input.checked) choose(key); };
+    const label = nt.context.layout !== "wide" && nt.context.language === "en" && key === "completed" ? t.completedShort : t[key];
+    group.append(el("label", "status-radio", input,
+      el("span", "status-face", el("span", "", label), el("span", "status-count", String(counts[key])))));
   }
+  group.addEventListener("keydown", event => {
+    if (!(event.target instanceof HTMLInputElement) || (event.key !== "Home" && event.key !== "End")) return;
+    event.preventDefault();
+    const next = keys[event.key === "Home" ? 0 : keys.length - 1];
+    const input = document.getElementById(`goal-filter-${next}`) as HTMLInputElement | null;
+    if (input) { input.checked = true; choose(next); }
+  });
+  wrapper.append(group);
   return wrapper;
 }
 
@@ -367,9 +356,20 @@ function searchableList(section: HTMLElement, cards: OverviewCard[], tools: List
   update();
 }
 
+// Floating create button, anchored to the content column like the community plugin.
+function createFab() {
+  const plus = icon("plus");
+  plus.setAttribute("size", "22");
+  const button = el("button", "fab", plus, el("span", "", t.create)) as HTMLButtonElement;
+  button.id = "create";
+  button.type = "button";
+  button.onclick = () => void run(() => edit());
+  return button;
+}
+
 function overview() {
-  const create = action("create", "plus", () => void run(() => edit()), "filled");
   if (!board.goals.length) {
+    const create = action("create", "plus", () => void run(() => edit()), "filled");
     const empty = el("div", "welcome-copy", el("h1", "empty-title", t.empty));
     empty.setAttribute("role", "status");
     empty.append(el("span", "hint", t.hint));
@@ -394,14 +394,14 @@ function overview() {
     };
     status.append(toggle);
   }
-  const bar = el("div", "overview-bar", status, el("div", "actions", create));
-  section.append(bar);
+  section.append(el("div", "overview-bar", status));
   if (listTools) searchableList(section, cards, listTools);
   else if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
   else if (!counts[filter]) {
     const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
     section.append(el("nt-empty", "", empty[filter]));
   }
+  section.append(createFab());
   return section;
 }
 
@@ -502,63 +502,42 @@ function iconCommand(key: TextKey, symbol: string, id: string = key) {
   return button;
 }
 
-const titleSize = new ResizeObserver(([entry]) => {
-  const title = entry.target;
-  if (!title.isConnected) return;
-  const toggle = document.getElementById("title-toggle")!;
-  toggle.hidden = !titleExpanded && title.scrollHeight <= title.clientHeight + 1;
-});
+function heroGlyph(goal: Goal, size: number) {
+  const glyph = el("nt-glyph");
+  glyph.setAttribute("size", String(size));
+  glyph.setAttribute("icon", goal.icon ?? "target");
+  return glyph;
+}
 
-function detailHeading(goal: Goal, status: string) {
-  const title = el("h1", "", goal.name);
+function detailHero(goal: Goal, status: string, score: Score, suppress: boolean, more: HTMLElement) {
+  const hero = el("section", "detail-hero");
+  const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 160));
+  watermark.setAttribute("aria-hidden", "true");
+  const avatar = el("span", "detail-hero-avatar", heroGlyph(goal, 30));
+  avatar.setAttribute("aria-hidden", "true");
+  const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
-  const toggle = el("button", "row-action");
-  toggle.id = "title-toggle";
-  toggle.hidden = true;
-  toggle.setAttribute("aria-controls", title.id);
-  function update() {
-    title.classList.toggle("compact", !titleExpanded);
-    toggle.textContent = titleExpanded ? t.foldTitle : t.fullTitle;
-    toggle.setAttribute("aria-expanded", String(titleExpanded));
+  const badges = el("div", "detail-hero-badges", el("span", "detail-hero-badge", status));
+  const heading = el("div", "detail-hero-title", title, badges);
+  const top = el("div", "detail-hero-top", avatar, heading, more);
+  const text = suppress ? t.incomplete : scoreText(t, score);
+  const numeric = !suppress && score.percent !== null;
+  const value = el("strong", `detail-hero-num percentage${numeric ? "" : " text"}`, text);
+  const figure = el("div", "detail-hero-figure", value);
+  const summary = numeric ? t.tasksDone(score.current!, score.total!) : caption(score);
+  if (!suppress && summary && (numeric || summary !== text)) {
+    figure.append(el("span", "detail-hero-unit", summary));
   }
-  toggle.onclick = () => {
-    titleExpanded = !titleExpanded;
-    update();
-    if (!titleExpanded) title.scrollIntoView({ block: "nearest" });
-  };
-  update();
-  titleSize.observe(title);
-  return el("div", "heading", crest(goal), el("div", "", el("span", "status", status), title, toggle));
-}
-
-// Only explicit choices survive redraws. A new detail starts with its own
-// defaults, and a missing source or an error can bypass the fold altogether.
-function disclosure(id: string, label: string, content: HTMLElement, initial = false, extra?: HTMLElement) {
-  const toggle = el("button", "fold-toggle", label);
-  toggle.id = `${id}-toggle`;
-  toggle.setAttribute("aria-controls", content.id);
-  function update(open: boolean) {
-    toggle.setAttribute("aria-expanded", String(open));
-    content.hidden = !open;
-  }
-  toggle.onclick = () => {
-    const open = !!content.hidden;
-    detailFolds.set(id, open);
-    update(open);
-  };
-  update(detailFolds.get(id) ?? initial);
-  const heading = el("h2", "", toggle);
-  return el("div", "detail-fold", extra ? el("div", "fold-bar", heading, extra) : heading, content);
-}
-
-function reveal(target: HTMLElement) {
-  const toggle = target.closest(".detail-fold")?.querySelector<HTMLButtonElement>(".fold-toggle");
-  if (toggle && target !== toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+  const fig = el("div", "detail-hero-fig", el("span", "detail-hero-label", t.tasks), figure);
+  if (numeric) fig.append(track(score.percent!));
+  const when = goal.due ?? goal.start;
+  if (when) fig.append(el("div", "detail-hero-extra", icon("calendar"), day(when)));
+  hero.append(watermark, top, fig);
+  return hero;
 }
 
 function locate(id: string) {
   const target = document.getElementById(id);
-  if (target) reveal(target);
   target?.focus({ preventScroll: true });
   target?.scrollIntoView({ block: "start" });
 }
@@ -574,7 +553,6 @@ function details(goal: Goal) {
   const next = nextAction(goal, board);
   const primary = detailAction(goal, score, { recovering, restricted, hasNext: !!next });
   const blockedView = primary === "recover" || primary === "retry";
-  const foldLinks = shouldFoldLinks(links.length, blockedView, score.state === "unset");
   const health = !blockedView ? healthOf(goal, score, board) : undefined;
   // Don't archive a score based on changed links or a stale task snapshot.
   async function freeze() {
@@ -589,20 +567,13 @@ function details(goal: Goal) {
     await refresh();
   }
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
-  const more = iconCommand("more", "ellipsis");
-  const body = el("div", "detail-body", el("div", "detail-top", detailHeading(goal, status), more));
-  const page = accentStyle(el("section", "detail", el("nt-card", "", body)), goal);
-  const panel = el("section", "score-panel");
-  const guidance = el("div", "action-guidance");
-  body.append(panel);
   const suppress = !goal.summary && blockedView;
-  body.dataset.tone = suppress ? "error" : progressTone(goal, score, health && healthSummary(healthText, health)?.tone);
-  panel.append(el("div", "pair", el("h2", "", t.tasks),
-    el("strong", "percentage", suppress ? t.incomplete : scoreText(t, score))));
-  if (!suppress) {
-    if (score.percent !== null) panel.append(track(score.percent));
-    panel.append(el("p", "basis", caption(score)));
-  }
+  const more = iconCommand("more", "ellipsis");
+  const page = accentStyle(el("section", "detail"), goal);
+  page.dataset.tone = suppress ? "error" : progressTone(goal, score, health && healthSummary(healthText, health)?.tone);
+  page.append(detailHero(goal, status, score, suppress, more));
+  const panel = el("section", "detail-card detail-action");
+  const guidance = el("div", "action-guidance");
 
   function change(key: Transition, symbol: string, menu = true) {
     return (menu ? command : action)(key, symbol, () => void run(async () => {
@@ -685,11 +656,11 @@ function details(goal: Goal) {
       if (reason.key !== "notLinked") panel.append(el("p", "step-hint", reasonText(t, reason)));
     }
   }
-  const info = el("div", "detail-info");
+
+  const info = el("section", "detail-card detail-info");
   info.id = "detail-info";
   info.tabIndex = -1;
   if (health) showHealth(healthText, guidance, info, goal, health);
-  if (guidance.childElementCount) panel.insertBefore(guidance, panel.querySelector(":scope > .primary"));
   if (goal.start || goal.due) {
     const facts = el("dl", "facts");
     for (const [label, value] of [[t.start, goal.start], [t.due, goal.due]] as const) {
@@ -699,12 +670,12 @@ function details(goal: Goal) {
   }
   if (goal.description) info.append(el("div", "notes", el("h3", "muted", t.description), el("p", "", goal.description)));
 
+  if (guidance.childElementCount) panel.insertBefore(guidance, panel.querySelector(":scope > .primary"));
+  if (panel.childElementCount) page.append(panel);
+  if (info.childElementCount) page.append(info);
+
   const commands: HTMLElement[] = [];
   if (!goal.summary) commands.push(command("edit", "pencil", () => void run(() => edit(goal))));
-  if (info.childElementCount) {
-    const label = health?.time ? `${t.moreInfo} · ${t.calculation}` : t.moreInfo;
-    body.append(disclosure("info", label, info));
-  }
   if (archived) {
     if (blockedView) commands.push(change("restore", "rotate-ccw"));
   } else {
@@ -725,6 +696,7 @@ function details(goal: Goal) {
     finally { await refresh(); }
   })));
   attachMenu(page, more, commands);
+
   const showChoices = !goal.summary && primary !== "addTask";
   if (showChoices || links.length) {
     const label = `${t.taskList} · ${links.length}`;
@@ -733,22 +705,22 @@ function details(goal: Goal) {
       if (canCreate(goal)) choices.append(create());
       choices.append(link());
     }
-    const section = el("section", "linked-tasks");
-    if (!foldLinks) section.append(el("div", "pair", el("h2", "", label), choices));
-    section.id = "linked-tasks";
-    section.tabIndex = -1;
-    if (goal.summary) section.append(el("p", "basis", t.liveLinks));
-    if (links.length) section.append(taskList(t, board, links, taskFilter, {
+    const card = el("section", "detail-card linked-tasks");
+    card.id = "linked-tasks";
+    card.tabIndex = -1;
+    const head = el("div", "card-head", el("h2", "card-title", icon("list"), el("span", "", label)));
+    if (choices.childElementCount) head.append(choices);
+    card.append(head);
+    if (goal.summary) card.append(el("p", "basis", t.liveLinks));
+    if (links.length) card.append(taskList(t, board, links, taskFilter, {
       filter: key => { taskFilter = key; draw(); },
       open: id => void run(() => openTask(id)),
       manage: id => void run(() => linkDialog(undefined, id)),
     }));
-    else section.append(el("p", "basis", t.emptyLinks));
-    page.append(el("nt-card", "", foldLinks
-      ? disclosure("links", label, section, true, choices.childElementCount ? choices : undefined) : section));
+    else card.append(el("p", "basis", t.emptyLinks));
+    page.append(card);
   }
-  const history = historyCard(goal, board, historyState, document.documentElement.lang, disclosure, reveal);
-  page.append(el("div", "detail-log", history));
+  page.append(historyCard(goal, board, historyState, document.documentElement.lang));
   return page;
 }
 
@@ -780,9 +752,8 @@ function openGoal(goal: Goal, section?: string) {
   if (!selected) listOffset = window.scrollY;
   notice = undefined;
   celebrateId = undefined;
-  titleExpanded = summaryExpanded = false;
+  summaryExpanded = false;
   historyState = newHistory();
-  detailFolds.clear();
   taskFilter = "allTasks";
   selected = goal.id;
   filter = category(goal);
@@ -795,15 +766,11 @@ function openGoal(goal: Goal, section?: string) {
   if (!section || main.querySelector(".alert, .recovery")) return;
   if (section === "links") locate("linked-tasks");
   if (section === "info") locate("detail-info");
-  if (section === "history") {
-    document.getElementById("history-toggle")?.click();
-    locate("history-toggle");
-  }
+  if (section === "history") locate("history-body");
 }
 
 function draw() {
   closeDetailMenu();
-  titleSize.disconnect();
   const focusId = document.activeElement?.id;
   const records = board?.goals;
   const active = records?.find((g) => g.id === selected);
@@ -873,7 +840,6 @@ const refresh = boardReader((snapshot, error) => {
   draw();
   if (returnSpot && snapshot) {
     const target = document.getElementById(returnSpot.id) ?? main;
-    if (selected) reveal(target);
     window.scrollTo(0, returnSpot.offset);
     focusControl(target);
     if (target !== main) target.scrollIntoView({ block: "nearest" });
@@ -931,7 +897,6 @@ connect(main, ({ language, layout, theme }) => {
 }, refresh);
 window.addEventListener("pagehide", () => {
   closeDetailMenu();
-  titleSize.disconnect();
   returnSpot = { id: document.activeElement?.id ?? "", offset: window.scrollY };
   unregister?.();
   unregister = undefined;

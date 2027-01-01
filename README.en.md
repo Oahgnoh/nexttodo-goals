@@ -6,7 +6,7 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 
 **Quick start**
 
-1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select New goal, enter “Prepare to move” and save. Every goal uses Complete tasks, so a name is all you need.
+1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select the floating New goal button at the bottom right, enter “Prepare to move” and save. Every goal uses Complete tasks, so a name is all you need.
 2. **Make progress.** In goal details, create or link two one-time tasks, “Pack boxes” and “Book movers”. Complete one to see 1 / 2 (50%).
 3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot.
 
@@ -14,11 +14,11 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 
 Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates with the wheel or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
-Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes and time calculations. Use the system Back action to return to the overview.
+Open a goal to see a tinted header card in the goal colour with an icon watermark, status and large progress figure. Cards below stay open: next step or waiting reason, dates and notes (including time calculations), linked tasks, and trends and history. Use the system Back action to return to the overview.
 
 **Trends & history**
 
-Expand Trends & history in a goal’s details. Select 7, 30 or 90 days including today, or All. Only recorded dates are plotted. Gaps are not zeroes. The daily timeline is the text equivalent of the chart. Select a date to inspect its sources. Both dates and individual records are paginated.
+Trends & history stays visible at the bottom of a goal’s details. Select 7, 30 or 90 days including today, or All. Only recorded dates are plotted. Gaps are not zeroes. The daily timeline is the text equivalent of the chart. Select a date to inspect its sources. Both dates and individual records are paginated.
 
 - One-time tasks need a current counted link, done status and a known completion time. Dates use the current time zone.
 - Only verifiable records up to now are shown. The current task count never determines historical percentages. Relinking, unlinking and changes to access can change available history. Missing evidence means “No records available.” History remains separate from a frozen snapshot after completion or archiving. No daily snapshots are stored.
@@ -57,9 +57,9 @@ Details show how many tasks remain. A daily suggestion divides remaining tasks b
 
 Select a card for goal details. The Goals overview does not show its own Next steps section. NextTodo’s built-in Next panel can still show ready tasks recommended by Goals; select one to open it in NextTodo.
 
-On wide screens, four radio options with counts switch between Active, Paused, Completed and Archived; narrow screens use a compact selector. The hidden control never enters the tab order. Use Tab to enter and arrow keys to switch, with Home/End for first/last; choice and focus survive width changes. Paused, completed and archived views omit active goals.
+A centered segmented control with counts switches between Active, Paused, Completed and Archived; narrow English labels are shortened and counts collapse on very small screens. Use Tab to enter and arrow keys to switch, with Home/End for first/last; choice and focus survive width changes. Paused, completed and archived views omit active goals.
 
-Regular cards show completed and total task counts beside the percentage. The bar tracks overall progress. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
+Cards share the host radius, surface and soft edge shadow. Regular cards show completed and total task counts beside the percentage. The bar tracks overall progress. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
 
 NextTodo determines readiness. Overdue tasks come first, followed by tasks due later today, future dates and undated tasks. Each group uses the task’s own deadline (end of day if no time), then task ID. Goals does not infer deadlines from dependent tasks. Tasks assigned only to others, read-only, paused or archived are excluded.
 

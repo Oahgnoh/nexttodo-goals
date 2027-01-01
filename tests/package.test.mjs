@@ -31,7 +31,7 @@ const focus = frame => frame.evaluate(() => document.activeElement.id);
 const idle = frame => frame.waitForSelector("#goals:not([aria-busy])");
 const waitText = (frame, selector, text) => frame.waitForFunction(([selector, text]) =>
   document.querySelector(selector)?.textContent.includes(text), [selector, text]);
-const waitScore = (frame, text) => waitText(frame, ".score-panel .percentage", text);
+const waitScore = (frame, text) => waitText(frame, ".detail-hero .percentage", text);
 
 async function click(frame, id) {
   const target = frame.locator(`#${id}`);
@@ -329,11 +329,9 @@ test("task history deduplicates same-day completion points and paginates dense s
   await seed(host.frame, records);
   await native(host.frame, rows);
   await click(host.frame, "goal-g");
-  await click(host.frame, "history-toggle");
   await click(host.frame, "history-range-all");
   assert.equal(await host.frame.locator("#history-days .history-day").count(), 7);
   assert.equal(await host.frame.locator("#history-next").count(), 1);
-  await click(host.frame, "history-days-toggle");
   await click(host.frame, "history-next");
   await click(host.frame, "history-next");
   await click(host.frame, "history-2028-02-10");
@@ -377,19 +375,15 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     await frame.evaluate(context => mockNt.setContext(context), { layout, language });
     await frame.waitForSelector(".overview #goal-g");
     assert.equal(await frame.locator(".overview h1,#goalReview,#goalReview-wide").count(), 0);
-    assert.equal(await frame.locator("#goal-filter").count(), layout === "wide" ? 0 : 1);
-    assert.equal(await frame.locator(".status-radio input").count(), layout === "wide" ? 4 : 0);
-    if (layout === "wide") {
-      await frame.locator("#goal-filter-active").press("End");
-      assert.equal(await focus(frame), "goal-filter-archived");
-      await frame.locator("#goal-filter-archived").press("Home");
-      assert.equal(await focus(frame), "goal-filter-active");
-    } else {
-      await frame.selectOption("#goal-filter select", "paused");
-      await waitText(frame, "nt-empty", "没有暂停的目标");
-      await frame.selectOption("#goal-filter select", "active");
-    }
-    assert.ok(await frame.isVisible(".overview #create"));
+    assert.equal(await frame.locator(".status-radio input").count(), 4);
+    await frame.locator("#goal-filter-active").press("End");
+    assert.equal(await focus(frame), "goal-filter-archived");
+    await frame.locator("#goal-filter-archived").press("Home");
+    assert.equal(await focus(frame), "goal-filter-active");
+    await frame.locator("#goal-filter-paused").check();
+    await waitText(frame, "nt-empty", language === "zh" ? "没有暂停的目标" : "No paused goals");
+    await frame.locator("#goal-filter-active").check();
+    assert.ok(await frame.isVisible(".overview #create.fab"));
     assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await click(frame, "goal-g");
     assert.equal(await frame.innerText(".detail h1"), normal.name);
@@ -408,6 +402,29 @@ test("overview and detail use host back for menus and focus on wide and narrow s
   assert.equal(await writes(frame), 0);
 });
 
+test("overview floats create and details show a tinted hero with open cards", async t => {
+  const host = await start(t);
+  await host.page.setViewportSize({ width: 390, height: 844 });
+  await seed(host.frame, { "goal:g": normal, "link:a": link("a") });
+  await native(host.frame, [task("a", "done")]);
+  await waitText(host.frame, ".overview .tile .percentage", "100%");
+  assert.equal(await host.frame.innerText("#create.fab"), "新建目标");
+  assert.equal(await host.frame.locator("#create.fab").evaluate(node => getComputedStyle(node).position), "fixed");
+  await click(host.frame, "goal-g");
+  const detail = host.frame;
+  await waitText(detail, ".detail-hero .percentage", "100%");
+  assert.equal(await detail.locator(".detail-hero").getAttribute("data-color"), null);
+  assert.equal(await detail.locator(".detail").getAttribute("data-color"), "purple");
+  assert.equal(await detail.locator(".detail-hero-wm nt-glyph").count(), 1);
+  assert.equal(await detail.locator(".detail-hero #more").count(), 1);
+  assert.equal(await detail.locator(".detail .fold-toggle,#info-toggle,#history-toggle").count(), 0);
+  assert.equal(await detail.locator("#detail-info").isVisible(), true);
+  assert.equal(await detail.locator("#linked-tasks").isVisible(), true);
+  assert.equal(await detail.locator("#history-card").isVisible(), true);
+  assert.ok(await detail.locator(".detail-card").count() >= 3);
+  assert.ok(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
 test("history shows only daily task completions", async t => {
   const host = await start(t);
   await host.page.clock.setFixedTime(new Date("2028-03-01T05:30:00Z"));
@@ -417,7 +434,6 @@ test("history shows only daily task completions", async t => {
   await seed(host.frame, { "goal:g": normal, "link:a": link("a"), "link:b": link("b") });
   await native(host.frame, rows);
   await click(host.frame, "goal-g");
-  await click(host.frame, "history-toggle");
   assert.equal(await host.frame.locator("#history-series,.trend-preview,.history-title,.history-note").count(), 0);
   assert.equal(await host.frame.locator("#history-info,#history-days").count(), 2);
   assert.equal(await host.frame.innerText(".history-header strong"), "每日完成事项");
