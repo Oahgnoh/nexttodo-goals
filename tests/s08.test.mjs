@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, transition } from "../src/goals.ts";
-import { createBackgroundSync, shortGoalName } from "../src/background-sync.ts";
+import { createBackgroundSync, shortGoalName, taskBadge, writeTaskBadge } from "../src/background-sync.ts";
 
 const goal = (id, name) => createGoal(id, { name, description: "", icon: null, color: null, start: null, due: null }, 1);
 const link = (taskId, goalId = "g") => ({ version: 2, taskId, goalId, role: "action", linkedAt: 1 });
@@ -40,6 +40,16 @@ test("S08 short labels fit the host's one-line, eight-code-point limit", () => {
   assert.equal(shortGoalName("任务🎯12345"), "任务🎯12345");
   assert.equal(shortGoalName("🎯".repeat(12)), "🎯".repeat(7) + "…");
   assert.equal(shortGoalName("abcdef gh"), "abcdef…");
+});
+
+test("S08 user link writes and removes its own badge immediately", async () => {
+  const { nt, batches } = fixture();
+  await writeTaskBadge(nt, "t0", "读完三百页并提交书评");
+  await writeTaskBadge(nt, "t0", null);
+  assert.deepEqual(batches.slice(-2), [
+    { t0: taskBadge("读完三百页并提交书评") },
+    { t0: null },
+  ]);
 });
 
 test("S08 2,501 links: one read per owner, linear delta, no full native polling, isolated cleanup", async t => {

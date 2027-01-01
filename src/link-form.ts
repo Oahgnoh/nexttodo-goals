@@ -1,6 +1,7 @@
 import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type Board } from "./host";
 import type { Link } from "./links";
 import { same } from "./goals";
+import { writeTaskBadge } from "./background-sync";
 import { linkStrings, type LinkText } from "./link-strings";
 import "./dialogs.css";
 import "./link-form.css";
@@ -22,6 +23,11 @@ let issue: LinkText | undefined;
 let reading = false, dirty = false, pending = false, saved = false, choosing = false;
 let lastControl: HTMLElement = goal;
 let goalChoices: { value: string; label: string }[] = [];
+
+async function publishBadge(taskId: string, name: string | null) {
+  try { await writeTaskBadge(nt, taskId, name); }
+  catch { /* Background reconciliation retries after throttles or access changes. */ }
+}
 
 function changed(current?: Link) {
   return !same(original, current);
@@ -154,6 +160,7 @@ async function submit(unlinking: boolean) {
     if (unlinking && before) {
       if (!await ui.confirm(t.unlinkPrompt(describe(data, before, true)))) return;
       await unlink(before);
+      await publishBadge(request.taskId, null);
     } else if (after && (!before || before.goalId !== after.goalId)) {
       const owner = data.goals.find(g => g.id === after.goalId);
       const task = data.tasks.get(request.taskId);
@@ -162,6 +169,7 @@ async function submit(unlinking: boolean) {
       if (!same(after, destination) || !board || changed(board.links.get(request.taskId))) { issue = "conflict"; return; }
       await saveLink({ version: 2, taskId: request.taskId, goalId: after.goalId, role: "count", linkedAt: Date.now() }, before,
         { parent: owner, task });
+      await publishBadge(request.taskId, owner.name);
     }
     saved = true;
     await ui.close(true);

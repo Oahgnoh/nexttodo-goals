@@ -9,6 +9,17 @@ export function shortGoalName(name: string) {
   return chars.length > 8 ? `${chars.slice(0, 7).join("").trimEnd()}…` : chars.join("");
 }
 
+export function taskBadge(name: string): Badge {
+  return { text: shortGoalName(name), color: "primary" };
+}
+
+// User actions can publish the affected row without waiting for the background
+// reconciliation pass. Callers deliberately treat failures as best effort;
+// the background pass remains the repair path for throttles and stale access.
+export async function writeTaskBadge(nt: Pick<Nt, "badges">, taskId: string, name: string | null) {
+  await nt.badges.set({ [taskId]: name === null ? null : taskBadge(name) });
+}
+
 function targets(goals: Goal[], links: Iterable<Link>) {
   const names = new Map<string, string>();
   for (const goal of goals) if (goal.archivedAt === null) names.set(goal.id, shortGoalName(goal.name));
@@ -67,7 +78,7 @@ export function createBackgroundSync(nt: Pick<Nt, "data" | "storage" | "badges" 
     const changes: [string, Badge | null][] = [];
     for (const id of current.keys()) if (!wanted.has(id)) changes.push([id, null]);
     for (const [id, text] of wanted) {
-      if (!matches(current.get(id), text)) changes.push([id, { text, color: "primary" }]);
+      if (!matches(current.get(id), text)) changes.push([id, taskBadge(text)]);
     }
     await publish(changes, batch => nt.badges.set(batch));
   }

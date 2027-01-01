@@ -50,7 +50,10 @@ async function start(t) {
   return host;
 }
 async function open(host, id = "create") {
-  await click(host.frame, id);
+  // This helper is about the dialog contract, not pointer actionability.
+  // Opening the editor mounts an iframe; dispatch the activation directly so
+  // Playwright cannot wait on the dialog frame it creates.
+  await host.frame.locator(`#${id}`).evaluate(node => node.click());
   const form = await host.openEditor();
   await form.waitForSelector("#fields");
   return form;
@@ -296,6 +299,9 @@ test("link and task creation forms always count and the task menu reads the save
   await waitScore(host.frame, "0%");
   const saved = (await snapshot(host.frame))["link:a"];
   assert.deepEqual(saved, link("a", saved.linkedAt));
+  assert.deepEqual(await host.page.evaluate(() => window.mockHost.badgeSnapshot()), {
+    a: { text: "阅读计划", color: "primary" },
+  });
   const menu = await host.openMenu("a");
   await waitText(menu, "#current-link", normal.name);
   assert.equal(await menu.locator("#link-role").count(), 0);
@@ -1290,7 +1296,7 @@ test("detail actions live on the linked tasks card and dialogs share the sheet l
     };
   });
   assert.deepEqual(cardActions, {
-    emptyStateOnly: true, labels: ["新建", "关联已有"], inside: true, row: true, centered: true,
+    emptyStateOnly: true, labels: ["新建事项", "关联已有事项"], inside: true, row: true, centered: true,
   });
   await click(host.frame, "linked-create");
   const form = await host.openCreate();

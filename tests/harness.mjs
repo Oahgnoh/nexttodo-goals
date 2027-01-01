@@ -249,7 +249,9 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
       }
       case "badges.list": return reply([...badges].map(([task, badge]) => ({ task, badge })));
       case "badges.set": {
-        if (!fromBackground || !first || !Object.keys(first).length || Object.keys(first).length > 1000) {
+        // Badge writes are valid from action pages as well as the background
+        // reconciliation page. The latter remains the only periodic writer.
+        if (!first || !Object.keys(first).length || Object.keys(first).length > 1000) {
           throw new Error("Invalid badge writer or batch");
         }
         for (const [task, badge] of Object.entries(first)) {
@@ -264,6 +266,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
   });
   window.mockHost = {
     closeEditor, marks, cards,
+    badgeSnapshot() { return Object.fromEntries(badges); },
     get editor() { return editor; },
     openDetail(task) {
       if (!detailHtml || editor) throw new Error("Detail unavailable");

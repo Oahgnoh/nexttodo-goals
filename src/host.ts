@@ -3,6 +3,7 @@ import { goalStore } from "./goals";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
 import { actionClock, annotateTasks } from "./task-state";
+import { writeTaskBadge } from "./background-sync";
 
 // Only the appearance fields supported by API 1.2.
 export type Appearance = Pick<Context, "language" | "layout"> & {
@@ -13,8 +14,15 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "choose" | "open" | "sound" | "toast"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
 export const createDialog = () => taskCreation(nt, store);
-export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>
-  resolveCreate(nt.storage, store, item, action);
+export async function recoverCreate(item: PendingCreate, action: "link" | "cleanup" | "dismiss") {
+  await resolveCreate(nt.storage, store, item, action);
+  if (action !== "dismiss") {
+    try {
+      const goal = await store.get(item.link.goalId);
+      if (goal) await writeTaskBadge(nt, item.link.taskId, goal.name);
+    } catch { /* Background reconciliation repairs a failed immediate publish. */ }
+  }
+}
 export const { saveLink, unlink } = store;
 export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;

@@ -1,10 +1,11 @@
 import type { Data, Nt, PluginOp } from "@nexttodo/plugin";
 import { same, validDay, type Goal, type goalStore } from "./goals.ts";
 import { createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate } from "./links.ts";
+import { writeTaskBadge } from "./background-sync.ts";
 
 type Store = ReturnType<typeof goalStore>;
 type Draft = Pick<Link, "goalId"> & { title: string; folderId: string | null; start: string; due: string; expected?: Goal };
-type Host = Pick<Nt, "context" | "data" | "id" | "apply" | "storage">;
+type Host = Pick<Nt, "context" | "data" | "id" | "apply" | "storage" | "badges">;
 
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
@@ -137,6 +138,8 @@ export function taskCreation(host: Host, store: Store) {
       }
       check(await store.linkTarget(goalId));
       await resolveCreate(storage, store, confirmed, "link");
+      try { await writeTaskBadge(host, taskId, target.name); }
+      catch { /* Background reconciliation repairs a failed immediate publish. */ }
     } catch (error) {
       // Even if the step update failed, the original record still has the ID.
       if (codeOf(error) === "cleanup") throw error;
