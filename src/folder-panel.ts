@@ -10,6 +10,7 @@ let t = strings.zh;
 let folder = nt.context.folder;
 let rows: ReturnType<typeof folderGoals> = [];
 let opening = false;
+let entered = false;
 
 async function open(from: string, goalId: string) {
   if (opening) return;
@@ -54,7 +55,9 @@ function draw() {
     button.onclick = () => void open(from, goal.id);
     list.append(button);
   }
-  main.replaceChildren(el("nt-card", "", el("h1", "", icon("target"), t.folderGoals), list));
+  const card = el("nt-card", "", el("h1", "", icon("target"), t.folderGoals), list);
+  if (!entered) { card.classList.add("surface-enter"); entered = true; }
+  main.replaceChildren(card);
   if (focus) focusControl(document.getElementById(focus));
 }
 

@@ -2,7 +2,7 @@
 
 /* The page and dialogs share the host's canvas, type and controls. */
 [hidden] { display: none !important; }
-main { margin-inline: auto; overflow-wrap: anywhere; color: var(--nt-text); }
+main { margin-inline: auto; overflow-x: clip; overflow-wrap: anywhere; color: var(--nt-text); }
 h1, h2, p { margin: 0; }
 h1 {
   font-family: var(--nt-title-font, var(--nt-font));

@@ -54,7 +54,10 @@
   --ring-error: 2px solid var(--error-mark);
   --ring-offset: -2px;
 
+  --motion-fast: 140ms;
   --motion: 180ms;
+  --motion-slow: 240ms;
+  --ease: cubic-bezier(0.2, 0.9, 0.25, 1);
   --line: var(--nt-outline-variant);
   --rule: color-mix(in srgb, var(--line) 58%, transparent);
   --tint: color-mix(in srgb, var(--nt-primary) 7%, transparent);
@@ -99,5 +102,41 @@ main :is(h1, h2, h3) { text-wrap: pretty; }
 @media (prefers-reduced-motion: no-preference) {
   main :is(button, input, textarea, select, .status-face) {
     transition: box-shadow var(--motion), background-color var(--motion), border-color var(--motion);
+  }
+}
+
+/* Shared motion: quick, directional and quiet, as the community plugin moves. */
+@keyframes surface-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes list-in-next {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes list-in-prev {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes detail-in {
+  from { transform: translateX(18px); }
+  to { transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .surface-enter { animation: surface-in var(--motion) var(--ease) both; }
+  .switch-next { animation: list-in-next 220ms var(--ease); }
+  .switch-prev { animation: list-in-prev 220ms var(--ease); }
+  .detail.enter { animation: detail-in var(--motion-slow) var(--ease); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

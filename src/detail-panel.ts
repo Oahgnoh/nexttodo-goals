@@ -12,6 +12,7 @@ let t = strings.zh;
 let taskId = nt.context.task;
 let board: Board | undefined;
 let opening = false;
+let entered = false;
 
 function position() {
   if (!taskId || !board) return;
@@ -63,7 +64,9 @@ function draw() {
   view.id = "view-goal";
   view.onclick = () => void open(link);
   body.append(el("div", "detail-actions", view));
-  main.replaceChildren(el("nt-card", "", body));
+  const card = el("nt-card", "", body);
+  if (!entered) { card.classList.add("surface-enter"); entered = true; }
+  main.replaceChildren(card);
   if (focus) focusControl(document.getElementById(focus));
 }
 

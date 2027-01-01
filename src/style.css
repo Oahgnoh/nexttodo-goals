@@ -25,6 +25,9 @@ dt { font-size: var(--body-size); font-weight: 500; }
   border-radius: var(--radius); overflow-wrap: anywhere;
 }
 .completion-notice > nt-icon { color: var(--signal); }
+@media (prefers-reduced-motion: no-preference) {
+  .completion-notice { animation: surface-in var(--motion) var(--ease) both; }
+}
 
 /* Overview top bar: host segmented control on the plain page, as the community plugin has it. */
 .overview-bar {
@@ -52,6 +55,9 @@ dt { font-size: var(--body-size); font-weight: 500; }
 .overview #goal-find:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
 .overview .goal-tools {
   display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .overview .goal-tools { animation: surface-in var(--motion) var(--ease) both; }
 }
 .overview .search-box {
   min-width: 0; flex: 1 1 13rem; max-width: 30rem; display: flex; align-items: center; gap: var(--space-1);
@@ -167,6 +173,14 @@ button.row-action:is(:hover, :active) { background: var(--nt-press); }
   overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2); border: 1px solid var(--nt-outline-variant);
   background: var(--nt-surface); box-shadow: 0 10px 36px var(--nt-press); border-radius: var(--radius);
 }
+@keyframes menu-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .detail-menu { animation: menu-in 160ms var(--ease); }
+  .menu-shield { animation: fade-in 160ms ease; }
+}
 .detail-menu button {
   justify-content: flex-start; width: 100%; min-height: var(--control); padding: 0 var(--space-4);
   font-size: var(--body-size); font-weight: 500; text-align: start;
@@ -198,6 +212,9 @@ button.row-action:is(:hover, :active) { background: var(--nt-press); }
 .recovery {
   max-width: 42rem; margin: 0 auto var(--space-4); padding: var(--space-4);
   background: var(--nt-group); border-radius: var(--radius); border-inline-start: 3px solid var(--warn-mark);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .alert, .recovery { animation: surface-in var(--motion) var(--ease) both; }
 }
 .recovery .actions { margin-top: var(--space-2); }
 

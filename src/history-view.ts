@@ -84,9 +84,19 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
   card.append(el("div", "card-head", el("h2", "card-title", icon("trending-up"), el("span", "", t.title))), body);
   let data: ReturnType<typeof dailyHistory> | undefined;
 
+  function rise(node: Element | null) {
+    if (!node) return;
+    node.classList.add("rise");
+    node.addEventListener("animationend", () => node.classList.remove("rise"), { once: true });
+  }
   function change(patch: Partial<State>, focus: string) {
+    const range = patch.range !== undefined, day = patch.day !== undefined;
+    const page = patch.page !== undefined || patch.sourcePage !== undefined;
     Object.assign(state, patch);
     render();
+    if (range) rise(body.querySelector(".history-plot"));
+    if (day) rise(body.querySelector(".history-sources"));
+    if (page) rise(body.querySelector(".history-timeline, .history-sources"));
     const control = document.getElementById(focus) ?? body;
     focusControl(control);
     control.scrollIntoView({ block: "nearest" });

@@ -61,6 +61,8 @@ A centered host segmented control, the same one the Countdown community plugin u
 
 Cards share the host radius, surface and soft edge shadow. Regular cards show completed and total task counts beside the percentage. The bar tracks overall progress. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
 
+Pages use the same light motion as the Countdown community plugin: lists slide in from the switch direction, goal details slide in from the right and the list slides back on return; details menus, trend changes, expanded source rows, dialog fields and panel content also fade or lift in briefly. These animations turn off when reduced motion is requested.
+
 NextTodo determines readiness. Overdue tasks come first, followed by tasks due later today, future dates and undated tasks. Each group uses the task’s own deadline (end of day if no time), then task ID. Goals does not infer deadlines from dependent tasks. Tasks assigned only to others, read-only, paused or archived are excluded.
 
 When nothing is ready, check the goal for prerequisites, a future start time or completion to confirm. Only visible prerequisites are named. Completing or undoing a prerequisite updates suggestions as NextTodo changes task status.

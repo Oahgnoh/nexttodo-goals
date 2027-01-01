@@ -64,3 +64,13 @@ main footer.actions, main footer > .actions {
   display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap;
 }
 main :is(input, textarea, select, nt-select, [role="alert"]) { scroll-margin-bottom: var(--space-8); }
+
+/* Dialog content settles in as the host sheet opens; newly revealed fields and messages ease in too. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(#fields, #pace-help, #link-preview, #link-fields, #link-current, #create-destination):not([hidden]) {
+    animation: surface-in var(--motion) var(--ease) both;
+  }
+  :is(#error, #create-error, #link-error, #link-notice):not([hidden]) {
+    animation: fade-in var(--motion-fast) ease;
+  }
+}

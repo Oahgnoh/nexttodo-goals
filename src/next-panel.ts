@@ -10,6 +10,7 @@ const main = document.querySelector("main")!;
 let board: Board | undefined;
 let t = strings.zh;
 let opening = false;
+let entered = false;
 
 async function open(action: Action) {
   if (opening) return;
@@ -31,7 +32,9 @@ function draw() {
     return;
   }
   const list = el("div", "steps", ...actions.map(action => actionButton(t, action, () => void open(action), "panel")));
-  main.replaceChildren(el("nt-card", "", el("h1", "", t.nextGoals), list));
+  const card = el("nt-card", "", el("h1", "", t.nextGoals), list);
+  if (!entered) { card.classList.add("surface-enter"); entered = true; }
+  main.replaceChildren(card);
   if (focus) focusControl(document.getElementById(focus));
 }
 

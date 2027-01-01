@@ -41,12 +41,24 @@ let summaryExpanded = false;
 let celebrateId: string | undefined;
 let returnSpot: { id: string; offset: number } | undefined;
 let notice: { goalId: string; neighbor?: string } | undefined;
+let pageMotion: "detail" | "overview" | null = null;
+let taskListMotion: "next" | "prev" | null = null;
+const taskFilters: TaskFilter[] = ["allTasks", "doable", "waiting", "paused", "unscheduled", "ended"];
+let fabEntered = false;
 
 function accentStyle<T extends HTMLElement>(node: T, goal?: Goal): T {
   const accent = goal ? goalAccent(goal) : "";
   if (accent) node.style.setProperty("--goal-accent", accent);
   if (goal) node.dataset.color = goal.color ?? "default";
   return node;
+}
+
+// Slide a freshly drawn list in the direction the filter moved, as the community plugin does.
+function slideIn(node: Element | null, dir: "next" | "prev") {
+  if (!node) return;
+  const cls = dir === "next" ? "switch-next" : "switch-prev";
+  node.classList.add(cls);
+  node.addEventListener("animationend", () => node.classList.remove("switch-next", "switch-prev"), { once: true });
 }
 
 function crest(goal: Goal) {
@@ -343,6 +355,7 @@ function createFab() {
   const button = el("button", "fab", plus, el("span", "", t.create)) as HTMLButtonElement;
   button.id = "create";
   button.type = "button";
+  if (!fabEntered) { button.classList.add("surface-enter"); fabEntered = true; }
   button.onclick = () => void run(() => edit());
   return button;
 }
@@ -359,18 +372,21 @@ function overview() {
   const fab = createFab();
   let plan = overviewPlan(board, filter);
   // The segmented control stays put while its mark slides; only what is below it is drawn anew.
-  const choose = (next: Filter) => {
+  const choose = (next: Filter, dir: "next" | "prev") => {
     filter = next;
     listTools = undefined;
     issue = null;
     notice = undefined;
     document.getElementById("completion-notice")?.remove();
-    paint();
+    paint(dir);
     window.scrollTo(0, 0);
   };
-  const status = statusFilter(plan.counts, choose);
+  const order = Object.keys(plan.counts) as Filter[];
+  const status = statusFilter(plan.counts, (next: Filter) => {
+    choose(next, order.indexOf(next) >= order.indexOf(filter) ? "next" : "prev");
+  });
   section.append(el("div", "overview-bar", status));
-  function paint() {
+  function paint(dir?: "next" | "prev") {
     plan = overviewPlan(board, filter);
     const { counts, cards } = plan;
     status.querySelector("#goal-find")?.remove();
@@ -391,12 +407,15 @@ function overview() {
       status.append(toggle);
     }
     section.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
+    let list: Element | null = null;
     if (listTools) searchableList(section, cards, listTools);
-    else if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
+    else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card))); section.append(list); }
     else if (!counts[filter]) {
       const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
-      section.append(el("nt-empty", "", empty[filter]));
+      list = el("nt-empty", "", empty[filter]);
+      section.append(list);
     }
+    if (dir) slideIn(list, dir);
     section.append(fab);
   }
   paint();
@@ -711,7 +730,11 @@ function details(goal: Goal) {
     card.append(head);
     if (goal.summary) card.append(el("p", "basis", t.liveLinks));
     if (links.length) card.append(taskList(t, board, links, taskFilter, {
-      filter: key => { taskFilter = key; draw(); },
+      filter: key => {
+        taskListMotion = taskFilters.indexOf(key) >= taskFilters.indexOf(taskFilter) ? "next" : "prev";
+        taskFilter = key;
+        draw();
+      },
       open: id => void run(() => openTask(id)),
       manage: id => void run(() => linkDialog(undefined, id)),
     }));
@@ -726,6 +749,7 @@ function back() {
   closeDetailMenu();
   notice = undefined;
   celebrateId = undefined;
+  pageMotion = "overview";
   const id = selected;
   selected = null;
   unregister?.();
@@ -755,6 +779,7 @@ function openGoal(goal: Goal, section?: string) {
   taskFilter = "allTasks";
   selected = goal.id;
   filter = category(goal);
+  pageMotion = "detail";
   registerBack();
   issue = null;
   draw();
@@ -796,6 +821,17 @@ function draw() {
     body.append(!records ? el("p", "muted", t.loading) : active ? details(active) : overview());
   }
   main.replaceChildren(body);
+  if (pageMotion) {
+    const motion = pageMotion;
+    pageMotion = null;
+    if (motion === "detail") main.querySelector(".detail")?.classList.add("enter");
+    else slideIn(main.querySelector(".overview .grid") ?? main.querySelector(".overview > nt-empty"), "prev");
+  }
+  if (taskListMotion) {
+    const motion = taskListMotion;
+    taskListMotion = null;
+    slideIn(main.querySelector(".linked-tasks .task-list > :last-child"), motion);
+  }
   const bar = !active && completionNotice();
   if (bar) {
     const preferred = notice?.neighbor;
