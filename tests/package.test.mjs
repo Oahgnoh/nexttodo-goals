@@ -459,6 +459,138 @@ test("linked task checks inherit folder colours, adapt to appearance and follow 
   assert.equal(await writes(frame), 0);
 });
 
+async function dragList(t, rows, width = 920, height = 880) {
+  const { page, frame } = await start(t);
+  await page.setViewportSize({ width, height });
+  await page.evaluate(() => {
+    window.openCalls = [];
+    window.addEventListener("message", ({ data }) => {
+      if (data.method === "open") window.openCalls.push(data.args[0]);
+    });
+  });
+  await frame.evaluate(wide => mockNt.setContext(wide ? { layout: "wide" } : { theme: { base: "paper", dark: true } }), width > 600);
+  const records = { "goal:g": normal, ...Object.fromEntries(rows.map((row, i) => [`link:${row.id}`, link(row.id, i)])) };
+  await native(frame, rows);
+  await seed(frame, records);
+  await click(frame, "goal-g");
+  const ids = () => frame.locator(".task-group button.task-open").evaluateAll(nodes => nodes.map(n => n.id.slice(5)));
+  const position = id => frame.locator(`#open-${id}`).evaluate(async button => {
+    await Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})));
+    const box = button.closest("li").getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2), height: box.height };
+  });
+  return { frame, page, records, ids, position, ghost: frame.locator(".task-drag-ghost") };
+}
+
+test("linked task drag follows the mouse, shifts unequal rows and saves only filtered positions on drop", async t => {
+  const { page, frame, records, ids, position, ghost } = await dragList(t, [
+    { ...task("a"), title: longName }, task("b", "done"), task("c"), task("d", "ready", { date: "2028-02-29" }),
+  ]);
+  await click(frame, "tasks-doable");
+  const a = await position("a"), d = await position("d");
+  assert.ok(a.height > d.height);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(a.x, a.y + 8);
+  assert.equal(await ghost.count(), 0);
+  await page.mouse.move(a.x + 12, d.y);
+  await ghost.waitFor();
+  assert.equal(await ghost.locator("[id]").count(), 0);
+  const box = await ghost.boundingBox();
+  assert.ok(Math.abs(box.x + box.width / 2 - a.x - 12) < 1 && Math.abs(box.y + box.height / 2 - d.y) < 1);
+  assert.equal(await frame.locator("#open-a").isVisible(), false);
+  const shifting = await frame.locator(".task-group li").nth(1).evaluate(row => ({
+    offset: parseFloat(row.style.transform.split("(")[1]), duration: getComputedStyle(row).transitionDuration,
+  }));
+  assert.ok(Math.abs(shifting.offset + a.height) < .1);
+  assert.equal(shifting.duration, "0.2s");
+  assert.equal(await writes(frame), 0);
+  await page.mouse.up();
+  await idle(frame);
+  assert.equal(await ghost.count(), 0);
+  assert.deepEqual(await ids(), ["c", "d", "a"]);
+  assert.deepEqual(await snapshot(frame), { ...records, "order:g": [["c", 2], ["b", 1], ["d", 3], ["a", 0]] });
+  assert.equal(await writes(frame), 1);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+  assert.deepEqual(await page.evaluate(() => window.openCalls), []);
+  await frame.evaluate(() => mockNt.back());
+  await click(frame, "goal-g");
+  assert.deepEqual(await ids(), ["c", "b", "d", "a"]);
+  await frame.locator("#open-a").press("Alt+ArrowUp");
+  await idle(frame);
+  assert.deepEqual(await ids(), ["c", "b", "a", "d"]);
+  assert.equal(await focus(frame), "open-a");
+  await act(frame, "open-a");
+  assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
+});
+
+test("linked task drag cancels on Escape or redraw and restores the order after a failed save", async t => {
+  const rows = [task("a"), task("b"), task("c")];
+  const { page, frame, ids, records, position, ghost } = await dragList(t, rows);
+  const startDrag = async () => {
+    const c = await position("c"), a = await position("a");
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x, a.y);
+    await ghost.waitFor();
+  };
+  await startDrag();
+  await page.keyboard.press("Escape");
+  await ghost.waitFor({ state: "detached" });
+  await page.mouse.up();
+  assert.deepEqual(await ids(), ["a", "b", "c"]);
+  await startDrag();
+  await native(frame, [task("a", "done"), ...rows.slice(1)]);
+  await ghost.waitFor({ state: "detached" });
+  await page.mouse.up();
+  await frame.evaluate(() => mockNt.failNext("set", "forbidden"));
+  await startDrag();
+  await page.mouse.up();
+  await frame.waitForSelector("#goals > [role=alert]");
+  assert.deepEqual(await ids(), ["a", "b", "c"]);
+  assert.deepEqual(await snapshot(frame), records);
+  assert.equal(await writes(frame), 0);
+  assert.deepEqual(await page.evaluate(() => window.openCalls), []);
+});
+
+test("linked task drag lets a swipe scroll, then lifts on touch hold and scrolls at the edge", async t => {
+  const rows = Array.from({ length: 16 }, (_, i) => task(String(i)));
+  const { frame, page, position, ids, ghost } = await dragList(t, rows, 370, 680);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const touch = (type, point) => session.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [{ x: point.x, y: point.y }] : [] });
+  await frame.locator("#open-3").evaluate(node => node.scrollIntoView({ block: "center" }));
+  const p = await position("3");
+  const initial = await frame.evaluate(() => scrollY);
+  await touch("touchStart", p);
+  await touch("touchMove", { x: p.x, y: p.y - 80 });
+  await frame.waitForFunction(before => scrollY > before, initial);
+  // The browser may fling several more rows after release. Wait for the real scroll to end.
+  await frame.evaluate(() => document.addEventListener("scrollend", () => { window.swipeEnded = true; }, { once: true }));
+  await touch("touchEnd");
+  await frame.waitForFunction(() => window.swipeEnded);
+  assert.equal(await ghost.count(), 0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await frame.locator("#open-4").evaluate(node => node.scrollIntoView({ block: "center" }));
+  const point = await position("4");
+  await touch("touchStart", point);
+  await ghost.waitFor();
+  assert.equal(await ghost.locator(".task-title").textContent(), "原生-4");
+  assert.equal(await ghost.locator(".task-open > nt-icon").isVisible(), false);
+  assert.equal(await ghost.locator(".task-copy").evaluate(n => n.offsetWidth), await frame.locator("#open-4 .task-copy").evaluate(n => n.offsetWidth));
+  assert.ok(Math.abs((await ghost.boundingBox()).height - point.height) < 1);
+  const before = await frame.evaluate(() => scrollY);
+  await touch("touchMove", { x: point.x, y: 660 });
+  await frame.waitForFunction(y => scrollY >= y + 80, before);
+  assert.ok(Math.abs((await ghost.boundingBox()).y + point.height / 2 - 660) < 1);
+  await touch("touchEnd");
+  await idle(frame);
+  assert.equal(await ghost.count(), 0);
+  assert.ok((await ids()).indexOf("4") > 5);
+  assert.equal(await writes(frame), 1);
+  assert.deepEqual(await page.evaluate(() => window.openCalls), []);
+});
+
 test("linked task filters keep counts, timing, permissions and focus through narrow and wide layouts", async t => {
   const { page, frame } = await start(t);
   await page.clock.setFixedTime(new Date("2028-02-15T12:00:00"));

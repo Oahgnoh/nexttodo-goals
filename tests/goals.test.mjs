@@ -7,7 +7,7 @@ import {
 const fields = { name: "  读书  ", description: "", icon: null, color: null, start: null, due: null };
 const first = Object.freeze(createGoal("a", fields, 10));
 const second = createGoal("b", { ...fields, name: "写作", color: "purple", icon: "pen" }, 20);
-const empty = { incomplete: new Set(), cleanup: [], creates: [], links: new Map(), invalidLinks: new Set() };
+const empty = { incomplete: new Set(), cleanup: [], creates: [], links: new Map(), orders: new Map(), invalidLinks: new Set() };
 const conflict = { code: "conflict" };
 const invalid = { code: "invalid" };
 const inputs = (...statuses) => ({ tasks: statuses.map((status, i) => ({ id: `private-${i}`, role: "count", status })) });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { completeGoal, createGoal, goalStore, progressOf, reopenGoal, transition } from "../src/goals.ts";
-import { groupLinks, inputsFor, samePosition, taskView } from "../src/links.ts";
+import { groupLinks, inputsFor, moveLink, orderedLinks, samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
 const goal = id => createGoal(id, { name: id, description: "", icon: null, color: null, due: null, start: null }, now);
@@ -61,6 +61,64 @@ test("one key per task: duplicate, legacy role, move, stale move and unlink acro
   assert.deepEqual(data.get("link:b"), b);
   assert.deepEqual(native, original);
   assert.doesNotMatch(JSON.stringify([...data]), /private|library|inbox|work/);
+});
+
+test("linked task order survives reload, leaves hidden slots intact and treats a relink as new", async () => {
+  const { store, storage, data, writes, view } = setup();
+  const a = link("a"), b = link("b"), c = link("c"), r = link("r", "review");
+  for (const row of [c, b, a, r]) await store.saveLink(row);
+  const reload = async () => {
+    const { links, orders } = await goalStore(storage).list({ includeOrders: true });
+    return orderedLinks(groupLinks(links.values()).get("book"), orders.get("book"));
+  };
+  const initial = await reload();
+  const progress = await view(book);
+  assert.deepEqual(initial, [a, b, c]);
+  const moved = moveLink(initial, [initial[0], initial[2]], 1, 0);
+  assert.deepEqual(moved, [c, b, a]);
+  writes.length = 0;
+  await store.saveOrder("book", moved);
+  await store.saveOrder("book", moved); // Lost reply.
+  assert.deepEqual(writes, ["order:book"]);
+  assert.deepEqual(await reload(), moved);
+  assert.deepEqual(await view(book), progress);
+  assert.equal((await store.list({ actionsOnly: true })).orders.size, 0);
+  await store.unlink(c);
+  assert.deepEqual(await reload(), [b, a]);
+  const again = { ...c, linkedAt: now + 5 };
+  await store.saveLink(again);
+  assert.deepEqual(await reload(), [b, a, again]);
+  data.set("order:review", [[r.taskId, r.linkedAt]]);
+  await store.remove(book);
+  assert.equal(data.has("order:book"), false);
+  assert.deepEqual(data.get("order:review"), [[r.taskId, r.linkedAt]]);
+  assert.deepEqual(data.get("link:r"), r);
+});
+
+test("linked task order refuses stale, malformed, foreign or frozen positions without overwriting data", async () => {
+  const { store, data, writes } = setup();
+  const a = link("a"), b = link("b");
+  await store.saveLink(a);
+  await store.saveLink(b);
+  await store.saveOrder("book", [b, a]);
+  const prior = data.get("order:book");
+  writes.length = 0;
+  await assert.rejects(store.saveOrder("book", [a, b]), conflict);
+  await assert.rejects(store.saveOrder("book", [a, a], prior), { code: "invalid" });
+  await assert.rejects(store.saveOrder("review", [a, b]), { code: "invalid" });
+  data.set("goal:book", transition(book, "archive", now + 2));
+  await assert.rejects(store.saveOrder("book", [a, b], prior), conflict);
+  data.set("goal:book", book);
+  data.set("link:b", link("b", "review"));
+  await assert.rejects(store.saveOrder("book", [a, b], prior), conflict);
+  data.set("link:b", b);
+  data.set("order:book", [["a", now], ["a", now]]);
+  const snapshot = await store.list({ includeOrders: true });
+  assert.equal(snapshot.invalid, 1);
+  assert.equal(snapshot.orders.has("book"), false);
+  await assert.rejects(store.saveOrder("book", [a, b]), conflict);
+  await assert.rejects(store.remove(book), conflict);
+  assert.deepEqual(writes, []);
 });
 
 test("validate live permission, task type, owner and exact schema before writing", async () => {

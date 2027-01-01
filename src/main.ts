@@ -9,7 +9,7 @@ import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
 import { healthGuidance, healthStrings, healthSummary, progressTone, scoreText } from "./health-view";
 import { historyPage, newHistory } from "./history-view";
-import { inputsFor, samePosition, type Link, type PendingCreate, type TaskView } from "./links";
+import { inputsFor, orderedLinks, samePosition, type Link, type PendingCreate, type TaskView } from "./links";
 import { taskFilters, taskList, taskFeedback, type TaskFilter } from "./task-list";
 import { canCheck, taskUpdate } from "./task-check";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
@@ -781,8 +781,13 @@ function details(goal: Goal) {
   attachMenu(page, more, commands);
 
   if (!goal.summary || links.length) {
-    page.append(taskList(nt.context.language, board, links, taskFilter, {
+    const order = board.orders.get(goal.id);
+    page.append(taskList(nt.context.language, board, orderedLinks(links, order), taskFilter, {
       create, link: goal.summary ? undefined : link,
+      reorder: goal.summary || board.readError || board.incomplete.has(goal.id) ? undefined : next => void run(async () => {
+        await store.saveOrder(goal.id, next, order);
+        await refresh();
+      }),
       checking: checking?.filter === taskFilter ? checking.taskId : undefined,
       check: goal.summary || archived || goal.status !== "active" ? undefined :
         (link, task, button) => void run(() => checkTask(link, task, button)),

@@ -22,6 +22,8 @@ Open a goal to see a tinted header card in the goal colour with an icon watermar
 
 Choose New or Link at the top right of the card, or use either button in the empty state. Select a title to open the task in NextTodo, or select the checkbox at the left to complete it; the two controls are independent. Use the ⋯ button at the right to move or remove the link; its tooltip names Manage link and the task.
 
+Drag a task title to reorder it. On a phone, press and hold first. Drag near the top or bottom to scroll. Press Esc to cancel, or focus a title and use Alt + ↑ / ↓ to move it. Filtered-out tasks keep their positions. The order is saved for this goal only and does not affect Next or folders. Completed and archived goals keep their order.
+
 All, Ready and Ended show their respective counts. Choose More for Waiting, Paused or Unscheduled. Unscheduled can overlap other filters, and Ended includes both completed and dropped tasks. These counts describe links, not just the tasks that count toward progress.
 
 Active goals let you complete or restore a one-time task directly. Waiting tasks can also be checked under NextTodo's rules; paused, dropped and restricted tasks cannot. Repeating tasks say Complete this occurrence and advance to the next occurrence with their rules preserved; they do not count toward goal progress. Paused, completed and archived goals are read-only here: resume the goal first or change tasks in NextTodo. Each write checks the current task, link, permissions and recurring occurrence. If it fails, the displayed state stays unchanged and asks you to check.

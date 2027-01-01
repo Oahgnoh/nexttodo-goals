@@ -215,6 +215,41 @@
 }
 .task-row .task-open { padding: var(--space-2) var(--space-1); gap: 10px; }
 .task-row div.task-open { background: none; margin-inline-start: 48px; }
+.task-group[data-motion] .task-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.task-group[data-motion] button.task-open { cursor: grab; }
+.task-group.reordering { cursor: grabbing; overflow-anchor: none; }
+.task-group.reordering .task-row { pointer-events: none; }
+.task-row[data-lifted] { visibility: hidden; }
+.task-drag-ghost {
+  position: fixed; z-index: 45; margin: 0; padding: 0; list-style: none; overflow: hidden;
+  /* Keep the original query width: the row extends 8px beyond the card content. */
+  box-sizing: border-box; padding-inline-start: 8px;
+  pointer-events: none; border-radius: 14px; background: var(--nt-group);
+  --drag-ink: var(--nt-text);
+  box-shadow: 0 4px 8px color-mix(in srgb, var(--drag-ink) 10%, transparent),
+    0 2px 3px color-mix(in srgb, var(--drag-ink) 8%, transparent);
+  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
+}
+[data-theme=plain] .task-drag-ghost {
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--drag-ink) 10%, transparent),
+    0 2px 3px color-mix(in srgb, var(--drag-ink) 6%, transparent);
+}
+:root[data-nt-scheme=dark] .task-drag-ghost {
+  --drag-ink: var(--nt-surface);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--drag-ink) var(--drag-depth, 45%), transparent);
+}
+:root[data-nt-scheme=dark] [data-theme=plain] .task-drag-ghost { --drag-depth: 50%; }
+:root[data-nt-scheme=dark] [data-theme=paper] .task-drag-ghost { --drag-depth: 70%; }
+:root [data-theme=paper] .task-drag-ghost {
+  box-shadow: 0 0 0 .5px var(--nt-outline-variant),
+    0 10px 24px -12px color-mix(in srgb, var(--drag-ink) var(--drag-depth, 45%), transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.task-group, .task-drag-ghost)[data-motion=plain] { --ease: cubic-bezier(.2, 0, 0, 1); }
+  :is(.task-group, .task-drag-ghost)[data-motion=paper] { --ease: cubic-bezier(.2, .7, .3, 1); }
+  .task-group.reordering .task-row { transition: transform .2s var(--ease); }
+  .task-drag-ghost { transition: width .18s var(--ease), left .18s var(--ease); }
+}
 .task-row .task-due nt-icon { color: inherit; }
 .task-check {
   display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;

@@ -3,7 +3,8 @@ import { errorKey, ui } from "./host";
 import { reasonText, waitingFor } from "./task-state";
 import { canCheck } from "./task-check";
 import { checkColor, cssHex, COLOR_KEYS, type CheckColor } from "./task-color";
-import type { Link, References, TaskView } from "./links";
+import { moveLink, type Link, type References, type TaskView } from "./links";
+import { enableTaskDrag } from "./task-drag";
 import type { Status } from "@nexttodo/plugin";
 import { strings } from "./strings";
 
@@ -18,6 +19,7 @@ type Actions = {
   link?: () => void;
   checking?: string;
   check?: (link: Link, task: TaskView, button: HTMLElement) => void;
+  reorder?: (next: Link[]) => void;
   filter: (key: TaskFilter, focusId: string) => void;
   open: (id: string) => void;
   manage: (id: string) => void;
@@ -239,6 +241,7 @@ export function taskList(language: keyof typeof strings, refs: References & {
     list.append(el("p", "task-note", icon("triangle-alert"), t.hiddenHelp));
   }
   const group = el("ul", "task-group");
+  const shown: Link[] = [];
   const short = new Intl.DateTimeFormat(language, { month: "short", day: "numeric", timeZone: "UTC" });
   const full = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
   const format = (day: string) => {
@@ -260,6 +263,7 @@ export function taskList(language: keyof typeof strings, refs: References & {
     const task = refs.tasks.get(taskId);
     const leaving = !matches(selection, task);
     if (leaving && (!task || actions.checking !== taskId)) continue;
+    shown.push(link);
     const deleted = refs.deleted.has(taskId);
     const title = task ? task.title.trim() || t.untitledTask : deleted ? t.deletedTask : t.hiddenTask;
     const restricted = task && !ended(task) && task.restricted;
@@ -293,6 +297,14 @@ export function taskList(language: keyof typeof strings, refs: References & {
     row.dataset.tone = !task ? "warn" : restricted ? "muted" : task.status === "ready" ? "normal" :
       task.status === "done" ? "success" : task.status === "waiting" ? "warn" : "muted";
     group.append(row);
+  }
+  const { reorder } = actions;
+  if (reorder && shown.length > 1) {
+    for (const button of group.querySelectorAll<HTMLElement>("button.task-open")) {
+      button.title += ` · ${t.reorderTasks}`;
+      button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+    }
+    enableTaskDrag(group, (from, to) => reorder(moveLink(links, shown, from, to)));
   }
   if (group.childElementCount) list.append(group);
   else {

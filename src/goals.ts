@@ -1,6 +1,6 @@
 import type { FolderColor, FolderIcon, Json, Nt } from "@nexttodo/plugin";
-import { createPrefix, inputsFor, isLink, isPending, linkState, samePosition, validId,
-  type Link, type PendingCreate, type References, type TaskView } from "./links.ts";
+import { createPrefix, inputsFor, isLink, isLinkOrder, isPending, linkState, samePosition, validId,
+  type Link, type LinkOrder, type PendingCreate, type References, type TaskView } from "./links.ts";
 import { measure, scoreFromCounts, type Input, type Score } from "./progress.ts";
 import { validDay } from "./periods.ts";
 export { validDay } from "./periods.ts";
@@ -154,17 +154,21 @@ function deleting(value: unknown, id: string) {
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
-  async function list({ detailTask, actionsOnly = false }: { detailTask?: string; actionsOnly?: boolean } = {}) {
+  const orderPrefix = "order:";
+  async function list({ detailTask, actionsOnly = false, includeOrders = false }: {
+    detailTask?: string; actionsOnly?: boolean; includeOrders?: boolean;
+  } = {}) {
     // An unlinked detail costs one lookup. A linked one only needs the owner
     // and its task references. Link and journal keys do not encode the owner.
     const position = detailTask && await storage.get(linkPrefix + detailTask);
     const only = detailTask && isLink(position, detailTask) ? position.goalId : undefined;
     const allKeys = detailTask !== undefined && !only ? [] : await storage.keys();
     const keys = allKeys.filter(key => (only ? key === prefix + only : key.startsWith(prefix)) || key.startsWith(linkPrefix) ||
-      (!actionsOnly && key.startsWith(createPrefix)));
+      (!actionsOnly && key.startsWith(createPrefix)) || (includeOrders && key.startsWith(orderPrefix)));
     const records = await Promise.all(keys.map(key => storage.get(key)));
     const goals: Goal[] = [];
     const links = new Map<string, Link>();
+    const orders = new Map<string, LinkOrder>();
     const creates: PendingCreate[] = [];
     const invalidLinks = new Set<string>();
     const incomplete = new Set<string>();
@@ -173,7 +177,10 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     records.forEach((record, i) => {
       if (record === undefined) return; // Deleted between keys() and get().
       const key = keys[i];
-      if (key.startsWith(createPrefix)) {
+      if (key.startsWith(orderPrefix)) {
+        if (isLinkOrder(record)) orders.set(key.slice(orderPrefix.length), record);
+        else invalid++;
+      } else if (key.startsWith(createPrefix)) {
         if (!isPending(record, key.slice(createPrefix.length))) invalid++;
         else if (!only || record.link.goalId === only) creates.push(record);
       } else if (key.startsWith(linkPrefix)) {
@@ -199,7 +206,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         invalid++;
       }
     }
-    return { goals, invalid, incomplete, cleanup, links, invalidLinks, creates };
+    return { goals, invalid, incomplete, cleanup, links, orders, invalidLinks, creates };
   }
 
   async function get(id: string): Promise<Goal | undefined> {
@@ -285,13 +292,36 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
+  // One write per drop. Never renumber links, change their ownership or touch native task order.
+  function saveOrder(goalId: string, links: Link[], previous?: LinkOrder) {
+    return write(async () => {
+      const next: LinkOrder = links.map(link => [link.taskId, link.linkedAt]);
+      if (!isLinkOrder(next) || links.some(link => link.goalId !== goalId)) fail("invalid");
+      const current = await Promise.all(links.map(link => storage.get(linkPrefix + link.taskId)));
+      if (!same(current, links)) fail("conflict");
+      await linkTarget(goalId);
+      const key = orderPrefix + goalId;
+      const saved = await storage.get(key);
+      if (same(saved, next)) return;
+      if (!same(saved, previous)) fail("conflict");
+      await storage.set(key, next);
+    });
+  }
+
   // Check ownership before marking a goal for deletion.
   async function ownedRecords(id: string) {
-    const keys = (await storage.keys()).filter(key => key.startsWith(linkPrefix));
+    const orderKey = orderPrefix + id;
+    const keys = (await storage.keys()).filter(key => key.startsWith(linkPrefix) || key === orderKey);
     const rows = await Promise.all(keys.map(key => storage.get(key)));
     const records = new Map<string, Json>();
     rows.forEach((row, i) => {
       const key = keys[i];
+      if (key === orderKey) {
+        if (row === undefined) return;
+        if (!isLinkOrder(row)) fail("conflict");
+        records.set(key, row);
+        return;
+      }
       if (!row || typeof row !== "object" || !("goalId" in row) || row.goalId !== id) return;
       if (!isLink(row, key.slice(linkPrefix.length))) fail("conflict");
       records.set(key, row);
@@ -325,6 +355,6 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  return { list, get, save, remove, saveLink, unlink, linkTarget, checkNoCreate,
+  return { list, get, save, remove, saveLink, saveOrder, unlink, linkTarget, checkNoCreate,
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };
 }

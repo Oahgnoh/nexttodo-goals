@@ -1,7 +1,7 @@
 import type { Data, Status } from "@nexttodo/plugin";
 import type { Input } from "./progress.ts";
 
-// Only Link is persisted. TaskView is a projection of the current authorized snapshot.
+// TaskView is a projection of the current authorized snapshot, never persisted.
 export type Link = {
   version: 2;
   taskId: string;
@@ -92,6 +92,38 @@ export function groupLinks(links: Iterable<Link>) {
   }
   for (const group of byGoal.values()) group.sort((a, b) => a.linkedAt - b.linkedAt || a.taskId.localeCompare(b.taskId));
   return byGoal;
+}
+
+// A position belongs to this particular link, not to a task unlinked and added again.
+export type LinkOrder = [taskId: string, linkedAt: number][];
+
+export function isLinkOrder(value: unknown): value is LinkOrder {
+  return Array.isArray(value) && value.every(entry => Array.isArray(entry) && entry.length === 2 &&
+    validId(entry[0]) && Number.isSafeInteger(entry[1]) && entry[1] >= 0) &&
+    new Set(value.map(entry => entry[0])).size === value.length;
+}
+
+// Only details use manual order. New links follow the saved ones in the usual chronological order.
+export function orderedLinks(links: Link[], order?: LinkOrder) {
+  if (!order) return links;
+  const rest = new Map(links.map(link => [link.taskId, link]));
+  const result: Link[] = [];
+  for (const [id, at] of order) {
+    const link = rest.get(id);
+    if (link?.linkedAt !== at) continue;
+    result.push(link);
+    rest.delete(id);
+  }
+  return result.concat([...rest.values()]);
+}
+
+// A filter is a window into a single order. Only refill the visible slots.
+export function moveLink(links: Link[], shown: Link[], from: number, to: number) {
+  const visible = new Set(shown);
+  const moved = shown.slice();
+  moved.splice(to, 0, ...moved.splice(from, 1));
+  let index = 0;
+  return links.map(link => visible.has(link) ? moved[index++] : link);
 }
 
 // Never infer deletion from absence in a scoped snapshot. Do not use completion
