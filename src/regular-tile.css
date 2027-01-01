@@ -24,6 +24,7 @@
 @media (hover: hover) { .regular > .goal-confirm:hover { filter: brightness(.94); } }
 .regular .tile {
   height: auto; padding: var(--card-pad);
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
   font-variant-numeric: tabular-nums; border-radius: var(--radius);
 }
 .regular .tile:focus-visible { outline-offset: var(--ring-offset); }

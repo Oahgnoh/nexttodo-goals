@@ -1046,6 +1046,121 @@ test("details and folder panels expose only task links and preserve stale-click 
   assert.equal(await writes(host.frame), 0);
 });
 
+test("goal card hold opens the detail menu without navigating, even after a touch scroll", async t => {
+  const { page, frame } = await start(t);
+  const records = Object.fromEntries(Array.from({ length: 10 }, (_, i) =>
+    [`goal:g${i}`, { ...normal, id: `g${i}`, name: `${i} ${longName}` }]));
+  await seed(frame, records);
+  await frame.evaluate(() => mockNt.setContext({ theme: { base: "glass", dark: true } }));
+  await frame.waitForSelector("#goal-g0");
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const touch = (type, point) => session.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+  const center = async id => {
+    const box = await frame.locator(id).boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const p = await center("#goal-g1");
+  await touch("touchStart", p);
+  await touch("touchMove", { x: p.x, y: p.y - 80 });
+  await frame.waitForFunction(() => document.querySelector(".overview-scroll").scrollTop > 0);
+  await frame.evaluate(() => document.querySelector(".overview-scroll").addEventListener("scrollend", () => { window.swipeEnded = true; }, { once: true }));
+  await touch("touchEnd");
+  await frame.waitForFunction(() => window.swipeEnded);
+  assert.equal(await frame.locator(".detail,.menu-shield").count(), 0);
+
+  const card = frame.locator("#goal-g9");
+  await card.evaluate(node => node.scrollIntoView({ block: "end" }));
+  const point = await center("#goal-g9");
+  const before = await frame.locator(".overview-scroll").evaluate(node => node.scrollTop);
+  await touch("touchStart", point);
+  const menu = frame.locator(".overview #more-menu");
+  await menu.waitFor();
+  await touch("touchEnd");
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["编辑", "暂停", "归档", "删除目标"]);
+  assert.equal(await menu.getAttribute("aria-labelledby"), "goal-g9");
+  assert.equal(await focus(frame), "edit");
+  const bounds = await menu.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.y >= 0 && bounds.y + bounds.height < point.y);
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "goal-g9");
+  assert.equal(await frame.locator(".overview-scroll").evaluate(node => node.scrollTop), before);
+  assert.equal(await frame.locator(".menu-shield").count(), 0);
+  await touch("touchStart", point);
+  await touch("touchEnd");
+  await frame.waitForSelector(".detail #more");
+  assert.equal(await frame.innerText(".detail h1"), records["goal:g9"].name);
+  assert.equal(await writes(frame), 0);
+});
+
+test("goal card mouse hold and keyboard operate on the pressed goal with detail safeguards", async t => {
+  const host = await start(t);
+  const { page, frame } = host;
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide", language: "en" }));
+  const second = { ...normal, id: "h", name: "Second goal", start: "2027-01-01" };
+  const others = Object.fromEntries(Array.from({ length: 12 }, (_, i) =>
+    [`goal:a${i}`, { ...normal, id: `a${i}`, name: `Goal ${i}` }]));
+  await seed(frame, { ...others, "goal:g": normal, "goal:h": second, "link:a": link("a") });
+  await native(frame, [task("a", "done")]);
+  await frame.waitForSelector("#confirm-g");
+  const card = frame.locator("#goal-h");
+  const menu = frame.locator(".overview #more-menu");
+  await card.evaluate(node => node.scrollIntoView({ block: "center" }));
+  await card.hover();
+  assert.ok(await frame.locator(".overview-scroll").evaluate(node => node.scrollTop > 0));
+  await page.mouse.down();
+  await menu.waitFor();
+  await page.mouse.up();
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Archive", "Delete goal"]);
+  assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
+  assert.equal(await frame.locator("#edit").count(), 1);
+  await page.mouse.click(2, 2);
+  assert.equal(await menu.count(), 0);
+  assert.equal(await focus(frame), "goal-h");
+  const show = async () => {
+    await card.press("Shift+F10");
+    await menu.waitFor();
+  };
+  await show();
+  const form = await open(host, "edit");
+  assert.equal(await form.inputValue("#name"), "Second goal");
+  await form.fill("#name", "Revised goal");
+  await saveForm(host, form);
+  await waitText(frame, "#goal-h", "Revised goal");
+  assert.equal(await focus(frame), "goal-h");
+  assert.ok(await card.evaluate(node => node.getBoundingClientRect().top >= node.closest(".overview-scroll").getBoundingClientRect().top));
+  await show();
+  await act(frame, "pause");
+  assert.equal((await snapshot(frame))["goal:h"].status, "paused");
+  assert.equal(await card.count(), 0);
+  assert.equal(await focus(frame), "goal-a0");
+  await frame.locator('#goal-filter button[data-value="paused"]').click();
+  await show();
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Archive", "Delete goal"]);
+  await act(frame, "archive");
+  const archived = (await snapshot(frame))["goal:h"];
+  assert.equal(await focus(frame), "goal-filter");
+  assert.notEqual(archived.archivedAt, null);
+  assert.equal(archived.summary.at, archived.archivedAt);
+  await frame.locator('#goal-filter button[data-value="archived"]').click();
+  await show();
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Delete goal"]);
+  await act(frame, "remove");
+  assert.deepEqual((await snapshot(frame))["goal:h"], archived);
+  await show();
+  await act(frame, "remove", true);
+  assert.deepEqual(await snapshot(frame), { ...others, "goal:g": normal, "link:a": link("a") });
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
+  await frame.locator('#goal-filter button[data-value="active"]').click();
+  await native(frame, [], true);
+  await waitText(frame, "#goal-g", "Incomplete");
+  await frame.locator("#goal-g").press("Shift+F10");
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Delete goal"]);
+  await page.keyboard.press("Escape");
+  assert.equal(await focus(frame), "goal-g");
+});
+
 test("overview and detail use host back for menus and focus on wide and narrow screens", async t => {
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal });

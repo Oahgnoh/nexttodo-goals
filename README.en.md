@@ -76,7 +76,9 @@ While progress is incomplete, goal cards show how many tasks remain beside the c
 
 **Goals overview**
 
-Select a card for goal details. The status bar at the top of the Goals overview stays fixed, transparent over the host canvas, while the list below scrolls on its own.
+Tap a goal card for details. Press and hold it to open the same More menu as in goal details. You can edit, pause, archive or delete an active goal. Available actions depend on the goal’s status. With a keyboard, focus the card and press Shift + F10.
+
+The status bar at the top of the Goals overview stays fixed, transparent over the host canvas, while the list below scrolls on its own.
 
 A centered host segmented control, the same one the Countdown community plugin uses, switches between Active, Paused, Completed and Archived with a sliding mark; narrow English labels are shortened. Switching keeps the control in place and redraws only the list below. Paused, completed and archived views omit active goals.
 

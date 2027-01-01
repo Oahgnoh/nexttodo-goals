@@ -5,7 +5,7 @@ import { category, matchingCards, overviewPlan, type Filter, type ListTools, typ
 import { boardReader, connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
-import { attachMenu, closeDetailMenu } from "./detail-menu";
+import { attachCardMenu, attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
 import { healthGuidance, healthStrings, healthSummary, progressTone, scoreText } from "./health-view";
 import { historyPage, newHistory } from "./history-view";
@@ -238,6 +238,22 @@ function tileNotice({ goal, score }: OverviewCard) {
   return { tone: "muted", symbol: "clock", text: reasonText(t, reason), cls: "step-hint" };
 }
 
+function cardCommands(button: HTMLElement, card: OverviewCard) {
+  // An edit can move this card to the top; a status change can remove it
+  // from the current filter. Follow the result in the displayed search order.
+  const row = button.closest(".goal-card")!;
+  const neighbor = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector(".tile")?.id;
+  return goalActions(card, task => run(async () => {
+    await task();
+    if (button.isConnected || selected || historyState || loadIssue) return;
+    const target = document.getElementById(button.id) ?? (neighbor ? document.getElementById(neighbor) : null)
+      ?? document.getElementById("goal-search") ?? selectedFilter() ?? document.getElementById("create");
+    if (target?.id === "goal-filter") target.tabIndex = -1;
+    focusControl(target);
+    target?.scrollIntoView({ block: "nearest" });
+  })).commands;
+}
+
 function tile(card: OverviewCard) {
   const { goal, score } = card;
   const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
@@ -255,6 +271,7 @@ function tile(card: OverviewCard) {
   button.dataset.tone = notice?.tone ?? progressTone(goal, score);
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
+  attachCardMenu(button, () => cardCommands(button, card));
   const stack = el("div", "regular", button);
   if (confirmable(board, goal, score)) stack.append(confirmButton(goal, true));
   return el("article", "goal-card", stack);
@@ -631,9 +648,8 @@ function locate(id: string) {
   target?.scrollIntoView({ block: "start" });
 }
 
-function details(goal: Goal) {
+function goalActions({ goal, score }: OverviewCard, execute = run) {
   const archived = goal.archivedAt !== null;
-  const score = viewOf(goal, board);
   const links = board.byGoal.get(goal.id) ?? [];
   const pending = board.creates.filter(p => p.link.goalId === goal.id);
   const recovering = pending.length > 0;
@@ -641,7 +657,6 @@ function details(goal: Goal) {
   const restricted = invisible || board.incomplete.has(goal.id);
   const primary = detailAction(goal, score, { recovering, restricted });
   const blockedView = primary === "recover" || primary === "retry";
-  const health = !blockedView ? healthOf(goal, score, board) : undefined;
   // Don't archive a score based on changed links or a stale task snapshot.
   async function freeze() {
     const fresh = await loadBoard();
@@ -654,6 +669,41 @@ function details(goal: Goal) {
     await store.save(next, goal);
     await refresh();
   }
+  function change(key: Transition, symbol: string, menu = true) {
+    return (menu ? command : action)(key, symbol, () => void execute(async () => {
+      if (key === "archive" && !goal.summary) return freeze();
+      await store.save(transition(goal, key, Date.now()), goal);
+      await refresh();
+    }));
+  }
+  const commands: HTMLElement[] = [];
+  if (!goal.summary) commands.push(command("edit", "pencil", () => void execute(() => edit(goal))));
+  if (archived) {
+    if (blockedView) commands.push(change("restore", "rotate-ccw"));
+  } else {
+    if (goal.status === "active") commands.push(change("pause", "pause"));
+    if (goal.status === "paused" && blockedView) commands.push(change("resume", "play"));
+    if (goal.status === "completed") commands.push(command("reopen", "rotate-ccw", () => void execute(async () => {
+      if (!await ui.confirm(t.reopenPrompt)) return;
+      await store.save(reopenGoal(goal, Date.now()), goal);
+      summaryExpanded = false;
+      celebrateId = undefined;
+      await refresh();
+    })));
+    if (!blockedView) commands.push(change("archive", "flag"));
+  }
+  commands.push(command("remove", "trash-2", () => void execute(async () => {
+    if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
+    try { await store.remove(goal); }
+    finally { await refresh(); }
+  })));
+  return { archived, links, pending, invisible, primary, blockedView, change, commands };
+}
+
+function details(goal: Goal) {
+  const score = viewOf(goal, board);
+  const { archived, links, pending, invisible, primary, blockedView, change, commands } = goalActions({ goal, score });
+  const health = !blockedView ? healthOf(goal, score, board) : undefined;
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const suppress = !goal.summary && blockedView;
   const more = el("button", "detail-hero-more") as HTMLButtonElement;
@@ -669,13 +719,6 @@ function details(goal: Goal) {
   page.append(detailHero(goal, status, score, suppress, more));
   const panel = el("section", "detail-card detail-action");
 
-  function change(key: Transition, symbol: string, menu = true) {
-    return (menu ? command : action)(key, symbol, () => void run(async () => {
-      if (key === "archive" && !goal.summary) return freeze();
-      await store.save(transition(goal, key, Date.now()), goal);
-      await refresh();
-    }));
-  }
   const create = canCreate(goal) ? () => void run(() => newTask(goal.id)) : undefined;
   const link = () => void run(() => linkDialog(goal.id));
   function highlight(control: HTMLElement) {
@@ -757,27 +800,6 @@ function details(goal: Goal) {
     page.append(info);
   }
 
-  const commands: HTMLElement[] = [];
-  if (!goal.summary) commands.push(command("edit", "pencil", () => void run(() => edit(goal))));
-  if (archived) {
-    if (blockedView) commands.push(change("restore", "rotate-ccw"));
-  } else {
-    if (goal.status === "active") commands.push(change("pause", "pause"));
-    if (goal.status === "paused" && blockedView) commands.push(change("resume", "play"));
-    if (goal.status === "completed") commands.push(command("reopen", "rotate-ccw", () => void run(async () => {
-      if (!await ui.confirm(t.reopenPrompt)) return;
-      await store.save(reopenGoal(goal, Date.now()), goal);
-      summaryExpanded = false;
-      celebrateId = undefined;
-      await refresh();
-    })));
-    if (!blockedView) commands.push(change("archive", "flag"));
-  }
-  commands.push(command("remove", "trash-2", () => void run(async () => {
-    if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
-    try { await store.remove(goal); }
-    finally { await refresh(); }
-  })));
   attachMenu(page, more, commands);
 
   if (!goal.summary || links.length) {

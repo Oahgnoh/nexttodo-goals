@@ -7,7 +7,7 @@ export function closeDetailMenu() { dismiss?.(); }
 // Outside the card: nt-card clips its slot and glass themes create a containing
 // block. The overlay is clear, like the community plugin's action menu, and
 // consumes outside taps rather than activating a control below.
-export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLElement[]) {
+function createMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLElement[], transient = false) {
   const content: HTMLElement[] = [];
   for (const item of items) {
     if (item.id === "remove") {
@@ -19,7 +19,7 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
   }
   const panel = el("div", "detail-menu", ...content);
   const shield = el("div", "menu-shield", panel);
-  panel.id = `${trigger.id}-menu`;
+  panel.id = "more-menu";
   panel.setAttribute("role", "menu");
   panel.setAttribute("aria-labelledby", trigger.id);
   panel.tabIndex = -1;
@@ -56,6 +56,10 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
       dismiss = undefined;
       window.removeEventListener("resize", position);
       shield.hidden = true;
+      if (transient) {
+        shield.remove();
+        trigger.removeAttribute("aria-controls");
+      }
       trigger.setAttribute("aria-expanded", "false");
       trigger.focus({ preventScroll: true });
     }
@@ -66,12 +70,6 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
     window.addEventListener("resize", position);
     items[index].focus({ preventScroll: true });
   }
-  trigger.onclick = () => show(0);
-  trigger.onkeydown = event => {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    event.preventDefault();
-    show(event.key === "ArrowUp" ? items.length - 1 : 0);
-  };
   // Close before a command opens a dialog or starts a redraw.
   shield.addEventListener("click", event => {
     if (!panel.contains(event.target as Node)) closeDetailMenu();
@@ -96,4 +94,71 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
     if (items[next]) items[next].focus({ preventScroll: true });
     else closeDetailMenu();
   };
+  return show;
+}
+
+export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLElement[]) {
+  const show = createMenu(page, trigger, items);
+  trigger.onclick = () => show(0);
+  trigger.onkeydown = event => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    show(event.key === "ArrowUp" ? items.length - 1 : 0);
+  };
+}
+
+// Keep the card's normal click and the separate confirmation button intact.
+// Only the pressed card needs a menu; don't duplicate command IDs across the grid.
+export function attachCardMenu(trigger: HTMLElement, commands: () => HTMLElement[]) {
+  trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-keyshortcuts", "Shift+F10");
+  const show = () => {
+    if (!trigger.isConnected || dismiss || trigger.closest('[aria-busy="true"]')) return;
+    const page = trigger.closest<HTMLElement>(".overview")!;
+    createMenu(page, trigger, commands(), true)(0);
+  };
+  trigger.onkeydown = event => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    event.preventDefault();
+    show();
+  };
+  let spent = false;
+  trigger.onpointerdown = down => {
+    if (!down.isPrimary || down.button !== 0 || down.ctrlKey) return;
+    spent = false;
+    const controller = new AbortController();
+    const capture = { signal: controller.signal, capture: true };
+    const cancel = () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+    const timer = window.setTimeout(() => {
+      cancel();
+      spent = true;
+      show();
+    }, 450);
+    window.addEventListener("pointermove", event => {
+      if (event.pointerId === down.pointerId && Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > 8) {
+        spent = true;
+        cancel();
+      }
+    }, capture);
+    for (const type of ["pointerup", "pointercancel", "pointerdown", "scroll", "pagehide"]) {
+      window.addEventListener(type, cancel, capture);
+    }
+    trigger.addEventListener("pointerleave", cancel, { signal: controller.signal });
+    window.addEventListener("blur", cancel, { signal: controller.signal });
+  };
+  trigger.oncontextmenu = event => { if (event.pointerType !== "mouse") event.preventDefault(); };
+  // A touch release can synthesize a click on the newly visible overlay.
+  trigger.addEventListener("touchend", event => {
+    if (spent && dismiss && event.cancelable) event.preventDefault();
+  }, { passive: false });
+  trigger.addEventListener("click", event => {
+    if (spent && event.detail) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
 }
