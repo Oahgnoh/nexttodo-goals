@@ -534,7 +534,7 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   if (!suppress && summary && (numeric || summary !== text)) {
     figure.append(el("span", "detail-hero-unit", summary));
   }
-  const fig = el("div", "detail-hero-fig", el("span", "detail-hero-label", t.tasks), figure);
+  const fig = el("div", "detail-hero-fig", figure);
   if (numeric) fig.append(track(score.percent!));
   if (goal.due) {
     // Say which date this is: a lone date reads as either start or due.
@@ -633,7 +633,9 @@ function details(goal: Goal) {
         summaryExpanded = !summaryExpanded;
         if (summaryExpanded) window.setTimeout(() => { celebrateId = undefined; }, 320);
         draw();
-        if (summaryExpanded) locate("snapshot");
+        // Keep the reader's place: the summary grows below this button, so
+        // redraw and return focus without scrolling the viewport to the card.
+        focusControl(document.getElementById("viewSummary"));
       }, "filled", "viewSummary");
       show.setAttribute("aria-expanded", String(summaryExpanded));
       show.setAttribute("aria-controls", "snapshot");

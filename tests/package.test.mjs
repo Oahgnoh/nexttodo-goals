@@ -531,6 +531,99 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
 
+test("card confirm button uses the same primary colours as the detail confirm action", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await host.page.setViewportSize({ width: 390, height: 844 });
+  await seed(frame, { "goal:g": normal, "link:a": link("a") });
+  await native(frame, [task("a", "done")]);
+  await frame.waitForSelector(".overview #confirm-g");
+  const card = await frame.locator("#confirm-g").evaluate(node => {
+    const css = getComputedStyle(node);
+    return { background: css.backgroundColor, color: css.color };
+  });
+  await click(frame, "goal-g");
+  await frame.waitForSelector("#complete");
+  const detail = await frame.locator("#complete").evaluate(node => {
+    const button = node.shadowRoot?.querySelector("button") ?? node;
+    const css = getComputedStyle(button);
+    return { background: css.backgroundColor, color: css.color };
+  });
+  assert.deepEqual(card, detail);
+  assert.equal(card.background, "rgb(40, 91, 160)");
+  assert.equal(card.color, "rgb(255, 255, 255)");
+  assert.notEqual(card.background, "rgb(214, 230, 255)");
+
+  // Both follow the dark palette through the same tokens.
+  await frame.evaluate(() => mockNt.setContext({ theme: { dark: true } }));
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#complete").shadowRoot.querySelector("button")).backgroundColor === "rgb(171, 202, 255)");
+  const darkDetail = await frame.locator("#complete").evaluate(node => {
+    const css = getComputedStyle(node.shadowRoot.querySelector("button"));
+    return { background: css.backgroundColor, color: css.color };
+  });
+  assert.equal(darkDetail.background, "rgb(171, 202, 255)");
+  assert.equal(darkDetail.color, "rgb(20, 45, 88)");
+});
+
+test("expanding the completion summary keeps the page still and keeps focus on the toggle", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await host.page.setViewportSize({ width: 320, height: 640 });
+  const base = createGoal("g", {
+    name: "读完一本厚书", description: "每天读二十页，周末写一段读书笔记，读完后再整理成一篇完整的分享。".repeat(3),
+    start: "2027-01-01", due: "2027-12-31", icon: "book", color: "purple",
+  }, 100);
+  const finished = { ...base, status: "completed", updatedAt: 200, summary: { at: 200, current: 1, total: 1 } };
+  await seed(frame, { "goal:g": finished, "link:a": link("a") });
+  await native(frame, [task("a", "done")]);
+  await frame.waitForSelector("#goal-filter");
+  await frame.locator('#goal-filter button[data-value="completed"]').click();
+  await frame.waitForSelector("#goal-g");
+  await click(frame, "goal-g");
+  await frame.waitForSelector("#viewSummary");
+  await frame.waitForFunction(() => document.documentElement.scrollHeight > innerHeight + 80);
+  await frame.evaluate(() => {
+    const top = document.querySelector("#viewSummary").getBoundingClientRect().top + scrollY;
+    window.scrollTo(0, Math.min(Math.max(0, top - 80), document.documentElement.scrollHeight - innerHeight));
+  });
+  await frame.waitForFunction(() => scrollY > 0);
+  const measure = () => frame.evaluate(() => {
+    const button = document.querySelector("#viewSummary");
+    const rect = button.getBoundingClientRect();
+    return {
+      y: Math.round(scrollY), top: Math.round(rect.top), height: Math.round(rect.height),
+      label: button.innerText.replace(/\s+/g, " ").trim(),
+      expanded: button.getAttribute("aria-expanded"),
+      focus: document.activeElement?.id ?? "",
+      memorial: !!document.querySelector("#snapshot .memorial"),
+    };
+  });
+  const tap = async () => {
+    const box = await frame.locator("#viewSummary").boundingBox();
+    await host.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  const before = await measure();
+  await tap();
+  await frame.waitForSelector("#snapshot .memorial");
+  await frame.waitForFunction(() => document.querySelector("#viewSummary")?.getAttribute("aria-expanded") === "true");
+  const opened = await measure();
+  assert.equal(opened.y, before.y);
+  assert.equal(opened.top, before.top);
+  assert.equal(opened.focus, "viewSummary");
+  assert.equal(opened.expanded, "true");
+  assert.equal(opened.memorial, true);
+  assert.match(opened.label, /收起达成摘要/);
+
+  await tap();
+  await frame.waitForFunction(() => !document.querySelector("#snapshot .memorial"));
+  await frame.waitForFunction(() => document.querySelector("#viewSummary")?.getAttribute("aria-expanded") === "false");
+  const closed = await measure();
+  assert.equal(closed.y, before.y);
+  assert.equal(closed.top, before.top);
+  assert.equal(closed.focus, "viewSummary");
+  assert.match(closed.label, /查看达成摘要/);
+});
+
 test("goal details show the due date and days left in the hero without the start date", async t => {
   const host = await start(t);
   const { frame } = host;
@@ -575,6 +668,7 @@ test("goal details show the due date and days left in the hero without the start
       oneLine: node.getBoundingClientRect().height < 30,
       startShown: (document.querySelector(".detail")?.innerText ?? "").includes("开始日期"),
       facts: document.querySelectorAll(".facts, .fact, .detail-hero-dates").length,
+      heroLabel: document.querySelectorAll(".detail-hero-label").length,
       overflow: document.documentElement.scrollWidth > innerWidth,
     };
   });
@@ -594,6 +688,8 @@ test("goal details show the due date and days left in the hero without the start
   assert.equal(view.oneLine, true);
   assert.equal(view.startShown, false);
   assert.equal(view.facts, 0);
+  assert.equal(view.heroLabel, 0);
+  assert.ok(!(await frame.locator(".detail-hero").innerText()).includes("完成事项"));
   assert.equal(view.overflow, false);
   assert.equal(await frame.locator("#detail-info").count(), 0);
   await back();

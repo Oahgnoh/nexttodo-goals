@@ -57,12 +57,8 @@
 .detail-hero-more:active { background-color: color-mix(in srgb, currentColor 30%, transparent); }
 @media (hover: hover) { .detail-hero-more:hover { background-color: color-mix(in srgb, currentColor 24%, transparent); } }
 .detail-hero-more:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.detail-hero-fig { position: relative; margin-top: 20px; }
-.detail-hero-label {
-  display: block; font-size: var(--caption-size); font-weight: 600;
-  color: color-mix(in srgb, currentColor 90%, transparent);
-}
-.detail-hero-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-2); margin-top: 4px; }
+.detail-hero-fig { position: relative; margin-top: 18px; }
+.detail-hero-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-2); }
 .detail-hero-num {
   margin: 0; color: inherit; font-size: clamp(40px, 12vw, 58px); font-weight: 800; line-height: 1;
   letter-spacing: -.045em; font-variant-numeric: tabular-nums;
