@@ -266,48 +266,28 @@ function confirmButton(goal: Goal, regular = false) {
 }
 
 function selectedFilter() {
-  return document.getElementById(`goal-filter-${filter}`);
+  return document.getElementById("goal-filter");
 }
 
-function statusFilter(counts: Record<Filter, number>) {
+// Host segmented control, as the community plugin uses: options in, one value out.
+function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => void) {
   const wrapper = el("div", "status-filter");
-  const keys = Object.keys(counts) as Filter[];
-  const choose = (next: Filter) => {
-    if (filter === next) return;
-    filter = next;
-    listTools = undefined;
-    issue = null;
-    notice = undefined;
-    draw();
-    window.scrollTo(0, 0);
-    const target = selectedFilter();
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  };
-  const group = el("div", "status-radios");
-  group.id = "goal-filter-bar";
-  group.setAttribute("role", "radiogroup");
-  group.setAttribute("aria-label", t.goalStatus);
-  for (const key of keys) {
-    const input = document.createElement("input");
-    input.type = "radio";
-    input.name = "goal-status";
-    input.value = key;
-    input.id = `goal-filter-${key}`;
-    input.checked = filter === key;
-    input.onchange = () => { if (input.checked) choose(key); };
-    const label = nt.context.layout !== "wide" && nt.context.language === "en" && key === "completed" ? t.completedShort : t[key];
-    group.append(el("label", "status-radio", input,
-      el("span", "status-face", el("span", "", label), el("span", "status-count", String(counts[key])))));
+  const seg = el("nt-segmented", "filter-seg") as HTMLElement & { value: string };
+  seg.id = "goal-filter";
+  seg.setAttribute("aria-label", t.goalStatus);
+  const compact = nt.context.layout !== "wide" && nt.context.language === "en";
+  for (const key of Object.keys(counts) as Filter[]) {
+    const option = document.createElement("option");
+    option.value = key;
+    option.textContent = compact && key === "completed" ? t.completedShort : t[key];
+    seg.append(option);
   }
-  group.addEventListener("keydown", event => {
-    if (!(event.target instanceof HTMLInputElement) || (event.key !== "Home" && event.key !== "End")) return;
-    event.preventDefault();
-    const next = keys[event.key === "Home" ? 0 : keys.length - 1];
-    const input = document.getElementById(`goal-filter-${next}`) as HTMLInputElement | null;
-    if (input) { input.checked = true; choose(next); }
+  seg.value = filter;
+  seg.addEventListener("change", () => {
+    const next = seg.value as Filter;
+    if (next !== filter) choose(next);
   });
-  wrapper.append(group);
+  wrapper.append(seg);
   return wrapper;
 }
 
@@ -376,32 +356,50 @@ function overview() {
     return el("section", "welcome", empty, el("div", "actions", create));
   }
   const section = el("section", "overview");
-  const { counts, cards } = overviewPlan(board, filter);
-  const status = statusFilter(counts);
-  if (counts[filter] >= 8 || listTools) {
-    const toggle = el("button", "", icon(listTools ? "x" : "search"));
-    toggle.id = "goal-find";
-    toggle.title = listTools ? `${t.close} · ${t.findGoals}` : t.findGoals;
-    toggle.setAttribute("aria-label", toggle.title);
-    toggle.setAttribute("aria-expanded", String(!!listTools));
-    if (listTools) toggle.setAttribute("aria-controls", "goal-tools");
-    toggle.onclick = () => {
-      listTools = listTools ? undefined : { query: "", order: "default" };
-      draw();
-      const target = document.getElementById(listTools ? "goal-search" : "goal-find") ?? selectedFilter();
-      target?.focus();
-      target?.scrollIntoView({ block: "nearest" });
-    };
-    status.append(toggle);
-  }
+  const fab = createFab();
+  let plan = overviewPlan(board, filter);
+  // The segmented control stays put while its mark slides; only what is below it is drawn anew.
+  const choose = (next: Filter) => {
+    filter = next;
+    listTools = undefined;
+    issue = null;
+    notice = undefined;
+    document.getElementById("completion-notice")?.remove();
+    paint();
+    window.scrollTo(0, 0);
+  };
+  const status = statusFilter(plan.counts, choose);
   section.append(el("div", "overview-bar", status));
-  if (listTools) searchableList(section, cards, listTools);
-  else if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
-  else if (!counts[filter]) {
-    const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
-    section.append(el("nt-empty", "", empty[filter]));
+  function paint() {
+    plan = overviewPlan(board, filter);
+    const { counts, cards } = plan;
+    status.querySelector("#goal-find")?.remove();
+    if (counts[filter] >= 8 || listTools) {
+      const toggle = el("button", "", icon(listTools ? "x" : "search"));
+      toggle.id = "goal-find";
+      toggle.title = listTools ? `${t.close} · ${t.findGoals}` : t.findGoals;
+      toggle.setAttribute("aria-label", toggle.title);
+      toggle.setAttribute("aria-expanded", String(!!listTools));
+      if (listTools) toggle.setAttribute("aria-controls", "goal-tools");
+      toggle.onclick = () => {
+        listTools = listTools ? undefined : { query: "", order: "default" };
+        draw();
+        const target = document.getElementById(listTools ? "goal-search" : "goal-find") ?? selectedFilter();
+        target?.focus();
+        target?.scrollIntoView({ block: "nearest" });
+      };
+      status.append(toggle);
+    }
+    section.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
+    if (listTools) searchableList(section, cards, listTools);
+    else if (cards.length) section.append(el("div", "grid", ...cards.map(card => tile(card))));
+    else if (!counts[filter]) {
+      const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
+      section.append(el("nt-empty", "", empty[filter]));
+    }
+    section.append(fab);
   }
-  section.append(createFab());
+  paint();
   return section;
 }
 

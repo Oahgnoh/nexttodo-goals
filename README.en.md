@@ -57,7 +57,7 @@ Details show how many tasks remain. A daily suggestion divides remaining tasks b
 
 Select a card for goal details. The Goals overview does not show its own Next steps section. NextTodo’s built-in Next panel can still show ready tasks recommended by Goals; select one to open it in NextTodo.
 
-A centered segmented control with counts switches between Active, Paused, Completed and Archived; narrow English labels are shortened and counts collapse on very small screens. Use Tab to enter and arrow keys to switch, with Home/End for first/last; choice and focus survive width changes. Paused, completed and archived views omit active goals.
+A centered host segmented control, the same one the Countdown community plugin uses, switches between Active, Paused, Completed and Archived with a sliding mark; narrow English labels are shortened. Switching keeps the control in place and redraws only the list below. Paused, completed and archived views omit active goals.
 
 Cards share the host radius, surface and soft edge shadow. Regular cards show completed and total task counts beside the percentage. The bar tracks overall progress. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
 

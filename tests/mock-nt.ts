@@ -299,6 +299,57 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       select.setAttribute("aria-label", this.getAttribute("aria-label") ?? "");
     }
   });
+  // Segmented control matching the host contract: light options in, value and change out,
+  // buttons drawn in a shadow root the way NextTodo draws its own.
+  customElements.define("nt-segmented", class extends HTMLElement {
+    static observedAttributes = ["value"];
+    seg: HTMLElement;
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>
+        :host { display:inline-flex; min-width:0 }
+        .seg { position:relative; flex:1; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
+          padding:2px; border-radius:10px; background:var(--nt-surface-container) }
+        .seg::before { content:""; position:absolute; top:2px; bottom:2px; left:2px; width:calc((100% - 4px) / var(--n));
+          border-radius:8px; background:var(--nt-group); box-shadow:0 1px 2px rgb(0 0 0 / .12);
+          transform:translateX(calc(var(--i) * 100%)); transition:transform .25s cubic-bezier(.2,0,0,1) }
+        .seg:not(:has(.on))::before { opacity:0 }
+        button { position:relative; min-width:0; min-height:30px; padding:0 14px; border:0; border-radius:8px;
+          font:inherit; font-size:14px; font-weight:500; line-height:1.2; overflow:hidden; text-overflow:ellipsis;
+          white-space:nowrap; color:var(--nt-text-variant); background:none; cursor:pointer; transition:color .2s }
+        button.on { color:var(--nt-text) }
+        button:focus-visible { outline:2px solid var(--nt-primary); outline-offset:1px }
+        @media (prefers-reduced-motion:reduce) { .seg::before, button { transition:none } }
+      </style><div class="seg"></div>`;
+      this.seg = this.shadowRoot!.querySelector<HTMLElement>(".seg")!;
+      this.seg.addEventListener("click", event => {
+        const button = (event.target as Element).closest("button");
+        if (!button || button.dataset.value === this.value) return;
+        this.value = button.dataset.value!;
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      new MutationObserver(() => this.draw()).observe(this, { childList:true, subtree:true, characterData:true, attributes:true });
+    }
+    get value() { return this.getAttribute("value") ?? ""; }
+    set value(value: string) { this.setAttribute("value", value); }
+    connectedCallback() { this.draw(); }
+    attributeChangedCallback() { this.sync(); }
+    draw() {
+      const options = [...this.querySelectorAll("option")];
+      this.seg.innerHTML = options.map(option => `<button type="button" data-value="${option.value}">${option.textContent ?? ""}</button>`).join("");
+      this.seg.style.setProperty("--n", String(options.length));
+      this.sync();
+    }
+    sync() {
+      const buttons = [...this.seg.querySelectorAll("button")];
+      buttons.forEach(button => {
+        const on = button.dataset.value === this.value;
+        button.classList.toggle("on", on);
+        button.setAttribute("aria-pressed", String(on));
+      });
+      this.seg.style.setProperty("--i", String(Math.max(0, buttons.findIndex(button => button.dataset.value === this.value))));
+    }
+  });
   // Wheel column matching the host contract: value, change, and clickable rows.
   customElements.define("nt-wheel", class extends HTMLElement {
     static observedAttributes = ["value"];

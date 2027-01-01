@@ -375,14 +375,21 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     await frame.evaluate(context => mockNt.setContext(context), { layout, language });
     await frame.waitForSelector(".overview #goal-g");
     assert.equal(await frame.locator(".overview h1,#goalReview,#goalReview-wide").count(), 0);
-    assert.equal(await frame.locator(".status-radio input").count(), 4);
-    await frame.locator("#goal-filter-active").press("End");
-    assert.equal(await focus(frame), "goal-filter-archived");
-    await frame.locator("#goal-filter-archived").press("Home");
-    assert.equal(await focus(frame), "goal-filter-active");
-    await frame.locator("#goal-filter-paused").check();
+    assert.equal(await frame.locator(".status-radio, .status-radios, #goal-filter input").count(), 0);
+    const seg = frame.locator("#goal-filter");
+    assert.equal(await seg.evaluate(node => node.tagName), "NT-SEGMENTED");
+    assert.equal(await seg.evaluate(node => node.getAttribute("value")), "active");
+    assert.deepEqual(await seg.locator("button").allInnerTexts(),
+      language === "zh" ? ["进行中", "已暂停", "已完成", "已归档"] : ["Active", "Paused", "Completed", "Archived"]);
+    await frame.evaluate(() => { window.__seg = document.querySelector("#goal-filter"); });
+    const paused = seg.locator('button[data-value="paused"]');
+    await paused.focus();
+    await paused.press("Enter");
     await waitText(frame, "nt-empty", language === "zh" ? "没有暂停的目标" : "No paused goals");
-    await frame.locator("#goal-filter-active").check();
+    assert.equal(await seg.evaluate(node => node.getAttribute("value")), "paused");
+    await seg.locator('button[data-value="active"]').click();
+    await frame.waitForSelector(".overview #goal-g");
+    assert.equal(await frame.evaluate(() => window.__seg === document.querySelector("#goal-filter")), true);
     assert.ok(await frame.isVisible(".overview #create.fab"));
     assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await click(frame, "goal-g");
