@@ -81,7 +81,7 @@ export function historyCard(goal: Goal, board: Board, state: State, language: st
   const body = el("div", "history-body");
   body.id = "history-body";
   body.tabIndex = -1;
-  card.append(el("div", "card-head", el("h2", "card-title", icon("trending-up"), el("span", "", t.title))), body);
+  card.append(el("div", "card-head", el("h2", "card-title", icon("chart-column"), el("span", "", t.title))), body);
   let data: ReturnType<typeof dailyHistory> | undefined;
 
   function rise(node: Element | null) {

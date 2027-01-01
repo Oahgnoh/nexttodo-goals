@@ -1,6 +1,6 @@
 import { el, progressBar } from "./dom.ts";
 import type { Goal } from "./goals";
-import { advice, type Health } from "./health.ts";
+import type { Health } from "./health.ts";
 import type { Score } from "./progress";
 
 const zh = {
@@ -13,8 +13,7 @@ const zh = {
   days: (n: number) => `含今天还剩 ${n} 天`,
   today: "今天截止",
   idle: (date: string, n: number) => `最近进展 ${date}，已连续 ${n} 个完整自然日无进展。`,
-  tasks: (_n: number) => "项", remaining: "还剩", rounded: "向上取整",
-  daily: (v: string) => `若均分，建议每天 ${v}`,
+  tasks: (_n: number) => "项", remaining: "还剩",
 };
 const en: typeof zh = {
   time: (n, total) => `Time elapsed · ${n} / ${total} days`,
@@ -26,8 +25,7 @@ const en: typeof zh = {
   days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
   today: "Due today",
   idle: (date, n) => `Last progress: ${date}. No progress for ${n} full calendar days.`,
-  tasks: n => n === 1 ? "task" : "tasks", remaining: "Remaining:", rounded: "rounded up",
-  daily: v => `Even split: ${v} per day`,
+  tasks: n => n === 1 ? "task" : "tasks", remaining: "Remaining:",
 };
 export const healthStrings = { zh, en };
 type Labels = typeof zh;
@@ -85,21 +83,7 @@ export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goa
   }
   if (status) section.append(pace("pace-status", status));
   if (comparison) info.append(pace("pace-detail", verdict(t, health)!), el("p", "basis", t.rule));
-  if (near) section.append(el("p", "health-flag", panel.querySelector(".remaining") ?
-    (near === 1 ? t.today : t.near) : `${t.near} · ${t.days(near)}`));
+  if (near) section.append(el("p", "health-flag", near === 1 ? t.today : `${t.near} · ${t.days(near)}`));
   if (stalled) section.append(el("p", "health-flag", `${t.stalled} · ${t.idle(stalled.since, stalled.days)}`));
   if (section.childElementCount) panel.append(section);
-}
-
-export function showAdvice(t: Labels, container: HTMLElement, score: Score, today: string, due: string | null) {
-  const split = advice(score, today, due);
-  if (!split) return;
-  const { amount, left, daily } = split;
-  const line = el("p", "remaining", `${t.remaining} ${amount} ${t.tasks(amount)}`);
-  if (left) line.append(` · ${t.days(left)}`);
-  if (daily && left) {
-    const rounded = daily !== amount / left ? ` (${t.rounded})` : "";
-    line.append(el("span", "daily", t.daily(`${daily} ${t.tasks(daily)}`) + rounded));
-  }
-  container.append(line);
 }

@@ -14,7 +14,7 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 
 Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates with the wheel or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details header card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
-The floating More menu, the create/edit goal, create task and link task dialogs and the date picker follow the Countdown community plugin’s style: the menu sits beside its trigger button, and dialogs use a top icon and name, grouped field cards and a bottom action bar.
+The floating More menu, the create/edit goal, create task and link task dialogs and the date picker follow the Countdown community plugin’s style: the menu sits beside its trigger button, and dialogs use a top icon and name, grouped field cards and a bottom action bar. Pace check uses a two-option segmented switch.
 
 Open a goal to see a tinted header card in the goal colour with an icon watermark, status and large progress figure. Cards below stay open: the main action and waiting reason, dates and notes (including time calculations), linked tasks, and trends and history. Use the system Back action to return to the overview.
 
@@ -49,11 +49,11 @@ Each task has one destination. Under Linked tasks → Manage link, confirm a mov
 
 **Progress and remaining work**
 
-When creating or editing a goal, answer “Compare against the timeline?”. The default “No, deadlines only” makes no pace verdict. Choose “Yes, show ahead/behind” and set different start and due dates to compare against elapsed time. The elapsed share is full calendar days divided by the total including both dates: 0% on the first day, 100% the day after the deadline. A difference of exactly 10 percentage points either way is on track. At 40% progress and 60% time elapsed, you are 20 percentage points behind.
+Turn Pace check on or off when creating or editing a goal. Off by default (deadlines only, no pace verdict). When on and with different start and due dates, compare against elapsed time: the elapsed share is full calendar days divided by the total including both dates, 0% on the first day and 100% the day after the deadline. A difference of exactly 10 percentage points either way is on track. At 40% progress and 60% time elapsed, you are 20 percentage points behind.
 
 An unmet goal is due soon with 1–3 days left including today. A stall takes 7 full calendar days without progress, excluding today and the day of the last gain. Only counted task completions qualify, never renames. No reliable date means no stall warning. No pace verdict appears before the start, after the deadline, while paused, once the target is met or with incomplete data.
 
-Details show how many tasks remain. A daily suggestion divides remaining tasks by days left including today, rounding up. Seven tasks over four days gives two per day. This is not a prediction of which tasks will be available. No deadline means no daily split. Goals sends no system notifications.
+While progress is incomplete, goal cards show how many tasks remain beside the completed and total counts. Goals sends no system notifications.
 
 **Goals overview**
 

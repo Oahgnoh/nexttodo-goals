@@ -3,7 +3,7 @@ import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
 import { validId } from "./links";
 import { editorStrings, type EditorKey } from "./editor-strings";
 import { goalAccent } from "./accent";
-import { focusControl, type NtSelect } from "./dom";
+import { focusControl, type NtSegmented } from "./dom";
 import { pickDateWheel } from "./date-wheel";
 import "./dialogs.css";
 import "./editor.css";
@@ -14,7 +14,7 @@ const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
 const start = document.querySelector<HTMLInputElement>("#start")!;
 const due = document.querySelector<HTMLInputElement>("#due")!;
-const pace = document.querySelector<NtSelect>("#pace")!;
+const pace = document.querySelector<NtSegmented>("#pace")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
 const save = document.getElementById("save")!;
 const cancel = document.getElementById("cancel")!;
@@ -67,7 +67,6 @@ function labels() {
   }
   name.placeholder = t.placeholder;
   description.placeholder = t.optional;
-  pace.setAttribute("aria-label", t.paceLabel);
   document.getElementById("pace-help")!.hidden = pace.value !== "even";
   look.setAttribute("aria-label", t.look);
   const glyph = look.querySelector("nt-glyph")!;
@@ -188,7 +187,7 @@ async function submit() {
   }
 }
 
-pace.onchange = () => { resetIssue(); labels(); };
+pace.onchange = () => { if (pending || saved) return; resetIssue(); labels(); };
 fields.addEventListener("input", resetIssue);
 fields.addEventListener("focusin", ({ target }) => {
   if (target instanceof HTMLElement && target.matches("input, textarea, nt-select")) lastInput = target;
@@ -216,7 +215,8 @@ function syncDates() {
 for (const control of [start, due]) {
   control.oninput = syncDates;
   const picker = document.getElementById(`pick-${control.id}`)!;
-  picker.onclick = () => {
+  const row = control.closest<HTMLElement>(".field-row")!;
+  function openPicker() {
     resetIssue();
     const key = control.id as "start" | "due";
     void pickDateWheel({
@@ -240,7 +240,15 @@ for (const control of [start, due]) {
       syncDates();
       control.focus();
     });
-  };
+  }
+  picker.onclick = openPicker;
+  // Tap the row itself like the Countdown date row; the date text stays editable.
+  row.addEventListener("click", event => {
+    const target = event.target as Element;
+    if (target === control || target.closest(".row-end")) return;
+    event.preventDefault();
+    openPicker();
+  });
   document.getElementById(`clear-${control.id}`)!.onclick = () => {
     resetIssue();
     control.value = "";

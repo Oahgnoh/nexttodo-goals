@@ -134,7 +134,7 @@
 .detail .detail-action .met { margin-top: 0; }
 .detail .detail-action .step-hint { margin-top: 0; }
 .detail .snapshot { margin-top: 0; }
-.detail :is(.snapshot, .linked-tasks, .detail-info, .history-body):focus { outline: var(--ring); outline-offset: var(--ring-offset); }
+.detail :is(.snapshot, .linked-tasks, .detail-info, .history-body):focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
 .detail :is(.snapshot, .linked-tasks, .detail-info, .history-body) { scroll-margin-block: var(--space-4); }
 .detail .remaining { background: var(--wash); border-radius: var(--radius-small); }
 .detail .detail-action .pace-status { font-variant-numeric: tabular-nums; }

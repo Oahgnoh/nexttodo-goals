@@ -76,6 +76,8 @@ async function editorContract(form, language = "zh") {
   assert.equal(await form.locator("#advanced,#change-mode,#reselect-mode,input[type=radio],#measurement,#period,#count-by,#templates").count(), 0);
   assert.doesNotMatch(await form.innerText("#fields"), /更多设置|累计数量|更新数值|重复打卡|拆分子目标|稍后设置|More settings|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/i);
   for (const id of ["name", "start", "due", "description", "pace", "save", "cancel"]) assert.ok(await form.locator(`#${id}`).count(), id);
+  assert.equal(await form.locator("#pace").evaluate(node => node.tagName), "NT-SEGMENTED");
+  assert.deepEqual(await form.locator("#pace button").allInnerTexts(), language === "zh" ? ["关闭", "开启"] : ["Off", "On"]);
 }
 
 test("ZIP manifest and packaged pages exclude retired features", () => {
@@ -139,7 +141,7 @@ test("new and edit goal forms persist only the current goal fields", async t => 
   assert.match(await form.innerText("#error"), /YYYY-MM-DD/);
   await form.fill("#start", "2027-01-01");
   await form.fill("#due", "2027-01-06");
-  await form.selectOption("#pace select", "even");
+  await form.locator('#pace button[data-value="even"]').click();
   await form.press("#name", "Enter");
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
@@ -165,10 +167,12 @@ test("date pace selection survives a failed save and retry without hidden settin
   await form.fill("#name", "按期完成");
   await form.fill("#start", "2027-01-01");
   await form.fill("#due", "2027-01-31");
-  await form.selectOption("#pace select", "even");
+  await form.locator('#pace button[data-value="even"]').click();
+  assert.equal(await form.locator("#pace-help").isVisible(), true);
   await form.evaluate(() => mockNt.failNext("set", "invalid"));
   await click(form, "save");
-  assert.equal(await form.inputValue("#pace select"), "even");
+  assert.equal(await form.locator("#pace").evaluate(node => node.value), "even");
+  assert.equal(await form.locator("#pace-help").isVisible(), true);
   assert.equal(await form.inputValue("#start"), "2027-01-01");
   assert.match(await form.innerText("#error"), /存储/);
   await saveForm(host, form);
@@ -454,8 +458,13 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#detail-info").isVisible(), true);
   assert.equal(await detail.locator("#linked-tasks").isVisible(), true);
   assert.equal(await detail.locator("#history-card").isVisible(), true);
+  assert.equal(await detail.locator("#history-card .card-title nt-icon").getAttribute("name"), "chart-column");
   assert.ok(await detail.locator(".detail-card").count() >= 3);
   assert.ok(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await detail.locator("#detail-info").click();
+  assert.equal(await detail.locator("#detail-info").evaluate(node => getComputedStyle(node).outlineStyle), "none");
+  await detail.locator("#history-body .history-header strong").click();
+  assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
 
 test("detail floats add task and the community menu and dialogs share the sheet layout", async t => {
@@ -551,6 +560,49 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   await host.page.waitForFunction(() => !window.mockHost.editor);
 });
 
+test("details drop the remaining card and dialogs use the host segmented pace control", async t => {
+  const host = await start(t);
+  await host.page.setViewportSize({ width: 390, height: 844 });
+  await seed(host.frame, { "goal:g": normal, "link:a": link("a"), "link:b": link("b") });
+  await native(host.frame, [task("a", "done"), task("b")]);
+  await host.frame.waitForSelector(".overview #goal-g");
+  await click(host.frame, "goal-g");
+  await waitScore(host.frame, "50%");
+  assert.equal(await host.frame.locator(".detail-action").count(), 0);
+  assert.doesNotMatch(await host.frame.innerText(".detail"), /还剩|均分/);
+
+  await host.frame.locator("#more").click();
+  await host.frame.locator("#edit").click();
+  const form = await host.openEditor();
+  await form.waitForSelector("#fields:not([hidden])");
+  const paced = await form.locator("#pace").evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return { tag: node.tagName, width: Math.round(rect.width), value: node.value };
+  });
+  assert.equal(paced.tag, "NT-SEGMENTED");
+  assert.ok(paced.width >= 120 && paced.width <= 150);
+  assert.equal(paced.value, "deadlines");
+  assert.deepEqual(await form.locator("#pace button").allInnerTexts(), ["关闭", "开启"]);
+  assert.equal(await form.locator("#pace-help").isVisible(), false);
+  await form.locator('#pace button[data-value="even"]').click();
+  assert.equal(await form.locator("#pace").evaluate(node => node.value), "even");
+  assert.equal(await form.locator("#pace-help").isVisible(), true);
+  await form.locator("#start").click();
+  const row = await form.locator("#fields .field-row").first().evaluate(node => {
+    const css = getComputedStyle(node);
+    const press = getComputedStyle(node, "::after");
+    return { focusWithin: node.matches(":focus-within"), boxShadow: css.boxShadow, outline: css.outlineStyle,
+      pressTransition: press.transitionDuration, pressZ: press.zIndex };
+  });
+  assert.equal(row.focusWithin, true);
+  assert.equal(row.boxShadow, "none");
+  assert.equal(row.outline, "none");
+  assert.equal(row.pressTransition, "0.15s");
+  assert.equal(row.pressZ, "-1");
+  await click(form, "cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+});
+
 test("overview keeps the filter bar fixed while the list scrolls in its own host", async t => {
   const host = await start(t);
   await host.page.setViewportSize({ width: 390, height: 600 });
@@ -637,6 +689,10 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
   assert.equal(await form.locator(".date-picker-wheel").count(), 3);
   await form.locator(".date-picker-cancel").click();
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+  await form.locator(".field-row:has(#start) .field-main").click();
+  await form.waitForSelector(".date-picker-sheet");
+  await form.locator(".date-picker-sheet").press("Escape");
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
 });
 
 test("new task dialog drops its duplicate title and picks the due date with the wheel", async t => {
@@ -676,6 +732,10 @@ test("short editor supports direct date validation, bilingual labels and Enter s
   await form.fill("#due", "2027-01-06");
   await form.evaluate(() => mockNt.setContext({ language: "en" }));
   await editorContract(form, "en");
+  assert.equal(await form.locator("#name").evaluate(node => getComputedStyle(node).fontSize), "20px");
+  assert.equal(await form.locator(".hero-tile").evaluate(node => node.offsetWidth), 52);
+  assert.deepEqual(await form.locator("#fields .field-label").evaluateAll(nodes => nodes.map(node => node.scrollWidth > node.clientWidth + 1)), [false, false, false]);
+  assert.equal(await form.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await form.press("#name", "Enter");
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);

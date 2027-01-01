@@ -1,6 +1,6 @@
 .history { min-width: 0; font-variant-numeric: tabular-nums; }
 .history-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
-.history-body:focus { outline: var(--ring); outline-offset: var(--ring-offset); }
+.history-body:focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
 .history-ranges, .history-pages { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-block: var(--space-2); }
 .history-ranges { margin-top: 0; }
 .history-ranges nt-chip { font-size: var(--aux-size); flex: 1 1 auto; }

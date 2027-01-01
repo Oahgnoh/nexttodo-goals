@@ -4,13 +4,6 @@
    tile beside a 22px underlined name, grouped field rows, a note card and a
    footer with cancel on the left and the primary action on the right. */
 main { max-width: 34rem; padding: 4px 20px 16px; line-height: 1.5; }
-@media (max-width: 360px) {
-  main { padding: 4px 16px 8px; }
-  .hero { gap: 12px; }
-  .hero-tile { flex-basis: 52px; width: 52px; height: 52px; min-height: 52px; }
-  main .name-input { font-size: 20px; }
-}
-
 /* Hero: tinted tile + big undecorated name with a quiet summary line. */
 .hero { display: flex; align-items: flex-start; gap: 14px; padding: 4px 0 18px; }
 .hero-tile {
@@ -19,9 +12,15 @@ main { max-width: 34rem; padding: 4px 20px 16px; line-height: 1.5; }
   background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
   color: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 68%, var(--nt-text));
 }
-button.hero-tile { cursor: pointer; }
-button.hero-tile:is(:hover, :active) {
+button.hero-tile { cursor: pointer; transition: background-color .15s, transform .15s; }
+button.hero-tile:active {
   background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 24%, var(--nt-group));
+  transform: scale(.94);
+}
+@media (hover: hover) {
+  button.hero-tile:hover {
+    background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 24%, var(--nt-group));
+  }
 }
 button.hero-tile:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
 .hero-main { flex: 1 1 auto; min-width: 0; }
@@ -47,11 +46,17 @@ main .name-input:read-only { color: var(--nt-text-variant); }
 /* Grouped field rows: host group surface, 52px rows, inset hairlines. */
 .fields { display: flex; flex-direction: column; }
 .field-row {
-  position: relative; display: flex; align-items: center; gap: 8px; min-width: 0;
+  position: relative; isolation: isolate; display: flex; align-items: center; gap: 8px; min-width: 0;
   min-height: 52px; padding: 2px var(--nt-space);
   background-color: var(--nt-group);
   -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
 }
+.field-row::after {
+  content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit;
+  background: var(--nt-press); opacity: 0; transition: opacity .15s; pointer-events: none;
+}
+.field-row:active::after, .field-row:has(:active)::after { opacity: 1; }
+@media (hover: hover) { button.field-row:hover::after { opacity: 1; } }
 .field-row:first-child { border-start-start-radius: var(--nt-radius); border-start-end-radius: var(--nt-radius); }
 .field-row:last-child { border-end-start-radius: var(--nt-radius); border-end-end-radius: var(--nt-radius); }
 .field-row:only-child { border-radius: var(--nt-radius); }
@@ -61,10 +66,7 @@ main .name-input:read-only { color: var(--nt-text-variant); }
 }
 button.field-row {
   width: 100%; font: inherit; color: inherit; text-align: start; cursor: pointer; border: 0;
-}
-button.field-row:is(:hover, :active) {
   background-color: var(--nt-group);
-  box-shadow: inset 0 0 0 100vmax var(--nt-press);
 }
 button.field-row:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
@@ -80,7 +82,8 @@ button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
 }
 .field-row > nt-icon { flex: none; color: var(--nt-text-variant); }
 .field-row nt-select { flex: 0 1 10.5rem; min-width: 0; max-width: 52%; }
-.field-row:focus-within { z-index: 1; box-shadow: inset 0 0 0 2px var(--nt-primary); }
+.field-row nt-segmented { flex: 0 0 auto; width: 136px; max-width: 55%; }
+.field-row nt-segmented[disabled] { opacity: .45; pointer-events: none; }
 
 .row-end { flex: 0 0 auto; display: flex; align-items: center; }
 .row-end input {
@@ -95,10 +98,20 @@ button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
   flex: none; width: 36px; min-width: 36px; height: 44px; min-height: 44px; padding: 0;
   display: grid; place-items: center; border-radius: 50%; background: none; color: var(--nt-text-variant);
 }
-.row-end button:is(:hover, :active) { background-color: var(--nt-press); color: var(--nt-text); }
+.row-end button:active { background-color: var(--nt-press); color: var(--nt-text); }
+@media (hover: hover) {
+  .row-end button:hover { background-color: var(--nt-press); color: var(--nt-text); }
+}
 @media (max-width: 360px) {
-  .field-row { padding-inline: 12px; }
+  main { padding: 4px 16px 8px; }
+  .hero { gap: 12px; }
+  .hero-tile { flex-basis: 52px; width: 52px; height: 52px; min-height: 52px; }
+  main .name-input { font-size: 20px; }
+  .field-row { padding-inline: 10px; gap: 6px; }
+  .field-main { gap: 6px; }
+  .field-label { font-size: 15px; }
   .row-end input { width: 5.6rem; font-size: 13px; }
+  .row-end button { width: 34px; min-width: 34px; }
 }
 
 /* Note card: the quiet surface for the goal description. */

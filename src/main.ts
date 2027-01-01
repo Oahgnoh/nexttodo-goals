@@ -7,7 +7,7 @@ import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
-import { healthStrings, healthSummary, progressTone, scoreText, showAdvice, showHealth } from "./health-view";
+import { healthStrings, healthSummary, progressTone, scoreText, showHealth } from "./health-view";
 import { historyCard, newHistory } from "./history-view";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { taskList, type TaskFilter } from "./task-list";
@@ -666,7 +666,6 @@ function details(goal: Goal) {
   }
   if (archived) panel.append(el("p", "muted", t.archiveNote));
   if (!blockedView && !goal.summary && goal.status === "active" && !score.achieved) {
-    showAdvice(healthText, guidance, score, board.clock.day, goal.due);
     if (!hasReadyTask(goal, board)) {
       const reason = blocked(goal, board, score);
       if (reason.key !== "notLinked") panel.append(el("p", "step-hint", reasonText(t, reason)));

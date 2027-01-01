@@ -228,6 +228,13 @@ title.oninput = clearIssue;
 due.oninput = () => { clearIssue(); render(); };
 pickFolder.onclick = () => void chooseFolder();
 pickDue.onclick = () => void chooseDue();
+// Tap the row itself like the Countdown date row; the date text stays editable.
+due.closest(".field-row")!.addEventListener("click", event => {
+  const target = event.target as Element;
+  if (target === due || target.closest(".row-end")) return;
+  event.preventDefault();
+  void chooseDue();
+});
 clearDue.onclick = () => { if (!submitting && !saved && !blocked) { clearIssue(); due.value = ""; due.focus(); } };
 submitButton.onclick = () => void submit();
 cancelButton.onclick = () => { if (!submitting) void ui.close(saved ? true : null); };
