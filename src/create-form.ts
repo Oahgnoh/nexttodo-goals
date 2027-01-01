@@ -23,8 +23,6 @@ const due = document.querySelector<HTMLElement>("#task-due")!;
 const pickStart = document.querySelector<HTMLButtonElement>("#pick-start")!;
 const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
 const goalDatesSwitch = document.querySelector<HTMLElement & { checked: boolean }>("#use-goal-dates")!;
-const goalDatesRow = document.querySelector<HTMLElement>("#goal-dates-row")!;
-const goalDatesHint = document.querySelector<HTMLElement>("#goal-dates-hint")!;
 const submitButton = document.querySelector<HTMLElement>("#create-submit")!;
 const cancelButton = document.querySelector<HTMLElement>("#create-cancel")!;
 const error = document.querySelector<HTMLElement>("#create-error")!;
@@ -95,7 +93,6 @@ function render() {
   goalDatesSwitch.checked = useGoalDates;
   goalDatesSwitch.setAttribute("aria-label", t.useGoalDates);
   const available = goalDatesAvailable();
-  goalDatesHint.hidden = loading || blocked || available;
   const usingGoal = useGoalDates && available;
   const shownStart = usingGoal ? destination!.start! : startDay;
   const shownDue = usingGoal ? destination!.due! : dueDay;
@@ -241,9 +238,8 @@ function chooseDate(which: "start" | "due") {
   });
 }
 
-// One path for every way the switch can flip: the host switch's own change,
-// a plain click after it toggled (some hosts may not dispatch change), or a
-// tap anywhere on the row, which is the comfortable target on a phone.
+// The row only holds the switch: the host switch flips itself and reports the
+// new state with change, while the row and its label stay inert.
 function setGoalDates(next: boolean) {
   if (next === useGoalDates) {
     goalDatesSwitch.checked = useGoalDates;
@@ -328,11 +324,6 @@ clearFolder.onclick = clearFolderChoice;
 pickStart.onclick = () => chooseDate("start");
 pickDue.onclick = () => chooseDate("due");
 goalDatesSwitch.addEventListener("change", () => setGoalDates(goalDatesSwitch.checked));
-goalDatesSwitch.addEventListener("click", () => setGoalDates(goalDatesSwitch.checked));
-goalDatesRow.addEventListener("click", event => {
-  if (event.target === goalDatesSwitch || event.composedPath().includes(goalDatesSwitch)) return;
-  setGoalDates(!useGoalDates);
-});
 submitButton.onclick = () => void submit();
 cancelButton.onclick = () => { if (!submitting) void ui.close(saved ? true : null); };
 main.addEventListener("keydown", event => {

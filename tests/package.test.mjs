@@ -570,7 +570,6 @@ test("detail floats add task and the community menu and dialogs share the sheet 
       cardEdges: [folderCard.boxShadow, dateCard.boxShadow],
       separators: dates.slice(1).map(node => getComputedStyle(node, "::before").borderTopStyle),
       switchStatic: document.querySelector("#use-goal-dates").closest(".field-row").classList.contains("is-static"),
-      switchRow: document.querySelector("#use-goal-dates").closest(".field-row").classList.contains("switch-row"),
     };
     return {
       tile: { width: document.querySelector("#create-goal-tile").offsetWidth, height: document.querySelector("#create-goal-tile").offsetHeight }, title: css("#task-title").fontSize, titleBorder: css("#task-title").borderBottomWidth,
@@ -596,8 +595,7 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   assert.deepEqual(create.split.cardOverflow, ["clip", "clip"]);
   for (const edge of create.split.cardEdges) assert.notEqual(edge, "none");
   assert.deepEqual(create.split.separators, ["solid", "solid"]);
-  assert.equal(create.split.switchStatic, false);
-  assert.equal(create.split.switchRow, true);
+  assert.equal(create.split.switchStatic, true);
   assert.equal(create.help, "13px");
   assert.ok(create.cancel.h >= 44 && create.submit.h >= 44);
   assert.ok(create.cancel.x < 30 && create.submit.right > create.width - 30);
@@ -1007,9 +1005,7 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   assert.equal(await dayText(plain, "task-due"), dayLabel(next));
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.tagName), "NT-SWITCH");
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);
-  assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.closest(".field-row").classList.contains("switch-row")), true);
-  assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.closest(".field-row").classList.contains("is-static")), false);
-  assert.equal(await plain.locator("#goal-dates-hint").isVisible(), true);
+  assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.closest(".field-row").classList.contains("is-static")), true);
 });
 
 test("new task starts in the root folder and submits without a folder_id", async t => {
@@ -1178,28 +1174,17 @@ test("the use goal dates switch fills and locks both dates, then restores the dr
   assert.equal(await form.locator("#pick-start").isDisabled(), false);
   assert.equal(await form.locator(".field-row.is-locked").count(), 0);
 
-  // The label and empty part of the row toggle the switch too.
+  // Only the switch itself toggles; the row and its label stay inert.
   await form.locator("#goal-dates-label").click();
-  assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.checked), true);
-  assert.equal(await dayText(form, "task-start"), dayLabel("2032-01-01"));
-  assert.equal(await form.locator("#pick-start").isDisabled(), true);
-  await form.locator("#goal-dates-label").click();
+  await form.locator("#goal-dates-row").click({ position: { x: 24, y: 26 } });
   assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.checked), false);
   assert.equal(await dayText(form, "task-start"), dayLabel("2029-05-05"));
-
-  // A host switch that flips checked without a change event still syncs on click.
-  await form.evaluate(() => {
-    const sw = document.querySelector("#use-goal-dates");
-    sw.checked = true;
-    sw.dispatchEvent(new Event("click", { bubbles: true }));
-  });
-  assert.equal(await dayText(form, "task-start"), dayLabel("2032-01-01"));
-  assert.equal(await dayText(form, "task-due"), dayLabel("2032-02-29"));
-  assert.equal(await form.locator("#pick-start").isDisabled(), true);
-  assert.equal(await form.locator("#goal-dates-hint").isVisible(), false);
+  assert.equal(await dayText(form, "task-due"), dayLabel("2029-05-10"));
+  assert.equal(await form.locator("#pick-start").isDisabled(), false);
+  assert.equal(await form.locator("#pick-due").isDisabled(), false);
 });
 
-test("a goal missing a date disables the switch and says why", async t => {
+test("a goal missing a date leaves the switch disabled without extra copy", async t => {
   const host = await start(t);
   const undated = createGoal("u", { name: "旧目标", description: "", start: null, due: "2032-02-29", icon: null, color: null }, 103);
   await seed(host.frame, { "goal:u": undated });
@@ -1209,17 +1194,14 @@ test("a goal missing a date disables the switch and says why", async t => {
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);
-  assert.equal(await form.locator("#goal-dates-hint").isVisible(), true);
-  assert.match((await form.locator("#goal-dates-hint").textContent()) ?? "", /缺少开始或截止日期/);
+  assert.equal(await form.locator("#goal-dates-hint").count(), 0);
   await form.locator("#goal-dates-label").click();
   assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.checked), false);
+  assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);
   const { today } = await localDays(form);
   assert.equal(await dayText(form, "task-start"), dayLabel(today));
   assert.equal(await form.locator("#pick-start").isDisabled(), false);
   assert.equal(await form.locator("#pick-due").isDisabled(), false);
-  await form.evaluate(() => mockNt.setContext({ language: "en" }));
-  assert.match((await form.locator("#goal-dates-hint").textContent()) ?? "", /missing a start or due date/);
-  assert.equal(await form.locator("#goal-dates-hint").isVisible(), true);
 });
 
 test("control-only rows leave the press feedback to their host controls", async t => {
