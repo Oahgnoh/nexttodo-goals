@@ -7,12 +7,14 @@
   </head>
   <body>
     <main id="create-task">
-      <h1 id="create-title" data-text="title"></h1>
-      <p id="create-destination" class="muted" role="status" hidden></p>
+      <p id="create-destination" class="create-context" role="status" hidden>
+        <span data-text="destinationLabel"></span>
+        <strong id="create-destination-name"></strong>
+      </p>
       <div id="create-fields">
         <div class="field">
-          <label for="task-title" data-text="taskTitle"></label>
-          <input id="task-title" type="text" autocomplete="off" required />
+          <label class="sr-only" for="task-title" data-text="taskTitle"></label>
+          <input id="task-title" class="name-input" type="text" autocomplete="off" required />
         </div>
 
         <div class="field">

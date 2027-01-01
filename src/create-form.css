@@ -1,8 +1,12 @@
 #create-task {
-  max-width: 34rem; padding: var(--space-6);
+  max-width: min(34rem, 640px); padding: 4px var(--space-5) var(--space-4);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); line-height: 1.5;
 }
-#create-destination { margin: 0; font-size: var(--aux-size); }
+.create-context {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2);
+  margin: 0; font-size: var(--caption-size); line-height: 1.4; color: var(--nt-text-variant);
+}
+.create-context strong { font-weight: 600; color: var(--nt-text); }
 #create-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .create-line input { flex: 1; min-width: 0; }
 .create-pick {
@@ -17,22 +21,10 @@
 .create-pick .muted { color: var(--nt-text-variant); }
 #create-help { margin: 0; font-size: var(--caption-size); color: var(--nt-text-variant); line-height: 1.5; }
 #create-error { margin: 0; color: var(--error-text); font-size: var(--aux-size); white-space: pre-line; }
-#create-task footer { padding-top: var(--space-3); padding-bottom: var(--space-2); }
-@media (max-width: 44rem), (pointer: coarse) {
-  #create-task { padding: var(--space-4); gap: var(--space-3); }
-  #create-task > h1 {
-    position: sticky; top: 0; z-index: 2; margin: 0 calc(-1 * var(--space-4));
-    padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-4) var(--space-3);
-    background: var(--nt-surface); box-shadow: 0 1px var(--line); font-size: var(--value-size);
-  }
-  #create-task footer {
-    position: sticky; bottom: 0; z-index: 2;
-    margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
-    padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom));
-    box-shadow: 0 -1px var(--line);
-  }
-  #create-task footer nt-button { flex: 1 1 auto; }
-  #create-fields { gap: var(--space-3); }
-  #create-task :is(input) { font-size: max(16px, 1rem); }
-  html:has(#create-task) { scroll-padding-block: calc(3.5rem + env(safe-area-inset-top)) 4.5rem; }
+#create-task footer { padding-top: var(--space-1); }
+#create-task footer.actions { justify-content: space-between; }
+@media (max-width: 30rem) {
+  #create-task { padding: 4px var(--space-4) var(--space-4); }
+  #create-fields { gap: var(--space-4); }
+  #create-task :is(input, textarea):not(.name-input) { font-size: max(16px, 1rem); }
 }

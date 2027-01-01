@@ -3,6 +3,7 @@ import { validId } from "./links";
 import { validDay, type Goal } from "./goals";
 import { codeOf } from "./creation";
 import { createStrings, type CreateText } from "./create-strings";
+import { pickDateWheel } from "./date-wheel";
 import "./dialogs.css";
 import "./create-form.css";
 
@@ -19,8 +20,12 @@ const submitButton = document.querySelector<HTMLElement>("#create-submit")!;
 const cancelButton = document.querySelector<HTMLElement>("#create-cancel")!;
 const error = document.querySelector<HTMLElement>("#create-error")!;
 const destinationText = document.querySelector<HTMLElement>("#create-destination")!;
+const destinationName = document.querySelector<HTMLElement>("#create-destination-name")!;
 
 let t = createStrings.zh;
+let language: "zh" | "en" = "zh";
+let dark = false;
+let layout: "narrow" | "wide" = "narrow";
 let destination: Goal | undefined;
 let folderId: string | undefined;
 let folderName = "";
@@ -94,7 +99,7 @@ async function load() {
   }
   try {
     destination = await creation.destination(args.goalId);
-    destinationText.textContent = destination.name;
+    destinationName.textContent = destination.name;
     destinationText.hidden = false;
   } catch (value) {
     issue = issueFor(value);
@@ -141,18 +146,30 @@ async function chooseFolder() {
   }
 }
 
-async function chooseDue() {
+function chooseDue() {
   if (submitting || saved || blocked) return;
   clearIssue();
-  try {
-    const selected = await ui.pickDate();
-    if (selected) due.value = selected;
-    due.focus();
-  } catch (value) {
-    issue = issueFor(value);
+  void pickDateWheel({
+    value: due.value,
+    language,
+    dark,
+    layout,
+    trigger: pickDue,
+    text: {
+      title: t.pickDue,
+      year: t.yearCol,
+      month: t.monthCol,
+      day: t.dayCol,
+      cancel: t.cancel,
+      confirm: t.confirm,
+    },
+  }).then(selected => {
+    if (!selected) return;
+    due.value = selected;
+    clearIssue();
     render();
-    explain(pickDue);
-  }
+    due.focus();
+  });
 }
 
 async function submit() {
@@ -214,7 +231,13 @@ main.addEventListener("keydown", event => {
     void submit();
   }
 });
-connect(main, ({ language }) => { t = createStrings[language]; render(); }, () => {
+connect(main, ({ language: nextLanguage, layout: nextLayout, theme }) => {
+  language = nextLanguage;
+  dark = theme.dark;
+  layout = nextLayout === "wide" ? "wide" : "narrow";
+  t = createStrings[language];
+  render();
+}, () => {
   if (folderId) void checkFolder(folderId);
 });
 window.addEventListener("pagehide", () => {

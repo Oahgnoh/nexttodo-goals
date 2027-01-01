@@ -299,6 +299,56 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       select.setAttribute("aria-label", this.getAttribute("aria-label") ?? "");
     }
   });
+  // Wheel column matching the host contract: value, change, and clickable rows.
+  customElements.define("nt-wheel", class extends HTMLElement {
+    static observedAttributes = ["value"];
+    col: HTMLElement;
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>
+        :host{display:inline-block;position:relative;min-width:64px;vertical-align:middle}
+        .band{position:absolute;left:0;right:0;top:80px;height:40px;border-radius:10px;background:var(--nt-primary);opacity:.12;pointer-events:none}
+        .col{height:200px;overflow-y:auto;display:flex;flex-direction:column;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;
+          -webkit-mask-image:linear-gradient(transparent,currentColor 30%,currentColor 70%,transparent);
+          mask-image:linear-gradient(transparent,currentColor 30%,currentColor 70%,transparent)}
+        .col::-webkit-scrollbar{display:none}
+        .col::before,.col::after{content:"";flex:none;height:80px}
+        button{flex:none;height:40px;padding:0 12px;border:0;border-radius:10px;scroll-snap-align:center;font:inherit;font-size:17px;
+          font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--nt-text-variant);background:none;cursor:pointer;outline:none}
+        button.on{color:var(--nt-primary);font-weight:600}
+      </style><div class="band"></div><div class="col" role="group"></div>`;
+      this.col = this.shadowRoot!.querySelector<HTMLElement>(".col")!;
+      new MutationObserver(() => this.draw()).observe(this, { childList: true, subtree: true, characterData: true });
+    }
+    get value() { return this.getAttribute("value") ?? ""; }
+    set value(value: string) { this.setAttribute("value", value); }
+    connectedCallback() { this.draw(); }
+    attributeChangedCallback() { this.sync(); }
+    draw() {
+      this.col.replaceChildren(...[...this.querySelectorAll("option")].map(option => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.value = option.value;
+        button.textContent = option.label || option.textContent;
+        button.addEventListener("click", () => {
+          this.value = option.value;
+          this.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        return button;
+      }));
+      this.sync();
+    }
+    sync() {
+      const buttons = [...this.col.querySelectorAll("button")];
+      const at = buttons.findIndex(button => button.dataset.value === this.value);
+      for (const button of buttons) {
+        const on = button.dataset.value === this.value;
+        button.classList.toggle("on", on);
+        button.setAttribute("aria-pressed", String(on));
+      }
+      if (at >= 0) this.col.scrollTop = at * 40;
+    }
+  });
   for (const name of ["nt-icon", "nt-glyph"]) {
     component(name, `<style>:host { display:inline-flex; vertical-align:middle }</style><span></span>`, ["size"], (host, root) => {
       const icon = root.querySelector("span")!;

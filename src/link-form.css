@@ -23,5 +23,4 @@
 #link-fields nt-select { width: 100%; }
 #link-fields nt-select[disabled] { opacity: 1; }
 #link-error { color: var(--error-text); }
-#link-form footer { padding-top: var(--space-3); padding-bottom: var(--space-2); }
 #unlink { margin-inline-end: auto; }

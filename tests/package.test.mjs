@@ -73,6 +73,7 @@ async function act(frame, id, confirm = false) {
 }
 async function editorContract(form, language = "zh") {
   assert.equal(await form.innerText("#mode"), language === "zh" ? "完成事项" : "Complete tasks");
+  assert.equal(await form.locator("h1").count(), 0);
   assert.equal(await form.locator("#advanced,#change-mode,#reselect-mode,input[type=radio],#measurement,#period,#count-by,#templates").count(), 0);
   assert.doesNotMatch(await form.innerText("#fields"), /更多设置|累计数量|更新数值|重复打卡|拆分子目标|稍后设置|More settings|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/i);
   for (const id of ["name", "start", "due", "description", "pace", "save", "cancel"]) assert.ok(await form.locator(`#${id}`).count(), id);
@@ -422,6 +423,66 @@ test("history shows only daily task completions", async t => {
   assert.equal(await host.frame.innerText(".history-header strong"), "每日完成事项");
   assert.match(await host.frame.innerText(".history-value"), /2 项/);
   assert.equal(await host.frame.locator("#history-days .history-day").count(), 2);
+});
+
+test("goal date fields use the wheel picker, clamp days and treat cancel and Escape as no-op", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await editorContract(form);
+  await form.fill("#name", "滚轮日期");
+  await form.fill("#start", "2027-01-31");
+  await form.fill("#due", "2027-05-01");
+  const wheel = index => form.locator(".date-picker-wheel").nth(index);
+  const setWheel = (index, value) => wheel(index).evaluate((node, value) => {
+    node.value = value;
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+  await click(form, "pick-start");
+  await form.waitForSelector(".date-picker-sheet");
+  assert.equal(await form.locator(".date-picker-wheel").count(), 3);
+  await setWheel(0, "2028");
+  await setWheel(1, "2");
+  assert.equal(await wheel(2).evaluate(node => node.value), "29");
+  await setWheel(2, "28");
+  await form.locator(".date-picker-confirm").click();
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+  assert.equal(await form.inputValue("#start"), "2028-02-28");
+  await click(form, "pick-due");
+  await form.waitForSelector(".date-picker-sheet");
+  await form.locator(".date-picker-sheet").press("Escape");
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+  assert.equal(await form.inputValue("#due"), "2027-05-01");
+  await form.evaluate(() => mockNt.setContext({ language: "en" }));
+  await click(form, "pick-due");
+  await form.waitForSelector(".date-picker-sheet");
+  assert.equal(await form.innerText(".date-picker-title"), "Choose due date");
+  assert.equal(await form.locator(".date-picker-wheel").count(), 3);
+  await form.locator(".date-picker-cancel").click();
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+});
+
+test("new task dialog drops its duplicate title and picks the due date with the wheel", async t => {
+  const host = await start(t);
+  await seed(host.frame, { "goal:g": normal });
+  await click(host.frame, "goal-g");
+  await click(host.frame, "createTask");
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  assert.equal(await form.locator("h1").count(), 0);
+  await click(form, "pick-due");
+  await form.waitForSelector(".date-picker-sheet");
+  const wheels = form.locator(".date-picker-wheel");
+  const setWheel = (index, value) => wheels.nth(index).evaluate((node, value) => {
+    node.value = value;
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+  await setWheel(0, "2027");
+  await setWheel(1, "12");
+  await setWheel(2, "31");
+  await form.locator(".date-picker-confirm").click();
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+  assert.equal(await form.inputValue("#task-due"), "2027-12-31");
+  assert.equal(await form.locator("#clear-due").isVisible(), true);
 });
 
 test("short editor supports direct date validation, bilingual labels and Enter save", async t => {

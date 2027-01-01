@@ -4,6 +4,7 @@ import { validId } from "./links";
 import { editorStrings, type EditorKey } from "./editor-strings";
 import { goalAccent } from "./accent";
 import { focusControl, type NtSelect } from "./dom";
+import { pickDateWheel } from "./date-wheel";
 import "./dialogs.css";
 import "./editor.css";
 
@@ -19,11 +20,13 @@ const save = document.getElementById("save")!;
 const cancel = document.getElementById("cancel")!;
 const error = document.getElementById("error")!;
 const footer = document.querySelector("footer")!;
-const title = document.getElementById("editor-title")!;
 
 let previous: Goal | undefined;
 let appearance: Pick<GoalFields, "icon" | "color"> = { icon: null, color: null };
 let t = editorStrings.zh;
+let language: "zh" | "en" = "zh";
+let dark = false;
+let layout: "narrow" | "wide" = "narrow";
 let issue: EditorKey | null = null;
 let loading = false;
 let pending = false;
@@ -52,12 +55,16 @@ function requestFor(): { goalId: string; create: boolean } | null {
 const request = requestFor();
 main.classList.toggle("new-goal", !!request?.create);
 
+function actionLabel(action: "pick" | "clear", key: "start" | "due") {
+  const name = t[key];
+  return t[action] + (language === "en" ? name.charAt(0).toLowerCase() + name.slice(1) : name);
+}
+
 function labels() {
   document.title = request?.create ? t.create : t.editTitle;
   for (const node of main.querySelectorAll<HTMLElement>("[data-text]")) {
     node.textContent = t[node.dataset.text as EditorKey];
   }
-  title.textContent = request?.create ? t.create : t.editTitle;
   name.placeholder = t.placeholder;
   description.placeholder = t.optional;
   pace.setAttribute("aria-label", t.paceLabel);
@@ -71,7 +78,7 @@ function labels() {
   else look.style.removeProperty("--goal-accent");
   for (const key of ["start", "due"] as const) {
     for (const action of ["pick", "clear"] as const) {
-      document.getElementById(`${action}-${key}`)!.setAttribute("aria-label", t[action] + t[key]);
+      document.getElementById(`${action}-${key}`)!.setAttribute("aria-label", actionLabel(action, key));
     }
   }
   syncDates();
@@ -208,15 +215,30 @@ function syncDates() {
 for (const control of [start, due]) {
   control.oninput = syncDates;
   const picker = document.getElementById(`pick-${control.id}`)!;
-  picker.onclick = async () => {
-    try {
-      const date = await ui.pickDate();
-      if (date) { resetIssue(); control.value = date; syncDates(); }
-    } catch (e) {
-      issue = errorKey(e);
-      if (issue === "unsupported") picker.hidden = true;
-      labels();
-    }
+  picker.onclick = () => {
+    resetIssue();
+    const key = control.id as "start" | "due";
+    void pickDateWheel({
+      value: control.value,
+      language,
+      dark,
+      layout,
+      trigger: picker,
+      text: {
+        title: actionLabel("pick", key),
+        year: t.yearCol,
+        month: t.monthCol,
+        day: t.dayCol,
+        cancel: t.cancel,
+        confirm: t.confirm,
+      },
+    }).then(date => {
+      if (!date) return;
+      resetIssue();
+      control.value = date;
+      syncDates();
+      control.focus();
+    });
   };
   document.getElementById(`clear-${control.id}`)!.onclick = () => {
     resetIssue();
@@ -230,5 +252,11 @@ cancel.onclick = async () => {
   try { await ui.close(saved ? request?.goalId : null); } catch (e) { issue = errorKey(e); labels(); }
 };
 save.onclick = submit;
-connect(main, ({ language }) => { t = editorStrings[language]; labels(); });
+connect(main, ({ language: nextLanguage, layout: nextLayout, theme }) => {
+  language = nextLanguage;
+  dark = theme.dark;
+  layout = nextLayout === "wide" ? "wide" : "narrow";
+  t = editorStrings[language];
+  labels();
+});
 void load();

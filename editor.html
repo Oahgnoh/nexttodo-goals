@@ -7,13 +7,16 @@
   </head>
   <body>
     <main id="editor">
-      <h1 id="editor-title" data-text="create"></h1>
       <div id="fields" hidden>
-        <div class="field">
-          <label for="name" data-text="name"></label>
-          <div class="input-line">
-            <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
-            <input id="name" type="text" autocomplete="off" enterkeyhint="done" required />
+        <div class="hero">
+          <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
+          <div class="hero-main">
+            <label class="sr-only" for="name" data-text="name"></label>
+            <input id="name" class="name-input" type="text" autocomplete="off" enterkeyhint="done" required />
+            <div class="tracking">
+              <span data-text="modeLabel"></span>
+              <strong id="mode" data-text="tasks"></strong>
+            </div>
           </div>
         </div>
         <div class="date-fields">
@@ -37,10 +40,6 @@
         <div class="field">
           <label for="description" data-text="description"></label>
           <textarea id="description" rows="2"></textarea>
-        </div>
-        <div class="tracking">
-          <span data-text="modeLabel"></span>
-          <strong id="mode" data-text="tasks"></strong>
         </div>
         <div class="field">
           <label for="pace" data-text="paceLabel"></label>

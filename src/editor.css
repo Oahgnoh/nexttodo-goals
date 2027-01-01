@@ -1,11 +1,13 @@
 #editor {
-  max-width: min(34rem, 640px); padding: var(--space-6);
+  max-width: min(34rem, 640px); padding: 4px var(--space-5) var(--space-4);
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); line-height: 1.5;
 }
 #fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 #fields textarea { min-height: 72px; line-height: 1.5; resize: vertical; }
 
-/* The icon and colour picker reads as the goal's crest, matching the cards. */
+/* Crest and borderless name read as the goal's heading while editing. */
+.hero { display: flex; align-items: flex-start; gap: var(--space-3); }
+.hero-main { flex: 1 1 auto; min-width: 0; display: grid; gap: var(--space-1); }
 #look {
   flex: none; width: var(--control); height: var(--control); display: grid; place-items: center;
   color: var(--goal-accent, var(--nt-primary));
@@ -21,41 +23,22 @@
   .date-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* Tracking method is read-only context, not a disabled control. */
+/* Tracking method is quiet context under the name, not a disabled control. */
 .tracking {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2);
-  padding: var(--space-3) 0; border-block: 1px solid var(--line);
-  font-size: var(--aux-size); line-height: 1.4;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2);
+  font-size: var(--caption-size); line-height: 1.4; color: var(--nt-text-variant);
 }
-.tracking > span { color: var(--nt-text-variant); }
-#mode { font-weight: 600; color: var(--nt-text); }
+#mode { font-weight: 600; color: var(--nt-text-variant); }
 #pace { min-width: 0; }
 #pace-help { margin: 0; font-size: var(--caption-size); line-height: 1.5; }
 #error { display: block; font-size: var(--aux-size); color: var(--error-text); }
-#editor #error { margin-bottom: var(--space-2); }
-#editor footer { padding-top: var(--space-3); padding-bottom: var(--space-2); }
-#editor .actions { justify-content: flex-end; gap: var(--space-2); }
+#editor footer { display: grid; gap: var(--space-3); padding-top: var(--space-1); }
+#editor .actions { justify-content: space-between; }
 @media (max-height: 560px) {
   #fields { gap: var(--space-3); }
 }
-
-/* Narrow dialogs: title fixed at the top, actions fixed at the bottom. */
-@media (max-width: 44rem), (max-height: 26rem), (pointer: coarse) {
-  #editor { padding: var(--space-4); gap: var(--space-3); }
-  #editor > h1 {
-    position: sticky; top: 0; z-index: 2; margin: 0 calc(-1 * var(--space-4));
-    padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-4) var(--space-3);
-    background: var(--nt-surface); box-shadow: 0 1px var(--line); font-size: var(--value-size);
-  }
-  #editor footer {
-    position: sticky; bottom: 0; z-index: 2;
-    margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
-    padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom));
-    box-shadow: 0 -1px var(--line);
-  }
-  #editor .actions { justify-content: space-between; }
-  #editor .actions nt-button { flex: 1 1 auto; }
-  #fields, .date-fields { gap: var(--space-3); }
-  #fields :is(input, textarea) { font-size: max(16px, 1rem); }
-  html:has(#editor) { scroll-padding-block: calc(3.5rem + env(safe-area-inset-top)) 4.5rem; }
+@media (max-width: 30rem) {
+  #editor { padding: 4px var(--space-4) var(--space-4); }
+  #fields { gap: var(--space-4); }
+  #fields :is(input, textarea):not(.name-input) { font-size: max(16px, 1rem); }
 }

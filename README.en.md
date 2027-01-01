@@ -12,7 +12,7 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 
 **Tracking and optional settings**
 
-Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
+Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates with the wheel or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
 Open a goal to see progress, the next step or why it is waiting, and linked tasks you can filter by status. Expand More info for dates, notes and time calculations. Use the system Back action to return to the overview.
 
