@@ -1,4 +1,4 @@
-import type { Context, Nt } from "@nexttodo/plugin";
+import type { Context, Data, Nt } from "@nexttodo/plugin";
 import { goalStore } from "./goals";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
@@ -52,12 +52,16 @@ export async function loadBoard(taskId?: string) {
   for (const id of observedDeletes.keys()) if (!watched.has(id)) observedDeletes.delete(id);
   let readError = false;
   let fixed: string | undefined;
+  let folders: Data["folders"] = [];
+  let taskColors = true;
   const daily = nt.context.place === "page" && snapshot.goals.length > 0;
   if (watched.size || daily) {
     const started = ++sequence;
     try {
       const data = await nt.data();
       fixed = data.prefs?.fixed_time_zone;
+      folders = data.folders;
+      taskColors = data.prefs?.task_colors !== false;
       for (const task of watched.size ? data.tasks : []) {
         if (!watched.has(task.id)) continue;
         // A read started before a deletion must not cancel that newer signal.
@@ -69,12 +73,13 @@ export async function loadBoard(taskId?: string) {
       if (!taskId && tasks.size) annotateTasks(data, tasks);
     } catch {
       tasks.clear();
+      folders = [];
       observedDeletes.clear();
       readError = watched.size > 0;
     }
   }
   const timing = actionClock(tasks.values(), fixed, Date.now(), daily);
-  return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError, ...timing };
+  return { ...snapshot, byGoal: groupLinks(snapshot.links.values()), tasks, deleted, readError, folders, taskColors, ...timing };
 }
 
 // Coalesce data bursts for both surfaces. A late reply from a hidden frame

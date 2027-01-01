@@ -20,13 +20,15 @@ Open a goal to see a tinted header card in the goal colour with an icon watermar
 
 **Linked tasks**
 
-Choose New or Link at the top right of the card, or use either button in the empty state. Select a title to open the task in NextTodo, or select the checkbox at the left to complete it; the two controls are independent. Use Manage link (Manage on small screens) to move or remove the link.
+Choose New or Link at the top right of the card, or use either button in the empty state. Select a title to open the task in NextTodo, or select the checkbox at the left to complete it; the two controls are independent. Use the ⋯ button at the right to move or remove the link; its tooltip names Manage link and the task.
 
 All, Ready and Ended show their respective counts. Choose More for Waiting, Paused or Unscheduled. Unscheduled can overlap other filters, and Ended includes both completed and dropped tasks. These counts describe links, not just the tasks that count toward progress.
 
 Active goals let you complete or restore a one-time task directly. Waiting tasks can also be checked under NextTodo's rules; paused, dropped and restricted tasks cannot. Repeating tasks say Complete this occurrence and advance to the next occurrence with their rules preserved; they do not count toward goal progress. Paused, completed and archived goals are read-only here: resume the goal first or change tasks in NextTodo. Each write checks the current task, link, permissions and recurring occurrence. If it fails, the displayed state stays unchanged and asks you to check.
 
-The checkbox uses NextTodo's native task-row control, following the current theme's controls family (default, glass, paper or plain) for its shape, colour and press feedback. Completion motion matches the built-in families: default and glass pop, paper draws a handwritten tick and strikes the title, and plain plays none. Reduced-motion settings turn these effects off. The plugin API currently exposes only the controls family, not a theme's separate done-effect setting; a custom theme that overrides that effect on its own may look different in the main list.
+The checkbox follows NextTodo's Use folder colours for tasks preference. When it is on or not yet set individually, the check takes the nearest colour from the task's folder and its ancestors (including renamed presets and custom hex colours), adjusts it for contrast in light and dark themes, and uses the matching borders, fills and tick colours for ready, waiting, paused, completed and dropped tasks. When the preference is off, it uses the theme's primary colour instead. Folder, colour and preference changes redraw the card; tasks without a folder colour still use the native task-row control directly.
+
+The checkbox follows the current theme's controls family (default, glass, paper or plain) for its shape and press feedback, including the paper pen style and glass texture. Completion motion matches the built-in families: default and glass pop, paper draws a handwritten tick and strikes the title, and plain plays none. Reduced-motion settings turn these effects off. The plugin API currently exposes only the controls family, not a theme's separate done-effect setting; a custom theme that overrides that effect on its own may look different in the main list.
 
 **Trends & history**
 

@@ -2,7 +2,9 @@ import { el, icon } from "./dom";
 import { errorKey, ui } from "./host";
 import { reasonText, waitingFor } from "./task-state";
 import { canCheck } from "./task-check";
+import { checkColor, cssHex, COLOR_KEYS, type CheckColor } from "./task-color";
 import type { Link, References, TaskView } from "./links";
+import type { Status } from "@nexttodo/plugin";
 import { strings } from "./strings";
 
 const quick = ["allTasks", "doable", "ended"] as const;
@@ -42,6 +44,23 @@ function tool(id: string, label: string, short: string, symbol: string, click: (
   button.setAttribute("aria-label", label);
   button.onclick = click;
   return button;
+}
+
+function faceMark(status: Status) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "task-box-mark");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const paths = status === "done" ? ["M20 6 9 17l-5-5"]
+    : status === "dropped" ? ["M18 6 6 18", "M6 6l12 12"]
+    : status === "paused" ? ["M9 5v14", "M15 5v14"] : [];
+  for (const d of paths) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
 }
 
 function filterBar(t: Text, tasks: (TaskView | undefined)[], selection: TaskFilter, select: Actions["filter"]) {
@@ -123,19 +142,33 @@ function taskInfo(t: Text, task: TaskView, clock: Clock, format: (day: string) =
   return meta;
 }
 
-function checkControl(t: Text, link: Link, task: TaskView, title: string, actions: Actions) {
-  // nt-task paints the host's actual themed check. The row itself opens a task,
-  // so it is decorative here: only our separate, labelled button handles input.
-  const face = el("nt-task");
-  face.setAttribute("task", task.id);
-  face.inert = true;
-  face.setAttribute("aria-hidden", "true");
+function checkControl(t: Text, link: Link, task: TaskView, title: string, actions: Actions, color: CheckColor | null) {
+  let face: HTMLElement;
+  if (color) {
+    face = el("span", `task-box ${task.status}`);
+    face.append(faceMark(task.status));
+  } else {
+    // With no folder colour, nt-task paints the host's actual themed check.
+    // The row itself opens a task, so it is decorative here: only our separate,
+    // labelled button handles input.
+    const native = el("nt-task");
+    native.setAttribute("task", task.id);
+    native.inert = true;
+    native.setAttribute("aria-hidden", "true");
+    face = native;
+  }
   const button = el("button", "task-check", face) as HTMLButtonElement;
   button.type = "button";
   button.id = `check-${task.id}`;
   button.setAttribute("role", "checkbox");
   button.setAttribute("aria-checked", String(task.status === "done"));
   button.disabled = !actions.check || !canCheck(task);
+  if (color) {
+    button.classList.add("has-color");
+    button.style.setProperty("--task-accent", color.accent);
+    button.style.setProperty("--task-on", color.on);
+    button.dataset.folderColor = color.source;
+  }
   const label = task.status === "done" ? t.uncheckTask : task.repeating ? t.checkOnce : t.checkTask;
   button.title = button.disabled ? title : `${label} · ${title}`;
   button.setAttribute("aria-label", button.title);
@@ -178,7 +211,9 @@ export function taskFeedback(button: HTMLElement, completed: boolean, nextOccurr
   }, 450);
 }
 
-export function taskList(language: keyof typeof strings, refs: References & { clock: Clock }, links: Link[],
+export function taskList(language: keyof typeof strings, refs: References & {
+  clock: Clock; folders?: readonly { id: string; parent_id: string | null; color: string | null }[]; taskColors?: boolean;
+}, links: Link[],
   selection: TaskFilter, actions: Actions) {
   const t = strings[language];
   const heading = el("h2", "card-title", icon("list"), t.taskList);
@@ -212,6 +247,14 @@ export function taskList(language: keyof typeof strings, refs: References & { cl
     return (day.slice(0, 4) === refs.clock.day.slice(0, 4) ? short : full).format(date);
   };
   card.dataset.controls = nt.context.theme.controls ?? nt.context.theme.base;
+  const palette = new Map<string, string>();
+  if (refs.taskColors !== false) {
+    const style = getComputedStyle(document.documentElement);
+    for (const key of COLOR_KEYS) {
+      const value = cssHex(style.getPropertyValue(`--nt-color-${key}`));
+      if (value) palette.set(key, value);
+    }
+  }
   for (const link of links) {
     const { taskId } = link;
     const task = refs.tasks.get(taskId);
@@ -230,12 +273,21 @@ export function taskList(language: keyof typeof strings, refs: References & { cl
       open.append(icon("chevron-right"));
       open.onclick = () => actions.open(taskId);
     } else if (deleted) copy.append(el("span", "task-meta", t.excluded));
-    const manage = tool(`manage-link-${taskId}`, t.manageLink, t.manageShort, "link", () => actions.manage(taskId));
+    const more = icon("ellipsis");
+    more.setAttribute("size", "20");
+    const manage = el("button", "task-tool task-manage", more);
+    manage.id = `manage-link-${taskId}`;
+    manage.title = `${t.manageLink} · ${title}`;
+    manage.setAttribute("aria-haspopup", "dialog");
     manage.setAttribute("aria-label", `${t.manageLink} · ${title}`);
+    manage.onclick = () => actions.manage(taskId);
     const row = el("li", "task-row", open, manage);
     if (task) {
       row.dataset.status = task.status;
-      row.prepend(checkControl(t, link, task, title, actions));
+      const color = refs.taskColors === false ? null : checkColor(task.folderId, refs.folders ?? [], {
+        dark: nt.context.theme.dark, presetColors: palette,
+      });
+      row.prepend(checkControl(t, link, task, title, actions, color));
     }
     if (leaving) row.dataset.leaving = "";
     row.dataset.tone = !task ? "warn" : restricted ? "muted" : task.status === "ready" ? "normal" :

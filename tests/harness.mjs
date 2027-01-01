@@ -8,7 +8,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
   let tasks = [], denied = false, pickedTask = null;
-  let folders = [], shares = [], pickedFolder = null, pickedChoice = null;
+  let folders = [], shares = [], prefs = {}, pickedFolder = null, pickedChoice = null;
   const choiceCalls = [];
   const badges = new Map(), marks = new Map(), cards = new Map();
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
@@ -143,7 +143,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
       }
       case "close": if (fromDialog) closeEditor(first); return;
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, shares,
-        prefs: {}, dependencies: [], completions: [], people: [], attachments: [] });
+        prefs, dependencies: [], completions: [], people: [], attachments: [] });
       case "apply": {
         const error = first?.[0]?.op === "task.update" ? updateTask(first, fromMain) : createTask(first);
         if (error) return reply(undefined, error);
@@ -178,6 +178,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
       // Test controls only. Native changes never pass through the plugin write counter.
       case "applied": return reply(attempts);
       case "folders": folders = first; shares = second; notify(); break;
+      case "prefs": prefs = first; notify(); break;
       case "chooseFolder": pickedFolder = first; break;
       case "chooseTask": pickedTask = first; break;
       case "chooseValue": pickedChoice = first; break;

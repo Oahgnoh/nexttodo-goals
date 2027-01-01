@@ -152,6 +152,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     choose: (value: string | null) => call("chooseValue", value),
     choiceCalls: () => call<{ options: { value: string; label: string }[]; at: string; value?: string }[]>("chooseCalls"),
     folders: (folders: FixtureFolder[], shares: Data["shares"] = []) => call("folders", folders, shares),
+    prefs: (prefs: Data["prefs"]) => call("prefs", prefs),
     applied: () => call<PluginOp[][]>("applied"),
     native: (tasks: FixtureTask[], denied = false) => call("native", tasks, denied),
     deleted: (id: TaskId) => call("deleted", id),

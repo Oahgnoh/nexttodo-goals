@@ -340,6 +340,14 @@ test("linked task card opens, links and manages from independent controls, inclu
   await act(frame, "open-a");
   assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
   assert.equal(await frame.locator("#manage-link-a").getAttribute("aria-label"), "管理关联 · 原生-a");
+  assert.deepEqual(await frame.locator("#manage-link-a").evaluate(button => {
+    const style = getComputedStyle(button), box = button.getBoundingClientRect();
+    return {
+      text: button.innerText.trim(), symbol: button.querySelector("nt-icon")?.getAttribute("name"),
+      popup: button.getAttribute("aria-haspopup"), width: Math.round(box.width), height: Math.round(box.height),
+      background: style.backgroundColor,
+    };
+  }), { text: "", symbol: "ellipsis", popup: "dialog", width: 44, height: 44, background: "rgba(0, 0, 0, 0)" });
   await click(frame, "manage-link-a");
   const manage = await host.openLink();
   assert.deepEqual(await manage.evaluate(() => nt.context.args), { taskId: "a" });
@@ -357,6 +365,92 @@ test("linked task card opens, links and manages from independent controls, inclu
   await frame.waitForSelector("#resume");
   assert.equal(await frame.locator("#linked-create, #addTask").count(), 0);
   assert.equal(await frame.locator("#linked-link").isVisible(), true);
+});
+
+test("linked task checks inherit folder colours, adapt to appearance and follow the native task-colour switch", async t => {
+  const { frame } = await start(t);
+  const base = [
+    { id: "root", name: "工作", parent_id: null, color: "blue" },
+    { id: "branch", name: "项目", parent_id: "root", color: null },
+    { id: "library", name: "阅读", parent_id: null, color: "yellow" },
+    { id: "ink", name: "写作", parent_id: null, color: "#123456" },
+    { id: "plain", name: "未分类", parent_id: null, color: null },
+  ];
+  const rows = [
+    { ...task("a"), folder_id: "branch" },
+    { ...task("b", "waiting"), folder_id: "library" },
+    { ...task("c", "paused"), folder_id: "library" },
+    { ...task("d", "done"), folder_id: "library" },
+    { ...task("e", "dropped"), folder_id: "ink" },
+    { ...task("f"), folder_id: "plain" },
+    { ...task("g", "done"), folder_id: "ink" },
+  ];
+  await seed(frame, { "goal:g": normal, ...Object.fromEntries(rows.map((row, i) => [`link:${row.id}`, link(row.id, 100 + i)])) });
+  await native(frame, rows);
+  await frame.evaluate(folders => mockNt.folders(folders), base);
+  await click(frame, "goal-g");
+  await frame.waitForSelector("#check-a .task-box");
+  const face = id => frame.locator(`#check-${id}`).evaluate(button => {
+    const box = button.querySelector(".task-box");
+    if (!box) return { native: button.querySelectorAll(":scope > nt-task").length };
+    const style = getComputedStyle(box);
+    return {
+      native: button.querySelectorAll(":scope > nt-task").length,
+      accent: button.style.getPropertyValue("--task-accent"),
+      width: Math.round(box.getBoundingClientRect().width * 10) / 10,
+      radius: style.borderTopLeftRadius, border: style.borderTopColor, borderStyle: style.borderTopStyle,
+      background: style.backgroundColor, color: style.color, shadow: style.boxShadow,
+    };
+  });
+  assert.deepEqual(await face("a"), {
+    native: 0, accent: "#2071f3", width: 24, radius: "50%", border: "rgb(32, 113, 243)",
+    borderStyle: "solid", background: "rgb(255, 255, 255)", color: "rgba(0, 0, 0, 0)", shadow: "none",
+  });
+  assert.deepEqual(await face("b"), {
+    native: 0, accent: "#beb10d", width: 24, radius: "50%", border: "rgb(119, 119, 119)",
+    borderStyle: "dashed", background: "rgb(255, 255, 255)", color: "rgba(0, 0, 0, 0)", shadow: "none",
+  });
+  assert.deepEqual(await face("c"), {
+    native: 0, accent: "#beb10d", width: 24, radius: "50%", border: "rgb(119, 119, 119)",
+    borderStyle: "solid", background: "rgb(255, 255, 255)", color: "rgb(80, 80, 80)", shadow: "none",
+  });
+  assert.deepEqual(await face("d"), {
+    native: 0, accent: "#beb10d", width: 24, radius: "50%", border: "rgb(190, 177, 13)",
+    borderStyle: "solid", background: "rgb(190, 177, 13)", color: "rgb(23, 29, 26)", shadow: "none",
+  });
+  assert.deepEqual(await face("e"), {
+    native: 0, accent: "#123456", width: 24, radius: "50%", border: "rgb(119, 119, 119)",
+    borderStyle: "solid", background: "rgb(119, 119, 119)", color: "rgb(248, 248, 250)", shadow: "none",
+  });
+  assert.deepEqual(await face("f"), { native: 1 });
+  assert.equal(await frame.locator("#open-d .task-title").evaluate(title => getComputedStyle(title).color), "rgb(80, 80, 80)");
+
+  await frame.evaluate(() => mockNt.setContext({ theme: { controls: "paper" } }));
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#check-a .task-box")).width === "17px");
+  assert.equal((await face("a")).radius, "2.5px");
+  assert.equal((await face("d")).background, "rgba(0, 0, 0, 0)");
+  await frame.evaluate(() => mockNt.setContext({ theme: { controls: "plain" } }));
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#check-a .task-box")).width === "22px");
+  assert.equal((await face("a")).radius, "4px");
+  await frame.evaluate(() => mockNt.setContext({ theme: { controls: "glass", dark: true } }));
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#check-a .task-box")).width === "24px");
+  assert.notEqual((await face("a")).shadow, "none");
+  assert.equal((await face("g")).background, "rgb(98, 107, 123)");
+  await frame.evaluate(() => mockNt.setContext({ theme: { controls: "default", dark: true } }));
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#check-d .task-box")).backgroundColor === "rgb(229, 213, 19)");
+  assert.equal((await face("d")).color, "rgb(23, 29, 26)");
+  assert.equal((await face("g")).accent, "#626b7b");
+  assert.equal((await face("g")).color, "rgb(255, 255, 255)");
+
+  await frame.evaluate(() => mockNt.prefs({ task_colors: false }));
+  await frame.waitForFunction(() => document.querySelectorAll("#check-a > nt-task").length === 1);
+  assert.deepEqual(await face("a"), { native: 1 });
+  await frame.evaluate(() => mockNt.prefs({ task_colors: true }));
+  await frame.waitForSelector("#check-a .task-box");
+  await frame.evaluate(folders => mockNt.folders(folders.map(folder => folder.id === "root" ? { ...folder, color: "green" } : folder)), base);
+  await frame.waitForFunction(() => document.querySelector("#check-a")?.style.getPropertyValue("--task-accent") === "#05b047");
+  assert.equal((await face("a")).border, "rgb(5, 176, 71)");
+  assert.equal(await writes(frame), 0);
 });
 
 test("linked task filters keep counts, timing, permissions and focus through narrow and wide layouts", async t => {
