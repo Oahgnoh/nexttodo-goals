@@ -16,7 +16,9 @@
 .date-picker-viewport.measuring .date-picker-sheet { animation: none; }
 .date-picker-sheet {
   width: 100%; max-height: 100%; min-width: 0; display: flex; flex-direction: column;
-  background: var(--nt-surface, var(--nt-group));
+  background:
+    linear-gradient(var(--nt-surface-high, var(--nt-surface)), var(--nt-surface-high, var(--nt-surface))),
+    var(--nt-surface, var(--nt-group));
   border-radius: calc(var(--radius) + 14px) calc(var(--radius) + 14px) 0 0;
   box-shadow: 0 -1px 0 var(--nt-outline-variant), 0 -18px 44px color-mix(in srgb, var(--nt-outline) 34%, transparent);
   -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
@@ -29,7 +31,7 @@
   padding: var(--space-3) var(--space-2) var(--space-1) var(--space-5);
 }
 .date-picker-title {
-  margin: 0; font-size: var(--value-size); font-weight: 600; line-height: 1.4; color: var(--nt-text);
+  margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; color: var(--nt-text);
 }
 .date-picker-close {
   flex: none; width: var(--control); min-width: var(--control); height: var(--control); min-height: var(--control);

@@ -7,12 +7,14 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 **Quick start**
 
 1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select the floating New goal button at the bottom right, enter “Prepare to move” and save. Every goal uses Complete tasks, so a name is all you need.
-2. **Make progress.** In goal details, create or link two one-time tasks, “Pack boxes” and “Book movers”. Complete one to see 1 / 2 (50%).
+2. **Make progress.** In goal details, choose the floating Add task button at the bottom right and create or link two one-time tasks, “Pack boxes” and “Book movers”. Complete one to see 1 / 2 (50%).
 3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot.
 
 **Tracking and optional settings**
 
 Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates with the wheel or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details header card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
+
+The floating More menu, the create/edit goal, create task and link task dialogs and the date picker follow the Countdown community plugin’s style: the menu sits beside its trigger button, and dialogs use a top icon and name, grouped field cards and a bottom action bar.
 
 Open a goal to see a tinted header card in the goal colour with an icon watermark, status and large progress figure. Cards below stay open: the main action and waiting reason, dates and notes (including time calculations), linked tasks, and trends and history. Use the system Back action to return to the overview.
 
@@ -33,7 +35,7 @@ Goals checks for changes about once a minute while NextTodo is open and on retur
 
 **Creating tasks**
 
-Choose New task in goal details. Enter a title and select a writable, unarchived folder. The due date is optional. Create task adds one task in that folder and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
+Choose the floating Add task button at the bottom right of goal details, then New task. Enter a title and select a writable, unarchived folder. The due date is optional. Create task adds one task in that folder and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
 
 If interrupted, return to Goals or goal details and choose Finish linking or Finish cleanup instead of creating another task. Recovery checks the original ID, never the title, and never creates or deletes a task. If missing, check sync and folder access. If you undid creation or no longer want the link, Dismiss recovery removes only the recovery record.
 

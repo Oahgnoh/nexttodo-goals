@@ -2,6 +2,7 @@ import { connect, createDialog, dialogArgs, errorKey, ui } from "./host";
 import { validId } from "./links";
 import { validDay, type Goal } from "./goals";
 import { codeOf } from "./creation";
+import { goalAccent } from "./accent";
 import { createStrings, type CreateText } from "./create-strings";
 import { pickDateWheel } from "./date-wheel";
 import "./dialogs.css";
@@ -21,6 +22,8 @@ const cancelButton = document.querySelector<HTMLElement>("#create-cancel")!;
 const error = document.querySelector<HTMLElement>("#create-error")!;
 const destinationText = document.querySelector<HTMLElement>("#create-destination")!;
 const destinationName = document.querySelector<HTMLElement>("#create-destination-name")!;
+const heroTile = document.querySelector<HTMLElement>("#create-goal-tile")!;
+const heroGlyph = heroTile.querySelector("nt-glyph")!;
 
 let t = createStrings.zh;
 let language: "zh" | "en" = "zh";
@@ -101,6 +104,9 @@ async function load() {
     destination = await creation.destination(args.goalId);
     destinationName.textContent = destination.name;
     destinationText.hidden = false;
+    heroGlyph.setAttribute("icon", destination.icon ?? "target");
+    const accent = goalAccent(destination);
+    if (accent) heroTile.style.setProperty("--goal-accent", accent);
   } catch (value) {
     issue = issueFor(value);
     blocked = true;

@@ -43,6 +43,7 @@ let pageMotion: "detail" | "overview" | null = null;
 let taskListMotion: "next" | "prev" | null = null;
 const taskFilters: TaskFilter[] = ["allTasks", "doable", "waiting", "paused", "unscheduled", "ended"];
 let fabEntered = false;
+let detailFabEntered = false;
 
 function accentStyle<T extends HTMLElement>(node: T, goal?: Goal): T {
   const accent = goal ? goalAccent(goal) : "";
@@ -644,8 +645,13 @@ function details(goal: Goal) {
       })));
       break;
     case "addTask": {
-      const trigger = command("addTask", "plus");
-      highlight(trigger);
+      const plus = icon("plus");
+      plus.setAttribute("size", "22");
+      const trigger = el("button", "fab detail-fab", plus, el("span", "", t.addTask)) as HTMLButtonElement;
+      trigger.id = "addTask";
+      trigger.type = "button";
+      if (!detailFabEntered) { trigger.classList.add("surface-enter"); detailFabEntered = true; }
+      page.append(trigger);
       attachMenu(page, trigger, canCreate(goal) ? [create(), link()] : [link()]);
       break;
     }
@@ -816,6 +822,10 @@ function draw() {
   }
   const priorScroll = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop;
   main.replaceChildren(body);
+  // The add-task FAB floats at the viewport corner; keep it outside the detail
+  // container so the sliding entrance does not become its containing block.
+  const detailFab = main.querySelector<HTMLElement>(".detail > .detail-fab");
+  if (detailFab) main.append(detailFab);
   const nextScroll = main.querySelector<HTMLElement>(".overview-scroll");
   if (nextScroll && priorScroll !== undefined) nextScroll.scrollTop = priorScroll;
   if (pageMotion) {

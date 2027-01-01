@@ -1,71 +1,147 @@
 @import "./common.css";
 
-/* Shared form vocabulary for the goal editor, new-task and link dialogs. */
-main > h1 {
-  margin: 0;
-  font-family: var(--nt-title-font, var(--nt-font));
-  font-size: var(--title-size);
-  font-weight: var(--nt-title-weight, 700);
-  letter-spacing: var(--nt-title-tracking, -.01em);
-  line-height: 1.35;
+/* Dialog forms follow the community countdown plugin's sheet: a 56px tinted
+   tile beside a 22px underlined name, grouped field rows, a note card and a
+   footer with cancel on the left and the primary action on the right. */
+main { max-width: 34rem; padding: 4px 20px 16px; line-height: 1.5; }
+@media (max-width: 360px) {
+  main { padding: 4px 16px 8px; }
+  .hero { gap: 12px; }
+  .hero-tile { flex-basis: 52px; width: 52px; height: 52px; min-height: 52px; }
+  main .name-input { font-size: 20px; }
 }
-main label {
-  display: block; font-size: var(--caption-size); font-weight: 600; letter-spacing: .01em;
-  line-height: 1.4; color: var(--nt-text-variant);
+
+/* Hero: tinted tile + big undecorated name with a quiet summary line. */
+.hero { display: flex; align-items: flex-start; gap: 14px; padding: 4px 0 18px; }
+.hero-tile {
+  position: relative; flex: 0 0 56px; width: 56px; height: 56px; aspect-ratio: 1;
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
+  color: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 68%, var(--nt-text));
 }
-.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
-.input-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+button.hero-tile { cursor: pointer; }
+button.hero-tile:is(:hover, :active) {
+  background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 24%, var(--nt-group));
+}
+button.hero-tile:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
+.hero-main { flex: 1 1 auto; min-width: 0; }
+.hero-title {
+  margin: 0; font-family: var(--nt-title-font, var(--nt-font));
+  font-size: 22px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere;
+}
+.hero-summary { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--nt-text-variant); }
+.hero-summary strong { font-weight: 500; color: var(--nt-text-variant); }
 main .name-input {
-  width: 100%; min-width: 0; min-height: var(--control); padding: var(--space-1) 0;
-  border: 0; border-bottom: 1.5px solid var(--line); border-radius: 0;
-  background: transparent; box-shadow: none; color: var(--nt-text);
+  display: block; width: 100%; min-width: 0; min-height: 46px; padding: 4px 2px;
+  border: 0; border-bottom: 1.5px solid var(--nt-outline-variant); border-radius: 0;
+  background: none; box-shadow: none; color: var(--nt-text);
   font-family: var(--nt-title-font, var(--nt-font)); font-size: 22px; font-weight: 600; line-height: 1.3;
+  -webkit-appearance: none; appearance: none; transition: border-color var(--motion-fast);
 }
-main .name-input::placeholder { color: var(--nt-text-variant); font-weight: 400; }
-main .name-input:focus { border-bottom-color: var(--nt-primary); }
-main .name-input:focus-visible { outline: none; border-bottom-color: var(--nt-primary); box-shadow: inset 0 -2px 0 var(--nt-primary); }
+main .name-input::placeholder { color: var(--nt-outline); font-weight: 500; }
+main .name-input:focus, main .name-input:focus-visible { outline: none; border-bottom-color: var(--nt-primary); }
 main .name-input[aria-invalid],
-main .name-input[aria-invalid="true"] { border-bottom-color: var(--error-mark); }
-main input.name-input[aria-invalid="true"] { outline: none; box-shadow: inset 0 -2px 0 var(--error-mark); }
+main .name-input[aria-invalid="true"] { border-bottom-color: var(--nt-error, var(--error-mark)); }
 main .name-input:read-only { color: var(--nt-text-variant); }
-main :is(input, textarea) {
-  width: 100%; min-width: 0; min-height: var(--field);
-  font: inherit; color: var(--nt-text);
-}
-main :is(nt-select, select) { width: 100%; min-width: 0; }
-main :is(input, textarea):focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
-main :is(input, textarea)[aria-invalid],
-main :is(input, textarea)[aria-invalid="true"] { outline: var(--ring-error); outline-offset: var(--ring-offset); }
-main :is(input, textarea):read-only { color: var(--nt-text-variant); }
 
-/* A date field: one 48px bordered control with picker and clear inside. */
-.date-line {
-  gap: 0; padding-inline: var(--space-3) 2px; min-height: var(--field);
-  background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--radius-small);
+/* Grouped field rows: host group surface, 52px rows, inset hairlines. */
+.fields { display: flex; flex-direction: column; }
+.field-row {
+  position: relative; display: flex; align-items: center; gap: 8px; min-width: 0;
+  min-height: 52px; padding: 2px var(--nt-space);
+  background-color: var(--nt-group);
+  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
 }
-.date-line:focus-within { outline: var(--ring); outline-offset: var(--ring-offset); }
-.date-line:has(button:focus-visible) { outline: none; }
-.date-line:has(input[aria-invalid]),
-.date-line:has(input[aria-invalid="true"]) { outline: var(--ring-error); outline-offset: var(--ring-offset); }
-.date-line input,
-.date-line input[aria-invalid],
-.date-line input[aria-invalid="true"] {
-  flex: 1; min-width: 0; height: calc(var(--field) - 2px); min-height: 0; padding-inline: 0;
-  border: 0; background: transparent; box-shadow: none; outline: none;
+.field-row:first-child { border-start-start-radius: var(--nt-radius); border-start-end-radius: var(--nt-radius); }
+.field-row:last-child { border-end-start-radius: var(--nt-radius); border-end-end-radius: var(--nt-radius); }
+.field-row:only-child { border-radius: var(--nt-radius); }
+.field-row + .field-row::before {
+  content: ""; position: absolute; top: 0; inset-inline: var(--nt-space);
+  border-top: .5px solid var(--nt-outline-variant); pointer-events: none;
 }
-.date-line button {
-  width: var(--control); min-width: var(--control); height: var(--control); min-height: var(--control);
-  flex: none; padding: 0; color: var(--nt-primary); border-radius: var(--radius-small);
+button.field-row {
+  width: 100%; font: inherit; color: inherit; text-align: start; cursor: pointer; border: 0;
 }
-.date-line button:is(:hover, :active) { background: var(--nt-press); }
-.date-line button:last-child { color: var(--nt-text-variant); }
+button.field-row:is(:hover, :active) {
+  background-color: var(--nt-group);
+  box-shadow: inset 0 0 0 100vmax var(--nt-press);
+}
+button.field-row:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
+.field-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.field-icon { flex: none; display: inline-flex; align-items: center; color: var(--nt-text-variant); }
+.field-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 16px; font-weight: var(--nt-font-weight, 400); color: var(--nt-text);
+}
+.field-value {
+  flex: 0 1 auto; min-width: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--nt-text-variant); font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.field-row > nt-icon { flex: none; color: var(--nt-text-variant); }
+.field-row nt-select { flex: 0 1 10.5rem; min-width: 0; max-width: 52%; }
+.field-row:focus-within { z-index: 1; box-shadow: inset 0 0 0 2px var(--nt-primary); }
 
-main footer.actions, main footer > .actions {
-  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap;
+.row-end { flex: 0 0 auto; display: flex; align-items: center; }
+.row-end input {
+  width: 6.2rem; min-width: 0; height: 44px; min-height: 0; padding: 0 4px;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--nt-text);
+  font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; text-align: end;
+  -webkit-appearance: none; appearance: none;
 }
-main :is(input, textarea, select, nt-select, [role="alert"]) { scroll-margin-bottom: var(--space-8); }
+.row-end input::placeholder { color: var(--nt-text-variant); opacity: .85; }
+.row-end input:focus, .row-end input:focus-visible { outline: none; }
+.row-end button {
+  flex: none; width: 36px; min-width: 36px; height: 44px; min-height: 44px; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; background: none; color: var(--nt-text-variant);
+}
+.row-end button:is(:hover, :active) { background-color: var(--nt-press); color: var(--nt-text); }
+@media (max-width: 360px) {
+  .field-row { padding-inline: 12px; }
+  .row-end input { width: 5.6rem; font-size: 13px; }
+}
 
-/* Dialog content settles in as the host sheet opens; newly revealed fields and messages ease in too. */
+/* Note card: the quiet surface for the goal description. */
+.note-card {
+  margin-top: 14px; padding: 10px 16px 12px; border-radius: var(--nt-radius);
+  background-color: var(--nt-group);
+  box-shadow: var(--nt-card-edge, var(--card-edge));
+  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
+}
+.note-head {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 4px;
+  font-size: 12.5px; font-weight: 500; color: var(--nt-text-variant);
+}
+.note-head nt-icon { flex: none; }
+.note-value { margin: 0; font-size: 15px; line-height: 1.55; color: var(--nt-text); overflow-wrap: anywhere; }
+.note-sub { margin: 4px 0 0; font-size: 13px; line-height: 1.5; }
+.note-card textarea {
+  display: block; width: 100%; min-width: 0; min-height: 92px; padding: 2px 0;
+  border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--nt-text);
+  font: inherit; font-size: 15px; line-height: 1.5; resize: none;
+  -webkit-appearance: none; appearance: none;
+}
+.note-card textarea::placeholder { color: var(--nt-text-variant); opacity: .85; }
+.note-card textarea:focus, .note-card textarea:focus-visible { outline: none; }
+
+.group-note {
+  margin: 10px 4px 0; font-size: 13px; line-height: 1.5;
+  color: var(--nt-text-variant); overflow-wrap: anywhere;
+}
+.form-error {
+  display: block; margin: 10px 4px 0; font-size: 13px; line-height: 1.5;
+  color: var(--nt-error, var(--error-text)); white-space: pre-line; overflow-wrap: anywhere;
+}
+
+/* Actions sit under the content: cancel on the left, primary on the right. */
+footer.dialog-actions {
+  display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  gap: 8px; margin-top: 20px;
+}
+.dialog-actions nt-button { min-height: 44px; }
+.dialog-actions .cancel { margin-inline-end: auto; }
+
+/* Dialog content settles in as the host sheet opens; revealed blocks ease in too. */
 @media (prefers-reduced-motion: no-preference) {
   :is(#fields, #pace-help, #link-preview, #link-fields, #link-current, #create-destination):not([hidden]) {
     animation: surface-in var(--motion) var(--ease) both;

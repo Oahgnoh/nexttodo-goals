@@ -5,13 +5,24 @@ let dismiss: (() => void) | undefined;
 export function closeDetailMenu() { dismiss?.(); }
 
 // Outside the card: nt-card clips its slot and glass themes create a containing
-// block. The shield consumes outside taps rather than activating a control below.
+// block. The overlay is clear, like the community plugin's action menu, and
+// consumes outside taps rather than activating a control below.
 export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLElement[]) {
-  const panel = el("div", "detail-menu", ...items);
+  const content: HTMLElement[] = [];
+  for (const item of items) {
+    if (item.id === "remove") {
+      const sep = el("div", "menu-sep");
+      sep.setAttribute("aria-hidden", "true");
+      content.push(sep);
+    }
+    content.push(item);
+  }
+  const panel = el("div", "detail-menu", ...content);
   const shield = el("div", "menu-shield", panel);
   panel.id = `${trigger.id}-menu`;
   panel.setAttribute("role", "menu");
   panel.setAttribute("aria-labelledby", trigger.id);
+  panel.tabIndex = -1;
   trigger.setAttribute("aria-haspopup", "menu");
   trigger.setAttribute("aria-controls", panel.id);
   trigger.setAttribute("aria-expanded", "false");
@@ -21,10 +32,21 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
   }
   shield.hidden = true;
   page.append(shield);
+  // Anchor to the trigger's trailing edge, flip above if the menu would leave the
+  // viewport and keep a small margin on every side.
   function position() {
-    const { right, bottom } = trigger.getBoundingClientRect();
-    panel.style.left = `${Math.max(8, Math.min(right, innerWidth - 8) - panel.offsetWidth)}px`;
-    panel.style.top = `${Math.max(8, Math.min(bottom + 4, innerHeight - panel.offsetHeight - 8))}px`;
+    const rect = trigger.getBoundingClientRect();
+    const margin = 8, gap = 6;
+    const width = panel.offsetWidth, height = panel.offsetHeight;
+    const maxLeft = Math.max(margin, innerWidth - width - margin);
+    const left = Math.min(Math.max(margin, rect.right - width), maxLeft);
+    let top = rect.bottom + gap;
+    const below = top + height <= innerHeight - margin;
+    if (!below) top = rect.top - gap - height;
+    top = Math.min(Math.max(margin, top), Math.max(margin, innerHeight - height - margin));
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+    panel.style.transformOrigin = `right ${below ? "top" : "bottom"}`;
   }
   function show(index: number) {
     closeDetailMenu();
@@ -42,7 +64,7 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
     shield.hidden = false;
     position();
     window.addEventListener("resize", position);
-    items[index].focus();
+    items[index].focus({ preventScroll: true });
   }
   trigger.onclick = () => show(0);
   trigger.onkeydown = event => {
@@ -52,8 +74,11 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
   };
   // Close before a command opens a dialog or starts a redraw.
   shield.addEventListener("click", event => {
-    if (event.target !== panel) closeDetailMenu();
+    if (!panel.contains(event.target as Node)) closeDetailMenu();
   }, true);
+  panel.addEventListener("click", event => {
+    if ((event.target as Element).closest("button")) closeDetailMenu();
+  });
   panel.onkeydown = event => {
     const current = items.indexOf(document.activeElement as HTMLElement);
     let next: number;
@@ -68,7 +93,7 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
     }
     event.preventDefault();
     event.stopPropagation();
-    if (items[next]) items[next].focus();
+    if (items[next]) items[next].focus({ preventScroll: true });
     else closeDetailMenu();
   };
 }

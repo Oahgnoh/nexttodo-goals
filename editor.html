@@ -9,53 +9,63 @@
     <main id="editor" class="surface-enter">
       <div id="fields" hidden>
         <div class="hero">
-          <button id="look" type="button"><nt-glyph icon="target" size="26"></nt-glyph></button>
+          <button id="look" type="button" class="hero-tile"><nt-glyph icon="target" size="28"></nt-glyph></button>
           <div class="hero-main">
             <label class="sr-only" for="name" data-text="name"></label>
             <input id="name" class="name-input" type="text" autocomplete="off" enterkeyhint="done" required />
-            <div class="tracking">
+            <div class="tracking hero-summary">
               <span data-text="modeLabel"></span>
               <strong id="mode" data-text="tasks"></strong>
             </div>
           </div>
         </div>
-        <div class="date-fields">
-          <div class="field">
-            <label for="start" data-text="optionalStart"></label>
-            <div class="input-line date-line">
+        <div class="fields">
+          <div class="field-row">
+            <label class="field-main" for="start">
+              <span class="field-icon"><nt-icon name="calendar" size="20" aria-hidden="true"></nt-icon></span>
+              <span class="field-label" data-text="optionalStart"></span><span class="sr-only" data-text="optionalTag"></span>
+            </label>
+            <div class="row-end">
               <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
-              <button id="pick-start" type="button"><nt-icon name="calendar"></nt-icon></button>
-              <button id="clear-start" type="button" hidden><nt-icon name="x"></nt-icon></button>
+              <button id="clear-start" type="button" hidden><nt-icon name="x" size="18" aria-hidden="true"></nt-icon></button>
+              <button id="pick-start" type="button"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
             </div>
           </div>
-          <div class="field">
-            <label for="due" data-text="optionalDue"></label>
-            <div class="input-line date-line">
+          <div class="field-row">
+            <label class="field-main" for="due">
+              <span class="field-icon"><nt-icon name="flag" size="20" aria-hidden="true"></nt-icon></span>
+              <span class="field-label" data-text="optionalDue"></span><span class="sr-only" data-text="optionalTag"></span>
+            </label>
+            <div class="row-end">
               <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
-              <button id="pick-due" type="button"><nt-icon name="calendar"></nt-icon></button>
-              <button id="clear-due" type="button" hidden><nt-icon name="x"></nt-icon></button>
+              <button id="clear-due" type="button" hidden><nt-icon name="x" size="18" aria-hidden="true"></nt-icon></button>
+              <button id="pick-due" type="button"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
             </div>
+          </div>
+          <div class="field-row">
+            <label class="field-main" for="pace">
+              <span class="field-icon"><nt-icon name="clock" size="20" aria-hidden="true"></nt-icon></span>
+              <span class="field-label" data-text="paceLabel"></span>
+            </label>
+            <nt-select id="pace" value="deadlines" aria-describedby="pace-help">
+              <option value="deadlines" data-text="deadlines"></option>
+              <option value="even" data-text="evenPace"></option>
+            </nt-select>
           </div>
         </div>
-        <div class="field">
-          <label for="description" data-text="description"></label>
+        <div class="note-card">
+          <label class="note-head" for="description">
+            <nt-icon name="file-text" size="16" aria-hidden="true"></nt-icon>
+            <span data-text="description"></span>
+          </label>
           <textarea id="description" rows="2"></textarea>
         </div>
-        <div class="field">
-          <label for="pace" data-text="paceLabel"></label>
-          <nt-select id="pace" value="deadlines" aria-describedby="pace-help">
-            <option value="deadlines" data-text="deadlines"></option>
-            <option value="even" data-text="evenPace"></option>
-          </nt-select>
-          <p id="pace-help" class="muted" data-text="paceHelp" hidden></p>
-        </div>
+        <p id="pace-help" class="group-note" data-text="paceHelp" hidden></p>
       </div>
-      <footer>
-        <span id="error" role="alert" hidden></span>
-        <div class="actions">
-          <nt-button variant="text" id="cancel"></nt-button>
-          <nt-button id="save" hidden></nt-button>
-        </div>
+      <p id="error" class="form-error" role="alert" hidden></p>
+      <footer class="dialog-actions">
+        <nt-button variant="text" id="cancel" class="cancel"></nt-button>
+        <nt-button id="save" hidden></nt-button>
       </footer>
     </main>
     <script type="module" src="./src/editor.ts"></script>

@@ -392,6 +392,33 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await click(frame, "more");
     assert.ok(await frame.isVisible("#more-menu #edit"));
+    const menu = await frame.locator("#more-menu").evaluate(node => {
+      for (const animation of node.getAnimations()) animation.finish();
+      const css = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      const item = node.querySelector("#edit");
+      const remove = node.querySelector("#remove");
+      return {
+        position: css.position, minWidth: css.minWidth, padding: css.padding, radius: css.borderRadius,
+        width: Math.round(rect.width), left: rect.left, right: rect.right, vw: innerWidth,
+        itemHeight: item.getBoundingClientRect().height, itemAlign: getComputedStyle(item).justifyContent,
+        itemFont: getComputedStyle(item).fontSize,
+        removeColor: getComputedStyle(remove).color, error: getComputedStyle(node).getPropertyValue("--nt-error").trim(),
+        sep: node.querySelector(".menu-sep").getBoundingClientRect().height,
+        shield: getComputedStyle(node.parentElement).backgroundColor,
+      };
+    });
+    assert.equal(menu.position, "fixed");
+    assert.equal(menu.minWidth, "152px");
+    assert.equal(menu.padding, "6px");
+    assert.equal(menu.radius, "16px");
+    assert.ok(menu.width >= 152 && menu.left >= 0 && menu.right <= menu.vw);
+    assert.equal(menu.itemHeight, 44);
+    assert.equal(menu.itemAlign, "flex-start");
+    assert.equal(menu.itemFont, "15px");
+    assert.equal(menu.sep, 0.5);
+    assert.equal(menu.shield, "rgba(0, 0, 0, 0)");
+    assert.equal(menu.removeColor, "rgb(180, 33, 35)");
     assert.equal(await frame.evaluate(() => mockNt.back()), true);
     assert.equal(await frame.isVisible("#more-menu"), false);
     assert.equal(await focus(frame), "more");
@@ -429,6 +456,99 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#history-card").isVisible(), true);
   assert.ok(await detail.locator(".detail-card").count() >= 3);
   assert.ok(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test("detail floats add task and the community menu and dialogs share the sheet layout", async t => {
+  const host = await start(t);
+  await host.page.setViewportSize({ width: 390, height: 844 });
+  await seed(host.frame, { "goal:g": normal });
+  await host.frame.waitForSelector(".overview #goal-g");
+  await click(host.frame, "goal-g");
+  await host.frame.waitForSelector("#addTask.fab");
+  const fab = host.frame.locator("#addTask.fab");
+  assert.ok(await fab.isVisible());
+  assert.equal(await fab.innerText(), "添加事项");
+  assert.equal(await fab.evaluate(node => getComputedStyle(node).position), "fixed");
+  const fabBox = await fab.boundingBox();
+  assert.ok(fabBox && Math.round(fabBox.height) === 56 && 390 - (fabBox.x + fabBox.width) <= 24 &&
+    844 - (fabBox.y + fabBox.height) <= 24);
+  await fab.click();
+  await host.frame.waitForSelector("#addTask-menu:not([hidden])");
+  const menu = await host.frame.locator("#addTask-menu").evaluate(node => {
+    for (const animation of node.getAnimations()) animation.finish();
+    const rect = node.getBoundingClientRect();
+    const css = getComputedStyle(node);
+    return { x: rect.x, y: rect.y, w: rect.width, h: rect.height, position: css.position,
+      padding: css.padding, minWidth: css.minWidth,
+      items: [...node.querySelectorAll("button")].map(b => b.textContent) };
+  });
+  assert.deepEqual(menu.items, ["新建事项", "关联已有事项"]);
+  assert.equal(menu.position, "fixed");
+  assert.equal(menu.padding, "6px");
+  assert.equal(menu.minWidth, "152px");
+  assert.ok(menu.x >= 0 && menu.x + menu.w <= 390 && menu.y >= 0 && menu.y + menu.h <= 844);
+  assert.ok(menu.y + menu.h <= fabBox.y);
+  await host.frame.locator("#createTask").click();
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  const create = await form.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const css = selector => getComputedStyle(document.querySelector(selector));
+    const rows = [...document.querySelectorAll("#create-fields .field-row")].map(row => row.offsetHeight);
+    const cancel = rect("#create-cancel"), submit = rect("#create-submit");
+    return {
+      tile: { width: document.querySelector("#create-goal-tile").offsetWidth, height: document.querySelector("#create-goal-tile").offsetHeight }, title: css("#task-title").fontSize, titleBorder: css("#task-title").borderBottomWidth,
+      rows,
+      folderTag: document.querySelector("#pick-folder").tagName, folderRadius: css("#pick-folder").borderTopLeftRadius,
+      help: css("#create-help").fontSize, cancel: { x: cancel.x, y: cancel.y, h: cancel.height },
+      submit: { x: submit.x, right: submit.right, y: submit.y, h: submit.height }, width: innerWidth,
+    };
+  });
+  assert.equal(Math.round(create.tile.width), 56);
+  assert.equal(Math.round(create.tile.height), 56);
+  assert.equal(create.title, "22px");
+  assert.ok(parseFloat(create.titleBorder) >= 1);
+  assert.equal(create.rows.length, 2);
+  assert.ok(create.rows.every(h => h >= 52));
+  assert.equal(create.folderTag, "BUTTON");
+  assert.equal(create.folderRadius, "16px");
+  assert.equal(create.help, "13px");
+  assert.ok(create.cancel.h >= 44 && create.submit.h >= 44);
+  assert.ok(create.cancel.x < 30 && create.submit.right > create.width - 30);
+  assert.ok(Math.abs(create.cancel.y - create.submit.y) <= 2);
+  await click(form, "create-cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+
+  await host.frame.locator("#more").click();
+  await host.frame.locator("#edit").click();
+  const editForm = await host.openEditor();
+  await editForm.waitForSelector("#fields:not([hidden])");
+  const editor = await editForm.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const css = selector => getComputedStyle(document.querySelector(selector));
+    const rows = [...document.querySelectorAll("#fields .field-row")].map(row => row.offsetHeight);
+    const cancel = rect("#cancel"), save = rect("#save");
+    return {
+      tile: { width: document.querySelector("#look").offsetWidth, height: document.querySelector("#look").offsetHeight }, name: css("#name").fontSize, rows,
+      noteRadius: css(".note-card").borderRadius, noteArea: css("#description").borderTopWidth,
+      noteFont: css("#description").fontSize, cancel: { x: cancel.x, y: cancel.y, h: cancel.height },
+      save: { right: save.right, y: save.y, h: save.height }, width: innerWidth,
+      headings: document.querySelectorAll("h1").length,
+    };
+  });
+  assert.equal(Math.round(editor.tile.width), 56);
+  assert.equal(editor.name, "22px");
+  assert.equal(editor.rows.length, 3);
+  assert.ok(editor.rows.every(h => h >= 52));
+  assert.equal(editor.noteRadius, "16px");
+  assert.equal(editor.noteArea, "0px");
+  assert.equal(editor.noteFont, "15px");
+  assert.equal(editor.headings, 0);
+  assert.ok(editor.cancel.h >= 44 && editor.save.h >= 44);
+  assert.ok(editor.cancel.x < 30 && editor.save.right > editor.width - 30);
+  assert.ok(Math.abs(editor.cancel.y - editor.save.y) <= 2);
+  await click(editForm, "cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
 });
 
 test("overview keeps the filter bar fixed while the list scrolls in its own host", async t => {

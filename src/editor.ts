@@ -95,7 +95,8 @@ function labels() {
 
 function explain(control: HTMLElement) {
   control.setAttribute("aria-describedby", error.id);
-  (control.closest(".input-line") ?? control).after(error);
+  const after = control.closest(".hero") ?? control.closest(".note-card") ?? control.closest(".fields") ?? control;
+  after.after(error);
   labels();
   control.focus({ preventScroll: true });
   control.scrollIntoView({ block: "center" });
@@ -106,7 +107,7 @@ function resetIssue() {
   fields.querySelector("[aria-invalid]")?.removeAttribute("aria-invalid");
   fields.querySelector("[aria-describedby=error]")?.removeAttribute("aria-describedby");
   pace.setAttribute("aria-describedby", "pace-help");
-  footer.prepend(error);
+  footer.before(error);
   issue = null;
   labels();
 }

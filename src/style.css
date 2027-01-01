@@ -195,27 +195,41 @@ button.row-action {
 }
 button.row-action:is(:hover, :active) { background: var(--nt-press); }
 
-/* Detail menu */
-.menu-shield { position: fixed; inset: 0; z-index: 5; background: var(--nt-press); overflow: hidden; overscroll-behavior: contain; }
-.detail-menu {
-  position: absolute; box-sizing: border-box; width: min(17rem, 100% - 16px); max-height: calc(100% - 16px);
-  overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2); border: 1px solid var(--nt-outline-variant);
-  background: var(--nt-surface); box-shadow: 0 10px 36px var(--nt-press); border-radius: var(--radius);
+/* Detail menu: the community plugin's compact floating action menu. */
+.menu-shield {
+  position: fixed; inset: 0; z-index: 56; overflow: hidden; overscroll-behavior: contain;
 }
+.detail-menu {
+  position: fixed; box-sizing: border-box; min-width: 152px; max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 6px; border-radius: var(--nt-radius);
+  background: var(--nt-surface-high, var(--nt-surface-container));
+  box-shadow: var(--nt-card-edge, var(--card-edge)), 0 12px 32px color-mix(in srgb, var(--nt-outline) 26%, transparent);
+  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
+}
+.detail-menu:focus, .detail-menu:focus-visible { outline: none; }
 @keyframes menu-in {
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .detail-menu { animation: menu-in 160ms var(--ease); }
-  .menu-shield { animation: fade-in 160ms ease; }
 }
 .detail-menu button {
-  justify-content: flex-start; width: 100%; min-height: var(--control); padding: 0 var(--space-4);
-  font-size: var(--body-size); font-weight: 500; text-align: start;
-  color: var(--nt-text); border-radius: var(--radius-small);
+  display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 44px; padding: 0 12px;
+  border: 0; border-radius: var(--nt-radius-small); background: none;
+  color: var(--nt-text); font-size: 15px; font-weight: 500; line-height: 1.4; text-align: left;
+  transition: background-color var(--motion-fast);
 }
-.detail-menu #remove { color: var(--error-text); margin-top: var(--space-2); border-top: 1px solid var(--nt-outline-variant); }
+.detail-menu button:is(:hover, :active) { background-color: var(--nt-press); }
+.detail-menu #remove { color: var(--nt-error, var(--error-text)); }
+.detail-menu #remove:active { background-color: color-mix(in srgb, var(--nt-error, var(--error-mark)) 12%, transparent); }
+@media (hover: hover) {
+  .detail-menu #remove:hover { background-color: color-mix(in srgb, var(--nt-error, var(--error-mark)) 12%, transparent); }
+}
+.menu-sep {
+  height: 0.5px; margin: 6px 12px; background: var(--nt-outline-variant);
+}
 
 /* Completion snapshot */
 .snapshot .memorial {

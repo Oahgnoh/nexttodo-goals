@@ -7,39 +7,43 @@
   </head>
   <body>
     <main id="create-task" class="surface-enter">
-      <p id="create-destination" class="create-context" role="status" hidden>
-        <span data-text="destinationLabel"></span>
-        <strong id="create-destination-name"></strong>
-      </p>
-      <div id="create-fields">
-        <div class="field">
+      <div class="hero">
+        <span id="create-goal-tile" class="hero-tile" aria-hidden="true">
+          <nt-glyph icon="target" size="28"></nt-glyph>
+        </span>
+        <div class="hero-main">
           <label class="sr-only" for="task-title" data-text="taskTitle"></label>
           <input id="task-title" class="name-input" type="text" autocomplete="off" required />
+          <p id="create-destination" class="hero-summary" role="status" hidden>
+            <span data-text="destinationLabel"></span><span aria-hidden="true"> · </span><strong id="create-destination-name"></strong>
+          </p>
         </div>
-
-        <div class="field">
-          <label for="pick-folder" data-text="folder"></label>
-          <div class="input-line create-line">
-            <button id="pick-folder" type="button" class="create-pick" aria-describedby="task-folder">
-              <span id="task-folder" class="muted"></span>
-              <nt-icon name="folder-open" aria-hidden="true"></nt-icon>
-            </button>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="task-due" data-text="due"></label>
-          <div class="input-line date-line create-line">
+      </div>
+      <div id="create-fields" class="fields">
+        <button id="pick-folder" type="button" class="field-row" aria-describedby="task-folder">
+          <span class="field-main">
+            <span class="field-icon"><nt-icon name="folder" size="20" aria-hidden="true"></nt-icon></span>
+            <span class="field-label" data-text="folder"></span>
+          </span>
+          <span id="task-folder" class="field-value muted"></span>
+          <nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon>
+        </button>
+        <div class="field-row">
+          <label class="field-main" for="task-due">
+            <span class="field-icon"><nt-icon name="calendar" size="20" aria-hidden="true"></nt-icon></span>
+            <span class="field-label" data-text="due"></span><span class="sr-only" data-text="optionalTag"></span>
+          </label>
+          <div class="row-end">
             <input id="task-due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
-            <button id="pick-due" type="button" aria-label="Choose due date"><nt-icon name="calendar" aria-hidden="true"></nt-icon></button>
-            <button id="clear-due" type="button" aria-label="Clear due date"><nt-icon name="x" aria-hidden="true"></nt-icon></button>
+            <button id="clear-due" type="button" aria-label="Clear due date"><nt-icon name="x" size="18" aria-hidden="true"></nt-icon></button>
+            <button id="pick-due" type="button" aria-label="Choose due date"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
           </div>
         </div>
       </div>
-      <p id="create-help" class="muted" data-text="nativeHelp"></p>
-      <p id="create-error" role="alert" hidden></p>
-      <footer class="actions">
-        <nt-button variant="text" id="create-cancel"></nt-button>
+      <p id="create-help" class="group-note" data-text="nativeHelp"></p>
+      <p id="create-error" class="form-error" role="alert" hidden></p>
+      <footer class="dialog-actions">
+        <nt-button variant="text" id="create-cancel" class="cancel"></nt-button>
         <nt-button id="create-submit"></nt-button>
       </footer>
     </main>
