@@ -89,26 +89,16 @@ button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .field-row nt-segmented { flex: 0 0 auto; width: 136px; max-width: 55%; }
 .field-row nt-segmented[disabled] { opacity: .45; pointer-events: none; }
 
-.row-end { flex: 0 0 auto; display: flex; align-items: center; }
-.row-end input {
-  width: 6.2rem; min-width: 0; height: 44px; min-height: 0; padding: 0 4px;
-  border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--nt-text);
-  font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; text-align: end;
-  -webkit-appearance: none; appearance: none;
+.field-row .date-value {
+  flex: 0 0 auto; max-width: 62%; font-size: 14px; font-variant-numeric: tabular-nums;
+  color: var(--nt-text); text-align: end;
 }
-.row-end input::placeholder { color: var(--nt-text-variant); opacity: .85; }
-.row-end input:focus, .row-end input:focus-visible { outline: none; }
-.row-end button {
-  flex: none; width: 36px; min-width: 36px; height: 44px; min-height: 44px; padding: 0;
-  display: grid; place-items: center; border-radius: 50%; background: none; color: var(--nt-text-variant);
+.field-row .date-value:empty::before {
+  content: attr(data-placeholder); color: var(--nt-text-variant); opacity: .85;
 }
-/* The row owns the press feedback (like a folder row); the arrow must not
-   paint a separate circle behind itself. */
-.row-end button:is(:hover, :active) { background: none; color: var(--nt-text-variant); }
-.row-end button:focus-visible { outline: var(--ring); outline-offset: -4px; }
 .field-row nt-switch { flex: 0 0 auto; margin-inline-start: auto; }
 .field-row.is-locked { opacity: .55; }
-.field-row.is-locked .row-end, .field-row.is-locked .field-main { pointer-events: none; }
+.field-row.is-locked:disabled { opacity: .55; }
 @media (max-width: 360px) {
   main { padding: 4px 16px 8px; }
   .hero { gap: 12px; }
@@ -117,8 +107,7 @@ button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
   .field-row { padding-inline: 10px; gap: 6px; }
   .field-main { gap: 6px; }
   .field-label { font-size: 15px; }
-  .row-end input { width: 5.6rem; font-size: 13px; }
-  .row-end button { width: 34px; min-width: 34px; }
+  .field-row .date-value { font-size: 13px; }
 }
 
 /* Note card: the quiet surface for the goal description. */

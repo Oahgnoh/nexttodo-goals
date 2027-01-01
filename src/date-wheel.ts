@@ -1,4 +1,5 @@
 import { el, icon, ntButton } from "./dom";
+import { ui } from "./host";
 import { validDay } from "./periods";
 import "./date-wheel.css";
 
@@ -166,20 +167,31 @@ export function pickDateWheel({ value, language, dark = false, layout = "narrow"
   return new Promise(resolve => {
     let settled = false;
     let observer: IntersectionObserver | undefined;
+    let releaseBack: (() => void) | null = null;
+    let viaKeyboard = false;
 
     function finish(result: string | null) {
       if (settled) return;
       settled = true;
       if (dismissActive === dismiss) dismissActive = null;
+      if (releaseBack) {
+        const release = releaseBack;
+        releaseBack = null;
+        try { release(); } catch {}
+      }
       observer?.disconnect();
       document.removeEventListener("keydown", onKey, true);
       overlay.remove();
       if (main) main.inert = false;
-      trigger?.focus({ preventScroll: true });
+      if (trigger) {
+        try { trigger.focus({ preventScroll: true, focusVisible: viaKeyboard } as FocusOptions); }
+        catch { trigger.focus({ preventScroll: true }); }
+      }
       resolve(result);
     }
     const dismiss = () => finish(null);
     function onKey(event: KeyboardEvent) {
+      viaKeyboard = true;
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
@@ -221,10 +233,20 @@ export function pickDateWheel({ value, language, dark = false, layout = "narrow"
     closeButton.onclick = dismiss;
     cancelButton.onclick = dismiss;
     confirmButton.onclick = () => finish(`${String(state.year).padStart(4, "0")}-${pad(state.month)}-${pad(state.day)}`);
+    overlay.addEventListener("pointerdown", () => { viaKeyboard = false; }, true);
     overlay.addEventListener("click", event => {
       if (event.target === overlay || event.target === viewport) dismiss();
     });
     document.addEventListener("keydown", onKey, true);
+    if (typeof ui.onBack === "function") {
+      try {
+        releaseBack = ui.onBack(() => {
+          // The host already consumed this back level; don't release it again.
+          releaseBack = null;
+          dismiss();
+        });
+      } catch { releaseBack = null; }
+    }
     if (main) main.inert = true;
     document.body.append(overlay);
     fit();

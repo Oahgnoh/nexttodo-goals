@@ -78,12 +78,36 @@ async function localDays(frame) {
     return { today: day(today), next: day(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)) };
   });
 }
+const dayText = async (frame, id) => ((await frame.locator(`#${id}`).textContent()) ?? "").trim();
+async function chooseDate(frame, id, value) {
+  const [year, month, day] = value.split("-").map(Number);
+  await frame.locator(`#${id}`).click();
+  await frame.waitForSelector(".date-picker-viewport:not(.measuring)");
+  const wheels = frame.locator(".date-picker-wheel");
+  const setWheel = (index, next) => wheels.nth(index).evaluate((node, next) => {
+    node.value = String(next);
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  }, next);
+  await setWheel(0, year);
+  await setWheel(1, month);
+  await setWheel(2, day);
+  await frame.locator(".date-picker-confirm").click();
+  await frame.waitForSelector(".date-picker-overlay", { state: "detached" });
+}
 async function editorContract(form, language = "zh") {
   assert.equal(await form.innerText("#mode"), language === "zh" ? "完成事项" : "Complete tasks");
   assert.equal(await form.locator("h1").count(), 0);
   assert.equal(await form.locator("#advanced,#change-mode,#reselect-mode,input[type=radio],#measurement,#period,#count-by,#templates").count(), 0);
   assert.doesNotMatch(await form.innerText("#fields"), /更多设置|累计数量|更新数值|重复打卡|拆分子目标|稍后设置|More settings|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/i);
   for (const id of ["name", "start", "due", "description", "pace", "save", "cancel"]) assert.ok(await form.locator(`#${id}`).count(), id);
+  for (const id of ["start", "due"]) {
+    assert.equal(await form.locator(`#${id}`).evaluate(node => node.tagName), "SPAN", id);
+    assert.equal(await form.locator(`#pick-${id}`).evaluate(node => node.tagName), "BUTTON", `pick-${id}`);
+    assert.equal(await form.locator(`#pick-${id}`).evaluate(node => node.classList.contains("field-row")), true, `pick-${id}`);
+  }
+  assert.equal(await form.locator("#fields input").count(), 1);
+  assert.equal(await form.locator(".row-end").count(), 0);
+  assert.equal(await form.locator("#pick-start button, #pick-due button").count(), 0);
   assert.equal(await form.locator("#pace").evaluate(node => node.tagName), "NT-SEGMENTED");
   assert.deepEqual(await form.locator("#pace button").allInnerTexts(), language === "zh" ? ["关闭", "开启"] : ["Off", "On"]);
   assert.equal(await form.locator("#pace-help").isVisible(), true);
@@ -145,14 +169,13 @@ test("new and edit goal forms persist only the current goal fields", async t => 
   const host = await start(t);
   const form = await open(host);
   await editorContract(form);
+  const { today, next } = await localDays(host.frame);
+  assert.notEqual(await dayText(form, "start"), "");
+  assert.notEqual(await dayText(form, "due"), "");
   await form.fill("#name", "  读完一本书  ");
   await form.fill("#description", "每周五");
-  await form.fill("#start", "2027-02-29");
-  await click(form, "save");
-  assert.equal(await focus(form), "start");
-  assert.match(await form.innerText("#error"), /YYYY-MM-DD/);
-  await form.fill("#start", "2027-01-01");
-  await form.fill("#due", "2027-01-06");
+  await chooseDate(form, "start", "2027-01-01");
+  await chooseDate(form, "due", "2027-01-06");
   await form.locator('#pace button[data-value="even"]').click();
   await form.press("#name", "Enter");
   await host.page.waitForFunction(() => !window.mockHost.editor);
@@ -177,15 +200,15 @@ test("date pace selection survives a failed save and retry without hidden settin
   const form = await open(host);
   await editorContract(form);
   await form.fill("#name", "按期完成");
-  await form.fill("#start", "2027-01-01");
-  await form.fill("#due", "2027-01-31");
+  await chooseDate(form, "start", "2027-01-01");
+  await chooseDate(form, "due", "2027-01-31");
   await form.locator('#pace button[data-value="even"]').click();
   assert.equal(await form.locator("#pace-help").isVisible(), true);
   await form.evaluate(() => mockNt.failNext("set", "invalid"));
   await click(form, "save");
   assert.equal(await form.locator("#pace").evaluate(node => node.value), "even");
   assert.equal(await form.locator("#pace-help").isVisible(), true);
-  assert.equal(await form.inputValue("#start"), "2027-01-01");
+  assert.equal(await dayText(form, "start"), "2027-01-01");
   assert.match(await form.innerText("#error"), /存储/);
   await saveForm(host, form);
   const [goal] = Object.values(await snapshot(host.frame));
@@ -203,8 +226,8 @@ test("new goal cancel writes nothing and a fresh save leaves other goals intact"
   assert.equal(await form.inputValue("#name"), "");
   await form.fill("#name", "未完成草稿");
   await form.fill("#description", "保留说明");
-  await form.fill("#start", "2027-01-01");
-  await form.fill("#due", "2027-01-06");
+  await chooseDate(form, "start", "2027-01-01");
+  await chooseDate(form, "due", "2027-01-06");
   await click(form, "cancel");
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
@@ -268,7 +291,7 @@ test("interrupted task creation resumes with one direct link and no second nativ
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   await form.fill("#task-title", "读完第一章");
-  const startDay = await form.inputValue("#task-start"), dueDay = await form.inputValue("#task-due");
+  const startDay = await dayText(form, "task-start"), dueDay = await dayText(form, "task-due");
   await form.evaluate(() => mockNt.pickFolder("library"));
   await click(form, "pick-folder");
   await waitText(form, "#task-folder", "图书馆");
@@ -625,16 +648,15 @@ test("details drop the remaining card and dialogs use the host segmented pace co
   await form.locator('#pace button[data-value="even"]').click();
   assert.equal(await form.locator("#pace").evaluate(node => node.value), "even");
   assert.equal(await form.locator("#pace-help").isVisible(), true);
-  await form.locator("#start").click();
+  await form.locator("#pick-start").focus();
   const row = await form.locator("#fields .field-row").first().evaluate(node => {
     const css = getComputedStyle(node);
     const press = getComputedStyle(node, "::after");
-    return { focusWithin: node.matches(":focus-within"), boxShadow: css.boxShadow, outline: css.outlineStyle,
+    return { focusWithin: node.matches(":focus-within"), boxShadow: css.boxShadow,
       pressTransition: press.transitionDuration, pressZ: press.zIndex };
   });
   assert.equal(row.focusWithin, true);
   assert.equal(row.boxShadow, "none");
-  assert.equal(row.outline, "none");
   assert.equal(row.pressTransition, "0.15s");
   assert.equal(row.pressZ, "-1");
   await click(form, "cancel");
@@ -698,8 +720,8 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
   const form = await open(host);
   await editorContract(form);
   await form.fill("#name", "滚轮日期");
-  await form.fill("#start", "2027-01-31");
-  await form.fill("#due", "2027-05-01");
+  await chooseDate(form, "start", "2027-01-31");
+  await chooseDate(form, "due", "2027-05-01");
   const wheel = index => form.locator(".date-picker-wheel").nth(index);
   const setWheel = (index, value) => wheel(index).evaluate((node, value) => {
     node.value = value;
@@ -738,12 +760,20 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
   await setWheel(2, "28");
   await form.locator(".date-picker-confirm").click();
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
-  assert.equal(await form.inputValue("#start"), "2028-02-28");
+  assert.equal(await dayText(form, "start"), "2028-02-28");
+  const afterConfirm = await form.evaluate(() => ({
+    tag: document.activeElement?.tagName,
+    id: document.activeElement?.id,
+    editable: document.activeElement?.matches("input, textarea"),
+  }));
+  assert.equal(afterConfirm.tag, "BUTTON");
+  assert.equal(afterConfirm.id, "pick-start");
+  assert.equal(afterConfirm.editable, false);
   await click(form, "pick-due");
   await form.waitForSelector(".date-picker-sheet");
   await form.locator(".date-picker-sheet").press("Escape");
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
-  assert.equal(await form.inputValue("#due"), "2027-05-01");
+  assert.equal(await dayText(form, "due"), "2027-05-01");
   await form.evaluate(() => mockNt.setContext({ language: "en" }));
   await click(form, "pick-due");
   await form.waitForSelector(".date-picker-sheet");
@@ -755,6 +785,45 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
   await form.waitForSelector(".date-picker-sheet");
   await form.locator(".date-picker-sheet").press("Escape");
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+});
+
+test("date dialog Back closes only the picker in goal and task dialogs", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await form.fill("#name", "返回测试");
+  const before = await dayText(form, "start");
+  await click(form, "pick-start");
+  await form.waitForSelector(".date-picker-viewport:not(.measuring)");
+  assert.equal(await form.evaluate(() => mockNt.listeners.back), 1);
+  await form.evaluate(() => mockNt.back());
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+  assert.equal(await form.evaluate(() => mockNt.listeners.back), 0);
+  assert.equal(await form.locator("#fields").isVisible(), true);
+  assert.equal(await dayText(form, "start"), before);
+  await click(form, "pick-start");
+  await form.waitForSelector(".date-picker-sheet");
+  await form.locator(".date-picker-sheet").press("Escape");
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+  assert.equal(await form.evaluate(() => mockNt.listeners.back), 0);
+  await click(form, "cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+
+  await seed(host.frame, { "goal:g": normal });
+  await click(host.frame, "goal-g");
+  await click(host.frame, "createTask");
+  const create = await host.openCreate();
+  await create.waitForSelector("#create-submit");
+  assert.equal(await create.locator("#task-start").evaluate(node => node.tagName), "SPAN");
+  assert.equal(await create.locator(".date-row input, .row-end").count(), 0);
+  await click(create, "pick-due");
+  await create.waitForSelector(".date-picker-viewport:not(.measuring)");
+  assert.equal(await create.evaluate(() => mockNt.listeners.back), 1);
+  await create.evaluate(() => mockNt.back());
+  await create.waitForSelector(".date-picker-overlay", { state: "detached" });
+  assert.equal(await create.evaluate(() => mockNt.listeners.back), 0);
+  assert.equal(await create.locator("#create-submit").isVisible(), true);
+  await click(create, "create-cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
 });
 
 test("new task dialog drops its duplicate title and picks the due date with the wheel", async t => {
@@ -777,21 +846,24 @@ test("new task dialog drops its duplicate title and picks the due date with the 
   await setWheel(2, "31");
   await form.locator(".date-picker-confirm").click();
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
-  assert.equal(await form.inputValue("#task-due"), "2027-12-31");
+  assert.equal(await dayText(form, "task-due"), "2027-12-31");
   assert.equal(await form.locator("#clear-due,#clear-start").count(), 0);
+  assert.equal(await form.locator("#task-due").evaluate(node => node.tagName), "SPAN");
+  assert.equal(await form.locator("#pick-due button, .row-end").count(), 0);
 });
 
-test("short editor supports direct date validation, bilingual labels and Enter save", async t => {
+test("short editor validates the date range, keeps bilingual labels and saves with Enter", async t => {
   const host = await start(t);
   await host.page.setViewportSize({ width: 320, height: 180 });
   const form = await open(host);
   await editorContract(form);
   await form.fill("#name", "短屏目标");
-  await form.fill("#start", "2027-02-29");
+  await chooseDate(form, "start", "2027-01-10");
+  await chooseDate(form, "due", "2027-01-06");
   await click(form, "save");
-  assert.equal(await focus(form), "start");
-  await form.fill("#start", "2027-01-01");
-  await form.fill("#due", "2027-01-06");
+  assert.equal(await focus(form), "pick-due");
+  assert.equal(await form.innerText("#error"), "截止日期不能早于开始日期。");
+  await chooseDate(form, "due", "2027-01-11");
   await form.evaluate(() => mockNt.setContext({ language: "en" }));
   await editorContract(form, "en");
   assert.equal(await form.locator("#name").evaluate(node => getComputedStyle(node).fontSize), "20px");
@@ -802,66 +874,81 @@ test("short editor supports direct date validation, bilingual labels and Enter s
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
   const [saved] = Object.values(await snapshot(host.frame));
-  assert.deepEqual([saved.version, saved.name, saved.start, saved.due], [3, "短屏目标", "2027-01-01", "2027-01-06"]);
+  assert.deepEqual([saved.version, saved.name, saved.start, saved.due], [3, "短屏目标", "2027-01-10", "2027-01-11"]);
   assert.equal(await host.frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
-test("goal start and due dates are required on create and edit", async t => {
+test("goal dates default for new goals and stay required when editing legacy goals", async t => {
   const host = await start(t);
   const form = await open(host);
   await editorContract(form);
-  await form.fill("#name", "必填日期");
-  await form.fill("#start", "");
-  await form.fill("#due", "");
-  await click(form, "save");
-  assert.equal(await focus(form), "start");
-  assert.equal(await form.innerText("#error"), "请选择开始日期。");
-  await form.fill("#start", "2027-01-10");
-  await click(form, "save");
-  assert.equal(await focus(form), "due");
-  assert.equal(await form.innerText("#error"), "请选择截止日期。");
-  await form.fill("#due", "2027-01-09");
-  await click(form, "save");
-  assert.equal(await focus(form), "due");
-  assert.equal(await form.innerText("#error"), "截止日期不能早于开始日期。");
-  await form.fill("#due", "2027-01-11");
+  await form.fill("#name", "默认日期");
   await saveForm(host, form);
+  const { today } = await localDays(host.frame);
   const [created] = Object.values(await snapshot(host.frame));
-  assert.deepEqual([created.start, created.due], ["2027-01-10", "2027-01-11"]);
+  assert.equal(created.start, today);
+  assert.notEqual(created.due, "");
+  assert.ok(created.due > created.start);
 
-  await seed(host.frame, { "goal:g": normal });
-  await host.frame.waitForSelector("#goal-g");
-  await click(host.frame, "goal-g");
+  const legacy = createGoal("legacy", { name: "旧目标", description: "", start: null, due: null, icon: null, color: null }, 110);
+  await seed(host.frame, { "goal:legacy": legacy });
+  await host.frame.waitForSelector("#goal-legacy");
+  await click(host.frame, "goal-legacy");
   const edit = await open(host, "edit");
-  assert.equal(await edit.inputValue("#start"), "");
+  assert.equal(await dayText(edit, "start"), "");
+  assert.equal(await dayText(edit, "due"), "");
   await click(edit, "save");
-  assert.equal(await focus(edit), "start");
+  assert.equal(await focus(edit), "pick-start");
   assert.equal(await edit.innerText("#error"), "请选择开始日期。");
+  await chooseDate(edit, "start", "2027-01-10");
+  await click(edit, "save");
+  assert.equal(await focus(edit), "pick-due");
+  assert.equal(await edit.innerText("#error"), "请选择截止日期。");
+  await chooseDate(edit, "due", "2027-01-09");
+  await click(edit, "save");
+  assert.equal(await focus(edit), "pick-due");
+  assert.equal(await edit.innerText("#error"), "截止日期不能早于开始日期。");
+  await chooseDate(edit, "due", "2027-01-11");
+  await saveForm(host, edit);
+  const saved = (await snapshot(host.frame))["goal:legacy"];
+  assert.deepEqual([saved.start, saved.due], ["2027-01-10", "2027-01-11"]);
 });
 
-test("task date arrows share the row press instead of a separate highlight", async t => {
+test("date rows are one button: the arrow has no separate highlight or focus ring", async t => {
   const host = await start(t);
   await host.page.setViewportSize({ width: 390, height: 844 });
   const form = await open(host);
+  const row = await form.locator("#pick-start").evaluate(node => ({
+    tag: node.tagName,
+    button: node.matches("button.field-row"),
+    nested: node.querySelectorAll("button").length,
+    arrow: node.querySelectorAll(":scope > nt-icon[name=chevron-right]").length,
+  }));
+  assert.deepEqual(row, { tag: "BUTTON", button: true, nested: 0, arrow: 1 });
   const box = await form.locator("#pick-start").boundingBox();
   assert.ok(box);
-  await host.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await host.page.mouse.move(box.x + box.width - 18, box.y + box.height / 2);
   await host.page.mouse.down();
   await form.waitForFunction(() => {
-    const row = document.querySelector("#pick-start")?.closest(".field-row");
+    const row = document.querySelector("#pick-start");
     return row && getComputedStyle(row, "::after").opacity === "1";
   }, null, { timeout: 2000 });
   const pressed = await form.evaluate(() => {
-    const button = document.querySelector("#pick-start");
-    const row = button.closest(".field-row");
-    return { button: getComputedStyle(button).backgroundColor, press: getComputedStyle(row, "::after").opacity };
+    const row = document.querySelector("#pick-start");
+    return { press: getComputedStyle(row, "::after").opacity, outline: getComputedStyle(row).outlineStyle };
   });
   await host.page.mouse.up();
   await form.waitForSelector(".date-picker-overlay");
-  assert.equal(pressed.button, "rgba(0, 0, 0, 0)");
   assert.equal(pressed.press, "1");
+  assert.equal(pressed.outline, "none");
   await form.locator(".date-picker-cancel").click();
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+  const after = await form.evaluate(() => ({
+    id: document.activeElement?.id,
+    focusVisible: document.querySelector("#pick-start")?.matches(":focus-visible"),
+  }));
+  assert.equal(after.id, "pick-start");
+  assert.equal(after.focusVisible, false);
 });
 
 test("new task dates default to today and tomorrow; goal due today stays today", async t => {
@@ -874,8 +961,8 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   await click(host.frame, "createTask");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
-  assert.equal(await form.inputValue("#task-start"), today);
-  assert.equal(await form.inputValue("#task-due"), today);
+  assert.equal(await dayText(form, "task-start"), today);
+  assert.equal(await dayText(form, "task-due"), today);
   await click(form, "create-cancel");
   await host.page.waitForFunction(() => !window.mockHost.editor);
 
@@ -885,8 +972,8 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   await click(host.frame, "createTask");
   const plain = await host.openCreate();
   await plain.waitForSelector("#create-submit");
-  assert.equal(await plain.inputValue("#task-start"), today);
-  assert.equal(await plain.inputValue("#task-due"), next);
+  assert.equal(await dayText(plain, "task-start"), today);
+  assert.equal(await dayText(plain, "task-due"), next);
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.tagName), "NT-SWITCH");
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.closest(".field-row").classList.contains("is-static")), true);
@@ -902,20 +989,21 @@ test("the use goal dates switch fills and locks both dates, then restores the dr
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), false);
-  await form.fill("#task-start", "2029-05-05");
-  await form.fill("#task-due", "2029-05-10");
+  await chooseDate(form, "task-start", "2029-05-05");
+  await chooseDate(form, "task-due", "2029-05-10");
   await form.locator("#use-goal-dates").click();
-  assert.equal(await form.inputValue("#task-start"), "2032-01-01");
-  assert.equal(await form.inputValue("#task-due"), "2032-02-29");
-  assert.equal(await form.locator("#task-start").isDisabled(), true);
-  assert.equal(await form.locator("#task-due").isDisabled(), true);
+  assert.equal(await dayText(form, "task-start"), "2032-01-01");
+  assert.equal(await dayText(form, "task-due"), "2032-02-29");
+  assert.equal(await form.locator("#task-start").getAttribute("aria-disabled"), "true");
+  assert.equal(await form.locator("#task-due").getAttribute("aria-disabled"), "true");
   assert.equal(await form.locator("#pick-start").isDisabled(), true);
   assert.equal(await form.locator("#pick-due").isDisabled(), true);
   assert.equal(await form.locator(".field-row.is-locked").count(), 2);
   await form.locator("#use-goal-dates").click();
-  assert.equal(await form.inputValue("#task-start"), "2029-05-05");
-  assert.equal(await form.inputValue("#task-due"), "2029-05-10");
-  assert.equal(await form.locator("#task-start").isDisabled(), false);
+  assert.equal(await dayText(form, "task-start"), "2029-05-05");
+  assert.equal(await dayText(form, "task-due"), "2029-05-10");
+  assert.equal(await form.locator("#task-start").getAttribute("aria-disabled"), null);
+  assert.equal(await form.locator("#pick-start").isDisabled(), false);
   assert.equal(await form.locator(".field-row.is-locked").count(), 0);
 });
 

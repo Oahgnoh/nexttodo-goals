@@ -15,8 +15,8 @@ const main = document.querySelector("main")!;
 const title = document.querySelector<HTMLInputElement>("#task-title")!;
 const pickFolder = document.querySelector<HTMLButtonElement>("#pick-folder")!;
 const folder = document.querySelector<HTMLElement>("#task-folder")!;
-const start = document.querySelector<HTMLInputElement>("#task-start")!;
-const due = document.querySelector<HTMLInputElement>("#task-due")!;
+const start = document.querySelector<HTMLElement>("#task-start")!;
+const due = document.querySelector<HTMLElement>("#task-due")!;
 const pickStart = document.querySelector<HTMLButtonElement>("#pick-start")!;
 const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
 const goalDatesSwitch = document.querySelector<HTMLElement & { checked: boolean }>("#use-goal-dates")!;
@@ -86,8 +86,8 @@ function render() {
   goalDatesSwitch.checked = useGoalDates;
   goalDatesSwitch.setAttribute("aria-label", t.useGoalDates);
   if (useGoalDates && destination && goalDatesAvailable()) {
-    start.value = destination.start!;
-    due.value = destination.due!;
+    start.textContent = destination.start!;
+    due.textContent = destination.due!;
   }
   const locked = useGoalDates;
   for (const row of dateRows) row.classList.toggle("is-locked", locked);
@@ -99,8 +99,12 @@ function render() {
   for (const node of [submitButton, pickFolder, title, goalDatesSwitch]) {
     node.toggleAttribute("disabled", busy || (node === goalDatesSwitch && !goalDatesAvailable()));
   }
-  for (const node of [start, due, pickStart, pickDue]) {
+  for (const node of [pickStart, pickDue]) {
     node.toggleAttribute("disabled", busy || locked);
+  }
+  for (const node of [start, due]) {
+    if (busy || locked) node.setAttribute("aria-disabled", "true");
+    else node.removeAttribute("aria-disabled");
   }
   error.hidden = !issue && !saved && !loading;
   error.textContent = saved ? t.saved : loading ? t.loading : issue ? t[issue] : "";
@@ -137,8 +141,8 @@ async function load() {
     const accent = goalAccent(destination);
     if (accent) heroTile.style.setProperty("--goal-accent", accent);
     const today = localDay();
-    start.value = today;
-    due.value = destination.due === today ? today : nextDay(today);
+    start.textContent = today;
+    due.textContent = destination.due === today ? today : nextDay(today);
   } catch (value) {
     issue = issueFor(value);
     blocked = true;
@@ -190,7 +194,7 @@ function chooseDate(which: "start" | "due") {
   const control = which === "start" ? start : due;
   const button = which === "start" ? pickStart : pickDue;
   void pickDateWheel({
-    value: control.value,
+    value: (control.textContent ?? "").trim(),
     language,
     dark,
     layout,
@@ -205,10 +209,9 @@ function chooseDate(which: "start" | "due") {
     },
   }).then(selected => {
     if (!selected) return;
-    control.value = selected;
+    control.textContent = selected;
     clearIssue();
     render();
-    control.focus();
   });
 }
 
@@ -221,13 +224,13 @@ function toggleGoalDates() {
   }
   clearIssue();
   if (wanted) {
-    manualStart = start.value;
-    manualDue = due.value;
+    manualStart = (start.textContent ?? "").trim();
+    manualDue = (due.textContent ?? "").trim();
     useGoalDates = true;
   } else {
     useGoalDates = false;
-    start.value = manualStart;
-    due.value = manualDue;
+    start.textContent = manualStart;
+    due.textContent = manualDue;
   }
   render();
 }
@@ -236,8 +239,8 @@ async function submit() {
   if (loading || submitting || saved || blocked || !destination) return;
   clearIssue();
   const value = title.value.trim();
-  const startDay = start.value.trim();
-  const dueDay = due.value.trim();
+  const startDay = (start.textContent ?? "").trim();
+  const dueDay = (due.textContent ?? "").trim();
   if (!value) {
     issue = "required";
     render();
@@ -251,27 +254,27 @@ async function submit() {
   if (!startDay) {
     issue = "startRequired";
     render();
-    return explain(start);
+    return explain(pickStart);
   }
   if (!validDay(startDay)) {
     issue = "badDate";
     render();
-    return explain(start);
+    return explain(pickStart);
   }
   if (!dueDay) {
     issue = "dueRequired";
     render();
-    return explain(due);
+    return explain(pickDue);
   }
   if (!validDay(dueDay)) {
     issue = "badDate";
     render();
-    return explain(due);
+    return explain(pickDue);
   }
   if (startDay > dueDay) {
     issue = "range";
     render();
-    return explain(due);
+    return explain(pickDue);
   }
   submitting = true;
   render();
@@ -298,16 +301,8 @@ async function submit() {
 }
 
 title.onfocus = () => { lastControl = title; };
-for (const control of [start, due]) {
-  control.onfocus = () => { lastControl = control; };
-  control.oninput = () => clearIssue();
-  const row = control.closest<HTMLElement>(".field-row")!;
-  row.addEventListener("click", event => {
-    const target = event.target as Element;
-    if (useGoalDates || target === control || target.closest(".row-end")) return;
-    event.preventDefault();
-    chooseDate(control === start ? "start" : "due");
-  });
+for (const button of [pickFolder, pickStart, pickDue]) {
+  button.addEventListener("focus", () => { lastControl = button; });
 }
 pickFolder.onclick = () => void chooseFolder();
 pickStart.onclick = () => chooseDate("start");

@@ -12,8 +12,10 @@ const main = document.querySelector("main")!;
 const fields = document.getElementById("fields")!;
 const name = document.querySelector<HTMLInputElement>("#name")!;
 const description = document.querySelector<HTMLTextAreaElement>("#description")!;
-const start = document.querySelector<HTMLInputElement>("#start")!;
-const due = document.querySelector<HTMLInputElement>("#due")!;
+const start = document.querySelector<HTMLElement>("#start")!;
+const due = document.querySelector<HTMLElement>("#due")!;
+const pickStart = document.querySelector<HTMLButtonElement>("#pick-start")!;
+const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
 const pace = document.querySelector<NtSegmented>("#pace")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
 const save = document.getElementById("save")!;
@@ -84,7 +86,7 @@ function labels() {
   cancel.textContent = saved ? t.close : t.cancel;
   for (const button of [save, cancel]) button.toggleAttribute("disabled", pending);
   pace.toggleAttribute("disabled", pending || saved);
-  for (const control of [name, start, due, description]) control.readOnly = pending || saved;
+  for (const control of [name, description]) control.readOnly = pending || saved;
   for (const button of fields.querySelectorAll("button")) button.disabled = pending || saved;
 }
 
@@ -119,14 +121,14 @@ async function load() {
       previous = owner;
       name.value = owner.name;
       description.value = owner.description;
-      start.value = owner.start ?? "";
-      due.value = owner.due ?? "";
+      start.textContent = owner.start ?? "";
+      due.textContent = owner.due ?? "";
       pace.value = owner.evenPace ? "even" : "deadlines";
       appearance = { icon: owner.icon, color: owner.color };
     } else {
       const today = dayString(new Date());
-      start.value = today;
-      due.value = addMonths(today, 3);
+      start.textContent = today;
+      due.textContent = addMonths(today, 3);
     }
     fields.hidden = false;
     // The host may focus the sandbox after rendering. Do not steal focus on return.
@@ -154,14 +156,14 @@ async function submit() {
   resetIssue();
   if (fields.hidden || !request) return load();
   const goalName = name.value.trim();
-  const startDay = start.value.trim();
-  const dueDay = due.value.trim();
+  const startDay = (start.textContent ?? "").trim();
+  const dueDay = (due.textContent ?? "").trim();
   if (!goalName) return invalid("required", name);
-  if (!startDay) return invalid("startRequired", start);
-  if (!validDay(startDay)) return invalid("badDate", start);
-  if (!dueDay) return invalid("dueRequired", due);
-  if (!validDay(dueDay)) return invalid("badDate", due);
-  if (startDay > dueDay) return invalid("range", due);
+  if (!startDay) return invalid("startRequired", pickStart);
+  if (!validDay(startDay)) return invalid("badDate", pickStart);
+  if (!dueDay) return invalid("dueRequired", pickDue);
+  if (!validDay(dueDay)) return invalid("badDate", pickDue);
+  if (startDay > dueDay) return invalid("range", pickDue);
   const values: GoalFields = { name: goalName, description: description.value,
     start: startDay, due: dueDay, ...appearance, evenPace: pace.value === "even" };
 
@@ -210,13 +212,12 @@ look.onclick = async () => {
   }
 };
 for (const control of [start, due]) {
-  const picker = document.getElementById(`pick-${control.id}`)!;
-  const row = control.closest<HTMLElement>(".field-row")!;
-  function openPicker() {
+  const key = control.id as "start" | "due";
+  const picker = key === "start" ? pickStart : pickDue;
+  picker.onclick = () => {
     resetIssue();
-    const key = control.id as "start" | "due";
     void pickDateWheel({
-      value: control.value,
+      value: (control.textContent ?? "").trim(),
       language,
       dark,
       layout,
@@ -232,18 +233,10 @@ for (const control of [start, due]) {
     }).then(date => {
       if (!date) return;
       resetIssue();
-      control.value = date;
-      control.focus();
+      control.textContent = date;
+      labels();
     });
-  }
-  picker.onclick = openPicker;
-  // Tap the row itself like the Countdown date row; the date text stays editable.
-  row.addEventListener("click", event => {
-    const target = event.target as Element;
-    if (target === control || target.closest(".row-end")) return;
-    event.preventDefault();
-    openPicker();
-  });
+  };
 }
 cancel.onclick = async () => {
   if (pending) return;

@@ -48,13 +48,13 @@ export const form = {
     save: "保存", saving: "正在保存…", cancel: "取消", confirm: "确定",
     yearCol: "年份", monthCol: "月份", dayCol: "日期",
     saved: "已保存，请关闭此窗口。",
-    badDate: "请输入有效日期，格式为 YYYY-MM-DD。",
+    badDate: "日期无效，请重新选择。",
   },
   en: {
     save: "Save", saving: "Saving…", cancel: "Cancel", confirm: "Done",
     yearCol: "Year", monthCol: "Month", dayCol: "Day",
     saved: "Saved. You can close this window.",
-    badDate: "Enter a valid date in YYYY-MM-DD format.",
+    badDate: "That date isn't valid. Choose it again.",
   },
 };
 
