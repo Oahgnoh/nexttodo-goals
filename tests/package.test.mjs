@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { createGoal } from "../src/goals.ts";
@@ -85,6 +85,17 @@ async function localDays(frame) {
 const dayText = async (frame, id) => ((await frame.locator(`#${id}`).textContent()) ?? "").trim();
 const dayLabel = (value, language = "zh") => formatDayLabel(value, language);
 const historyRange = (frame, value) => frame.locator(`#history-range button[data-value="${value}"]`);
+async function chooseRange(frame, value) {
+  if (await frame.isVisible("#history-mobile-range")) {
+    await frame.evaluate(value => mockNt.choose(String(value)), value);
+    await click(frame, "history-mobile-range");
+    await frame.waitForFunction(value => document.querySelector("#history-range").value === String(value), value);
+    const menu = await frame.evaluate(async () => (await mockNt.choiceCalls()).at(-1));
+    assert.equal(menu.at, "history-mobile-range");
+    assert.deepEqual(menu.options.map(o => o.value), ["7", "30", "90", "all"]);
+  } else await historyRange(frame, value).click();
+  await frame.waitForSelector(".history-bar");
+}
 async function chooseGoal(frame, value) {
   const calls = await frame.evaluate(async () => (await mockNt.choiceCalls()).length);
   await frame.evaluate(value => mockNt.choose(value), value);
@@ -997,9 +1008,10 @@ test("task history deduplicates same-day completion points and paginates dense s
   await click(host.frame, "open-history");
   const { frame } = host;
   await chooseGoal(frame, "g");
-  await historyRange(frame, "all").click();
+  await chooseRange(frame, "all");
   assert.equal(await frame.locator(".history-bar").count(), 20);
-  assert.deepEqual(await frame.locator(".history-stats dd").allInnerTexts(), ["200 项", "20 天", "10 项"]);
+  assert.deepEqual(await frame.locator(".history-stats dd").allInnerTexts(), ["200 项", "20 天", "10.0 项", "10 项"]);
+  await click(frame, "history-tab-2");
   assert.equal(await frame.innerText(".history-pages"), "1 / 25");
   assert.equal(await frame.locator(".history-source").count(), 8);
   await click(frame, "history-next");
@@ -1007,7 +1019,9 @@ test("task history deduplicates same-day completion points and paginates dense s
   assert.deepEqual(await frame.locator(".history-day time").evaluateAll(nodes => nodes.map(n => n.dateTime)), ["2028-02-29", "2028-02-28"]);
   await click(frame, "history-next");
   assert.equal(await frame.innerText(".history-pages"), "3 / 25");
+  await click(frame, "history-tab-0");
   await frame.locator(".history-bar").first().click();
+  await click(frame, "history-view-records");
   assert.equal(await frame.locator(".history-day time").innerText(), dayLabel("2028-02-10"));
   assert.equal(await frame.locator(".history-source").count(), 8);
   assert.equal(await frame.innerText(".history-pages"), "1 / 2");
@@ -1272,9 +1286,10 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.evaluate(() => mockNt.back()), true);
   await click(detail, "open-history");
   assert.equal(await detail.locator("#history-card").isVisible(), true);
-  assert.equal(await detail.locator("#history-card .card-title nt-icon").getAttribute("name"), "chart-column");
+  assert.equal(await detail.locator("#history-card h1.sr-only").innerText(), "趋势与历史");
+  assert.equal(await detail.locator("#history-card .history-scope svg").count(), 2);
   assert.equal(await detail.locator(".overview,.detail-hero,#detail-info,#linked-tasks,.fab").count(), 0);
-  await detail.locator("#history-body .history-header strong").click();
+  await detail.locator("#history-body .history-empty").click();
   assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
 
@@ -1812,22 +1827,22 @@ test("history button fits beside search, respects motion and restores the filter
     assert.equal(await frame.innerText(".history h1"), title);
     const compact = await frame.evaluate(() => {
       const el = document.querySelector("#history-goal"), head = el.closest(".history-head");
-      const heading = head.querySelector("h1"), card = head.closest(".detail-card");
+      const heading = head.querySelector("#history-help"), card = head.closest(".history");
       const b = el.getBoundingClientRect(), t = heading.getBoundingClientRect(), c = card.getBoundingClientRect();
       const css = getComputedStyle(el), hit = getComputedStyle(el, "::after");
       return {
         tag: el.tagName, height: Math.round(b.height), width: b.width, font: css.fontSize, weight: css.fontWeight,
         radius: css.borderRadius, sameRow: Math.abs((b.top + b.bottom) / 2 - (t.top + t.bottom) / 2) <= 1,
-        ordered: t.right <= b.left && b.right <= c.right, fits: head.scrollWidth <= head.clientWidth + 1 &&
+        ordered: b.right <= t.left && t.right <= c.right, fits: head.scrollWidth <= head.clientWidth + 1 &&
           card.scrollWidth <= card.clientWidth + 1, clipped: el.scrollWidth > el.clientWidth + 1,
         hitHeight: parseFloat(hit.height),
       };
     });
     assert.equal(compact.tag, "BUTTON");
-    assert.equal(compact.height, 32);
+    assert.equal(compact.height, 36);
     assert.ok(compact.width >= 44 && compact.width < 180, `${compact.width}`);
     assert.equal(compact.font, width <= 352 ? "13px" : "14px");
-    assert.equal(compact.weight, "500");
+    assert.equal(compact.weight, "600");
     assert.equal(compact.radius, "999px");
     assert.deepEqual({ sameRow: compact.sameRow, ordered: compact.ordered, fits: compact.fits, clipped: compact.clipped },
       { sameRow: true, ordered: true, fits: true, clipped: false }, `${width} ${language}`);
@@ -1860,9 +1875,9 @@ test("history button fits beside search, respects motion and restores the filter
       const b = el.getBoundingClientRect(), name = label.getBoundingClientRect();
       return { height: Math.round(b.height), styles: getComputedStyle(label).textOverflow,
         clipped: label.scrollWidth > label.clientWidth + 1, singleLine: name.height <= parseFloat(getComputedStyle(label).lineHeight) + 1,
-        fits: el.scrollWidth <= el.clientWidth + 1 && el.closest(".detail-card").scrollWidth <= el.closest(".detail-card").clientWidth + 1 };
+        fits: el.scrollWidth <= el.clientWidth + 1 && el.closest(".history-head").scrollWidth <= el.closest(".history-head").clientWidth + 1 };
     });
-    assert.equal(filtered.height, 32);
+    assert.equal(filtered.height, 36);
     assert.equal(filtered.styles, "ellipsis");
     assert.equal(filtered.clipped, true);
     assert.deepEqual({ singleLine: filtered.singleLine, fits: filtered.fits }, { singleLine: true, fits: true });
@@ -1892,8 +1907,10 @@ test("history shows only daily task completions", async t => {
   await click(host.frame, "open-history");
   assert.equal(await host.frame.locator("#history-series,.trend-preview,.history-title,.history-note").count(), 0);
   assert.equal(await host.frame.locator("#history-info,#history-days").count(), 2);
-  assert.equal(await host.frame.innerText(".history-header strong"), "每日完成事项");
+  assert.equal(await host.frame.innerText(".history-trend h2"), "完成趋势");
+  assert.deepEqual(await host.frame.locator(".history-trend-key span").allInnerTexts(), ["每日完成", "近 7 天活跃日均"]);
   assert.match(await host.frame.innerText(".history-value"), /2 项/);
+  await click(host.frame, "history-tab-2");
   assert.equal(await host.frame.locator("#history-days .history-day").count(), 2);
   assert.deepEqual(await host.frame.locator(".history-source .task-title").allInnerTexts(), ["原生-b", "原生-a"]);
   assert.doesNotMatch(await host.frame.innerText(".history"), /按日明细|条来源|ID ·|最近两个记录日/);
@@ -1913,11 +1930,11 @@ test("history filters the task log from the chart, opens native details and fits
   await seed(frame, { "goal:g": { ...normal, name: longName }, ...Object.fromEntries(rows.map(r => [`link:${r.id}`, link(r.id)])) });
   await native(frame, rows);
   await click(frame, "open-history");
-  await historyRange(frame, 7).click();
+  await chooseRange(frame, 7);
   const chart = frame.locator("#history-chart");
   const titles = () => frame.locator(".history-source .task-title").allTextContents();
   assert.deepEqual(await titles(), ["已读 3", "已读 2", "已读 1", longName]);
-  assert.deepEqual(await frame.locator(".history-stats dd").allInnerTexts(), ["4 项", "3 天", "2 项"]);
+  assert.deepEqual(await frame.locator(".history-stats dd").allInnerTexts(), ["4 项", "3 天", "1.3 项", "2 项"]);
   assert.deepEqual(await frame.locator(".history-bar").evaluateAll(bars => bars.map(b => b.style.height)), ["50%", "100%", "50%"]);
   await frame.locator(".history-bar").nth(1).click();
   assert.deepEqual(await titles(), ["已读 2", "已读 1"]);
@@ -1930,10 +1947,11 @@ test("history filters the task log from the chart, opens native details and fits
     await frame.evaluate(ctx => mockNt.setContext(ctx), { language, layout: width > 600 ? "wide" : "narrow", theme: { dark } });
     assert.equal(await frame.locator(".history-day time").getAttribute("datetime"), "2028-02-26");
     assert.equal(await historyRange(frame, 7).getAttribute("aria-pressed"), "true");
+    if (width < 600) await click(frame, "history-tab-2");
     const layout = await frame.evaluate(() => {
       const el = sel => document.querySelector(sel);
       const controls = [...el("#history-range").shadowRoot.querySelectorAll("button")];
-      const boxes = [...document.querySelectorAll(".history, .history .detail-card, .history-stats, .history-header, .history-selection, .history-source, .history-tool:not([hidden])")];
+      const boxes = [...document.querySelectorAll(".history, .history-card, .history-stats, .history-header, .history-selection, .history-source, .history-tool:not([hidden])")];
       return {
         clipped: [...boxes, ...controls].filter(b => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > innerWidth).map(n => n.className),
         rows: new Set(controls.map(b => b.getBoundingClientRect().top)).size,
@@ -1944,10 +1962,10 @@ test("history filters the task log from the chart, opens native details and fits
     });
     assert.deepEqual(layout, { clipped: [], rows: 1, size: 4, active: "50%", compact: true, target: true }, `${language} ${width}`);
   }
-  await click(frame, "history-later");
+  await click(frame, "history-forward");
   await chart.press("End");
   assert.deepEqual(await titles(), ["已读 3"]);
-  assert.equal(await frame.isDisabled("#history-later"), true);
+  assert.equal(await frame.isDisabled("#history-forward"), true);
   await chart.press("ArrowLeft");
   assert.equal(await chart.getAttribute("aria-valuetext"), "2028-02-28 · 2 tasks");
   await page.evaluate(() => {
@@ -2003,16 +2021,20 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
     { value: "r", label: "跑步 · 已归档" },
   ] });
   await waitText(frame, ".history-value", "3 项");
-  await historyRange(frame, 7).click();
+  await chooseRange(frame, 7);
   assert.match(await frame.innerText(".history-value"), /2 项/);
-  assert.equal(await frame.locator("#history-chart").count(), 0);
+  assert.equal(await frame.locator("#history-chart .history-bar").count(), 1);
+  await click(frame, "history-tab-2");
   const time = new Date(rows[0].done_at).toTimeString().slice(0, 5);
-  assert.deepEqual(await frame.locator(".history-source .basis").allInnerTexts(), [`${time} · 阅读计划`, `${time} · 练琴`]);
+  assert.deepEqual(await frame.locator(".history-source .basis").allTextContents(), [`${time} · 阅读计划`, `${time} · 练琴`]);
+  assert.deepEqual(await frame.locator(".history-source .basis bdi").allInnerTexts(), ["阅读计划", "练琴"]);
+  assert.ok(await frame.locator(".history-time").first().isVisible());
   assert.deepEqual(await frame.locator(".history-source button").evaluateAll(nodes => nodes.map(n => n.id)), ["history-task-g", "history-task-p"]);
   await chooseGoal(frame, "p");
   assert.equal(await frame.locator(".history-source").count(), 1);
   assert.match(await frame.innerText(".history-value"), /1 项/);
-  assert.equal(await frame.innerText(".history-source .basis"), time);
+  assert.equal(await frame.textContent(".history-source .basis"), `${time} · 练琴`);
+  assert.equal(await frame.innerText(".history-source .history-time"), time);
   assert.doesNotMatch(await frame.innerText(".history-sources"), /原生-g/);
   await chooseGoal(frame, "r");
   assert.equal(await historyRange(frame, 7).getAttribute("aria-pressed"), "true");
@@ -2024,6 +2046,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.match(await frame.innerText("#history-info"), /冻结/);
   await chooseGoal(frame, ":all");
   assert.match(await frame.innerText(".history-value"), /4 项/);
+  await click(frame, "history-tab-0");
   await frame.locator(".history-bar").last().click();
   assert.equal(await frame.locator(".history-day time").getAttribute("datetime"), "2028-02-28");
   await native(frame, rows.slice(1));
@@ -2040,7 +2063,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   await frame.evaluate(() => mockNt.setContext({ language: "en", layout: "wide", theme: { dark: true } }));
   assert.equal(await picked(), "c");
   assert.equal(await frame.innerText(".history h1"), "Trends & history");
-  assert.match(await frame.innerText(".history-value"), /1 task$/);
+  assert.equal(await frame.innerText(".history-value dd"), "1 task");
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
   delete records["goal:c"];
   delete records["link:c"];
@@ -2050,6 +2073,258 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.equal(await frame.evaluate(() => mockNt.back()), true);
   assert.equal(await focus(frame), "open-history");
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
+  assert.equal(await writes(frame), 0);
+});
+
+// Offline fixtures only. The December series is sparse; November provides a
+// separate, verifiable comparison period, never a synthetic progress history.
+function dashboardFixture() {
+  const names = ["新版上线", "英语进阶", "健康管理", "年度阅读", "家庭旅行"];
+  const colors = ["#754cd8", "#528af2", "#20b4a1", "#efa153", "#e47baa"];
+  const store = Object.fromEntries(names.map((name, i) => [`goal:g${i}`, { ...normal, id: `g${i}`, name, color: colors[i], due: null }]));
+  const counts = [2,3,0,2,4,5,2,0,3,4,3,0,6,4,2,0,3,5,7,0,3,5,4,9,0,6,3,7,4,0];
+  const peak = [[4, "21:36", "整理旅行路线和住宿备选清单"], [2, "18:20", "完成本周第三次跑步训练"],
+    [0, "15:45", "核对应用商店的发布素材"], [0, "14:10", "整理产品内测反馈"], [1, "11:32", "复习第三单元的听力错题"],
+    [0, "10:56", "完成上线前的支付流程验收"], [0, "10:15", "确认首页文案"], [3, "09:20", "整理读书笔记"], [1, "08:10", "完成听写练习"]];
+  const rows = [];
+  function add(month, day, owner, time, title) {
+    const id = `d${rows.length}`;
+    rows.push({ ...task(id, "done"), title, done_at: Date.parse(`2026-${month}-${String(day).padStart(2, "0")}T${time}:00+08:00`) });
+    store[`link:${id}`] = { ...link(id), goalId: `g${owner}` };
+  }
+  const owners = [32,22,15,11,7].flatMap((n, i) => Array(n).fill(i));
+  const times = ["08:20", "11:15", "10:30", "09:00", "17:30", "12:20", "20:45", "14:35", "18:15", "06:30", "21:10"];
+  let index = 0;
+  counts.forEach((n, i) => {
+    if (i === 23) for (const [owner, time, title] of peak) add(12, 24, owner, time, title);
+    else for (let j = 0; j < n; j++) {
+      const owner = owners[index * 17 % owners.length];
+      add(12, i + 1, owner, times[index % times.length], `${names[owner]} · ${i + 1} 日计划 ${j + 1}`);
+      index++;
+    }
+  });
+  for (let i = 0; i < 80; i++) add(11, 1 + i % 20, i % 5, times[i % times.length], "上期事项");
+  return { rows, store };
+}
+
+test("history dashboard renders the same verified series across panes, touch views, themes and native return", async t => {
+  const { frame, page } = await start(t);
+  const out = process.env.GOALS_HISTORY_PREVIEWS;
+  if (out) mkdirSync(out, { recursive: true });
+  const device = await page.context().newCDPSession(page);
+  const resize = async (width, height) => {
+    await device.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+    await frame.waitForFunction(([w,h]) => innerWidth === w && innerHeight === h, [width,height]);
+  };
+  await page.clock.setFixedTime(new Date("2026-12-30T14:30Z"));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { rows, store } = dashboardFixture();
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  await seed(frame, store);
+  await native(frame, rows);
+  async function theme(language = "zh", dark = false, base = "default", size = 16) {
+    await frame.evaluate(([language, dark, base, size]) => {
+      mockNt.setContext({ language, theme: { base, dark }, layout: innerWidth >= 600 ? "wide" : "narrow" });
+      // Supply only the mock host's palette and system size, not page styles.
+      const root = document.documentElement.style;
+      root.setProperty("--nt-font-size", `${size}px`);
+      root.setProperty("--nt-primary", dark ? "#bda5ff" : "#754cd8");
+      root.setProperty("--nt-text", dark ? "#efedf8" : "#242334");
+      root.setProperty("--nt-text-variant", dark ? "#c2bfd0" : "#635f75");
+      root.setProperty("--nt-outline-variant", dark ? "#585461" : "#d8d6e4");
+      root.setProperty("--nt-surface-container", dark ? "#383643" : "#eae9f1");
+    }, [language, dark, base, size]);
+    await page.evaluate(dark => document.body.style.background = dark ? "#17171b" : "#f8f8fc", dark);
+  }
+  const inspect = async (name = "") => {
+    await page.mouse.move(1, 1);
+    await frame.evaluate(async () => {
+      window.scrollTo(0, 0);
+      await document.fonts.ready;
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
+    const layout = await frame.evaluate(() => {
+      const q = selector => document.querySelector(selector);
+      const boxes = [...document.querySelectorAll(".history, .history-body, .history-card, .history-head, .history-tabs, .history-header, .history-stats>div, .history-filter, .history-selection, .history-insight, .history-plot, .history-heat-grid, .history-key, .history-breakdown, .history-source, .heat-cell, .history-pages, .history button")];
+      const clipped = boxes.filter(n => n.offsetWidth && (n.scrollWidth > n.clientWidth + 1 || n.getBoundingClientRect().right > innerWidth + 1)).map(n => n.className || n.id);
+      const ticks = [...document.querySelectorAll(".history-axis span")].map(n => n.getBoundingClientRect()).filter(r => r.width);
+      const overlap = ticks.some((r,i) => i && ticks[i - 1].right > r.left);
+      const cards = [...document.querySelectorAll(".history-card")].filter(n => n.offsetWidth).map(n => [n.classList[1], n.offsetLeft, n.offsetTop, n.offsetWidth, n.offsetHeight]);
+      const ink = q(".history-ring circle");
+      return { clipped, overlap, cards, height: document.documentElement.scrollHeight, width: innerWidth,
+        stroke: ink && getComputedStyle(ink).stroke, line: q(".history-line path")?.getAttribute("d")?.length ?? 0,
+        pageWidth: document.documentElement.scrollWidth, invalid: /NaN|Infinity|undefined/.test(q(".history").textContent) };
+    });
+    if (name) t.diagnostic(`${name} ${JSON.stringify(layout)}`);
+    assert.equal(layout.pageWidth, layout.width);
+    assert.deepEqual(layout.clipped, [], JSON.stringify(layout));
+    assert.ok(!layout.overlap && !layout.invalid, JSON.stringify(layout));
+    if (name && out) {
+      const size = await frame.evaluate(() => [innerWidth, innerHeight]);
+      if (layout.height > size[1]) await resize(size[0], layout.height);
+      await frame.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const capture = await device.send("Page.captureScreenshot", { format: "png", fromSurface: true });
+      const bytes = Buffer.from(capture.data, "base64");
+      assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [size[0] * 2, layout.height * 2]);
+      writeFileSync(`${out}/${name}.png`, bytes);
+      if (layout.height > size[1]) await resize(...size);
+    }
+    return layout;
+  };
+  await resize(1094, 820);
+  await theme();
+  await click(frame, "open-history");
+  await frame.waitForSelector('.history-bar[data-day="2026-12-24"]');
+  const values = () => frame.locator(".history-stats dd").allInnerTexts();
+  assert.deepEqual(await values(), ["96 项", "23 天", "4.2 项", "9 项"]);
+  assert.deepEqual(await frame.locator(".history-change b").allInnerTexts(), ["+20%", "+3 天", "+0.2 项"]);
+  assert.match(await frame.innerText(".history-trend .history-insight"), /29 项，比前 7 天多 2 项/);
+  assert.deepEqual(await frame.locator(".history-key b").allInnerTexts(), ["36", "24", "16", "12", "8"]);
+  assert.equal(await frame.locator(".heat-cell").count(), 42);
+  assert.equal(await frame.locator(".heat-cell").evaluateAll(nodes => nodes.reduce((sum,n) => sum + Number(n.textContent), 0)), 96);
+  const bar = frame.locator('.history-bar[data-day="2026-12-24"]');
+  await bar.hover();
+  assert.match(await frame.innerText(".history-bubble"), /12\/24 · 9 项/);
+  await bar.click();
+  const wide = await inspect("01-wide");
+  assert.ok(wide.line > 100 && wide.stroke !== "none");
+  assert.ok(wide.cards[0][3] > 1000 && wide.cards[1][2] === wide.cards[2][2] && wide.cards[3][2] === wide.cards[4][2]);
+  assert.equal(await frame.innerText(".history-pages"), "1 / 2");
+  await click(frame, "history-next");
+  const ids = () => frame.locator(".history-source button").evaluateAll(nodes => nodes.map(n => n.id));
+  const before = await ids();
+  await click(frame, before[0]);
+  await idle(frame);
+  await resize(694, 820);
+  assert.deepEqual(await ids(), before);
+  assert.equal(await focus(frame), before[0]);
+  await click(frame, "history-prev");
+  const narrow = await inspect("02-narrow");
+  assert.ok(narrow.cards[4][2] < narrow.cards[2][2] && narrow.cards[1][3] === narrow.cards[4][3]);
+  await resize(1094, 620);
+  await theme("zh", true);
+  await inspect("06-dark");
+  assert.match(await frame.getAttribute("#history-chart", "aria-valuetext"), /2026-12-24/);
+  await bar.click();
+  assert.equal(await frame.getAttribute("#history-chart", "aria-valuenow"), "0");
+  await click(frame, "history-weekly");
+  await frame.waitForSelector(".history-bar");
+  assert.equal(await frame.locator(".history-bar").count(), 5);
+  await frame.locator(".history-bar").nth(3).click();
+  assert.match(await frame.getAttribute("#history-chart", "aria-valuetext"), /2026-12-21 – 2026-12-27 · 30 项/);
+  assert.deepEqual(await values(), ["96 项", "23 天", "4.2 项", "9 项"]);
+  await click(frame, "history-daily");
+  await frame.locator(".history-key").nth(1).click();
+  assert.equal(await frame.locator("#history-goal").evaluate(n => n.value), "g1");
+  assert.equal(await frame.locator(".history-ring").count(), 0);
+  assert.equal(await frame.locator(".history-weekdays > div").count(), 7);
+  assert.equal((await values())[0], "24 项");
+  await chooseGoal(frame, ":all");
+  await frame.locator(".history-ring circle").first().click({position: { x: 120, y: 21 }});
+  assert.equal((await values())[0], "36 项");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  // 390×844 device minus the host header/status and bottom navigation.
+  await resize(390, 660);
+  await theme();
+  await click(frame, "open-history");
+  await bar.click();
+  assert.deepEqual((await inspect("03-overview")).cards.map(r => r[0]), ["history-card", "history-trend"]);
+  await click(frame, "history-tab-1");
+  await inspect("04-distribution");
+  const hot = frame.locator(".heat-cell").nth(17);
+  await hot.click();
+  assert.equal(await frame.innerText(".history-heat [role=status]"), await hot.getAttribute("title"));
+  await hot.press("ArrowRight");
+  assert.equal(await frame.locator(".heat-cell").nth(18).getAttribute("aria-pressed"), "true");
+  await click(frame, "history-tab-0");
+  await click(frame, "history-view-records");
+  assert.equal(await frame.locator(".history-source").count(), 8);
+  await inspect("05-records");
+  await click(frame, "history-forward");
+  assert.match(await frame.innerText(".history-filter"), /12月26日/);
+  await click(frame, "history-backward");
+  await click(frame, "history-next");
+  assert.equal(await frame.locator(".history-source").count(), 1);
+  const id = (await ids())[0];
+  await click(frame, id);
+  await idle(frame);
+  await frame.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await frame.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await frame.waitForSelector(`#${id}`);
+  assert.equal(await focus(frame), id);
+  assert.equal(await frame.innerText(".history-pages"), "2 / 2");
+  await click(frame, "history-reset");
+  assert.equal(await frame.innerText(".history-pages"), "1 / 12");
+  for (const [width, height, language, base, size] of [[320, 410, "en", "paper", 20], [360, 490, "zh", "glass", 18], [375, 600, "en", "plain", 16], [414, 630, "zh", "default", 16], [430, 700, "en", "glass", 16], [540, 460, "zh", "plain", 18], [694, 410, "en", "paper", 20], [940, 540, "en", "default", 18]]) {
+    await resize(width, height);
+    await theme(language, language === "en", base, size);
+    for (const tab of width < 600 ? [0,1,2] : [0]) {
+      if (width < 600) await click(frame, `history-tab-${tab}`);
+      await inspect();
+    }
+  }
+  assert.equal(await writes(frame), 0);
+});
+
+test("history dense dates stay individually reachable; touch drag, complete legend and refreshed selection", async t => {
+  const { frame, page } = await start(t);
+  const device = await page.context().newCDPSession(page);
+  await device.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await page.setViewportSize({ width: 360, height: 510 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.setFixedTime(new Date("2026-12-30T14:30Z"));
+  const store = {};
+  for (let i = 0; i < 8; i++) store[`goal:g${i}`] = { ...normal, id: `g${i}`, name: i === 6 ? longName : "同名", color: i ? "blue" : "#ffffff" };
+  const rows = Array.from({ length: 1211 }, (_, i) => {
+    const id = `dense${i}`;
+    store[`link:${id}`] = { ...link(id), goalId: `g${i % 8}` };
+    return { ...task(id, "done"), done_at: Date.UTC(2026, 11, 30 - (i < 1200 ? i : 15), 3) };
+  });
+  await seed(frame, store);
+  await native(frame, rows);
+  await click(frame, "open-history");
+  await frame.waitForSelector(".history-bar");
+  const chart = frame.locator("#history-chart");
+  await chart.scrollIntoViewIfNeeded();
+  const bounds = await chart.boundingBox();
+  const drag = (type, index) => device.send("Input.dispatchTouchEvent", { type,
+    touchPoints: index == null ? [] : [{ x: bounds.x + (index + .5) * bounds.width / 30, y: bounds.y + bounds.height / 2 }] });
+  await drag("touchStart", 4);
+  await drag("touchMove", 9);
+  await drag("touchMove", 14);
+  await drag("touchEnd");
+  await frame.waitForFunction(() => document.querySelector("#history-chart").getAttribute("aria-valuenow") === "15");
+  assert.equal(await chart.getAttribute("aria-valuetext"), "2026-12-15 · 12 项");
+  assert.equal(await chart.evaluate(n => getComputedStyle(n).touchAction), "pan-y pinch-zoom");
+  await click(frame, "history-view-records");
+  await click(frame, "history-next");
+  assert.equal(await frame.locator(".history-source").count(), 4);
+  await native(frame, rows.slice(0, 1200).concat(rows.slice(1200).map(row => ({ ...row, status: "ready" }))));
+  await waitText(frame, ".history-value", "30 项");
+  assert.equal(await frame.locator(".history-source").count(), 1);
+  assert.equal(await frame.locator(".history-pages").count(), 0);
+  await click(frame, "history-tab-0");
+  await chooseRange(frame, "all");
+  assert.equal(await chart.getAttribute("aria-valuemax"), "1200");
+  assert.ok(await frame.locator(".history-bar").count() < 120);
+  await chart.press("End");
+  await chart.press("ArrowLeft");
+  assert.equal(await chart.getAttribute("aria-valuetext"), "2026-12-29 · 1 项");
+  await chart.press("Escape");
+  assert.equal(await chart.getAttribute("aria-valuenow"), "0");
+  await click(frame, "history-tab-1");
+  assert.equal(await frame.locator(".history-key").count(), 5);
+  const other = frame.locator(".history-key").last();
+  assert.equal(await other.locator("bdi").innerText(), "其他");
+  assert.equal(await other.locator("b").innerText(), "600");
+  await other.click();
+  assert.equal(await frame.locator(".history-key").count(), 8);
+  assert.equal(new Set(await frame.locator(".history-key bdi").allInnerTexts()).size, 8);
+  assert.ok(await frame.locator(".history-breakdown").evaluate(n => n.scrollWidth <= n.clientWidth + 1));
+  await frame.locator(".history-key").first().click();
+  assert.equal(await frame.locator("#history-goal").evaluate(n => n.value), "g0");
+  assert.equal(await frame.locator(".history-weekdays").count(), 1);
+  assert.ok(await frame.locator(".history-weekdays i").evaluateAll(nodes => nodes.some(n => n.offsetHeight > 0)));
   assert.equal(await writes(frame), 0);
 });
 

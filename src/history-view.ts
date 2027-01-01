@@ -1,171 +1,32 @@
-import { goalAccent } from "./accent";
+import { GOAL_ACCENTS, goalAccent } from "./accent";
 import { formatDayLabel } from "./date-label";
-import { el, icon, type NtSegmented } from "./dom";
-import { dailyHistory, historyWindow, plot, recordPage, type DayPoint, type WindowSize } from "./history";
+import { el, type NtSegmented } from "./dom";
+import { analyze, dailyHistory, recordPage, type Analysis, type DayPoint, type WindowSize } from "./history";
+import { distribution, heatmap, metrics } from "./history-charts";
+import { trend, type TrendState } from "./history-trend";
+import { en, mark, monthDay, rise, shortDate, tool, zh, type Language } from "./history-ui";
 import { errorKey, ui, type Board } from "./host";
 import { category } from "./overview";
-import { shiftDay } from "./periods";
 import { strings } from "./strings";
 import "./history.css";
 
-const zh = {
-  scope: "选择目标", allGoals: "全部目标", range: "时间范围", all: "全部", recent: (n: number) => `${n}天`,
-  total: "完成事项", subtotal: "已核实小计", active: "活跃天数", peak: "单日最高", tasks: "每日完成事项",
-  count: (n: number) => `${n} 项`, days: (n: number) => `${n} 天`,
-  filter: "按完成日期筛选", hint: "点选柱形，查看当天记录", reset: "显示全部日期", allDays: "全部日期",
-  previous: "上一个有记录的日期", next: "下一个有记录的日期", records: "完成记录", newer: "上一页记录", older: "下一页记录",
-  info: "统计说明", note: "只统计当前计入进度、仍为已完成且有完成时间的一次性事项。活跃天数是有完成记录的天数。",
-  basis: "空白日期表示没有可核实的记录，不代表完成量为零。", sparse: "日期密集时，同一列标出最高值和最低值。",
-  frozen: "按现有记录统计，与冻结摘要可能不同。", incomplete: "部分记录无法核实，未计入统计。",
-  empty: "无可用记录", showAll: "查看全部时间", start: "完成关联的一次性事项后，记录会显示在这里。",
-};
-const en: typeof zh = {
-  scope: "Select a goal", allGoals: "All goals", range: "Date range", all: "All", recent: n => `${n}d`,
-  total: "Completed", subtotal: "Verified subtotal", active: "Active days", peak: "Daily high", tasks: "Tasks per day",
-  count: n => `${n} task${n === 1 ? "" : "s"}`, days: n => `${n} day${n === 1 ? "" : "s"}`,
-  filter: "Filter by completion date", hint: "Select a bar to see that day’s tasks", reset: "Show all dates", allDays: "All dates",
-  previous: "Previous active day", next: "Next active day", records: "Completed tasks", newer: "Previous page", older: "Next page",
-  info: "How it works", note: "Only counted one-off tasks that are still done and have a completion time are included. Active days have at least one completion.",
-  basis: "Gaps mean no verified records, not zero completions.", sparse: "For dense dates, each column marks its high and low.",
-  frozen: "Current records may differ from the frozen snapshot.", incomplete: "Some records could not be verified and are excluded.",
-  empty: "No records available", showAll: "View all time", start: "Complete a linked one-off task to see it here.",
-};
-
-type Language = keyof typeof strings;
-type State = { goalId: string; range: WindowSize; page: number; day: string; info: boolean };
+type State = TrendState & { goalId: string; range: WindowSize; page: number; info: boolean; tab: number; size?: number };
 // Stored goal IDs cannot contain a colon, including goals named “All”.
 const allGoals = ":all";
 const windows = [7, 30, 90, "all"] as const;
-export const newHistory = (goalId = allGoals, range: WindowSize = 30): State => ({ goalId, range, page: 0, day: "", info: false });
+export const newHistory = (goalId = allGoals, range: WindowSize = 30): State =>
+  ({ goalId, range, page: 0, day: "", info: false, tab: 0, weekly: false });
 
-function rise(node: HTMLElement) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  node.classList.add("rise");
-  node.addEventListener("animationend", () => node.classList.remove("rise"), { once: true });
-}
-
-function tool(id: string, symbol: string, label: string, click: () => void) {
-  const node = el("button", "history-tool", icon(symbol)) as HTMLButtonElement;
-  node.id = id;
-  node.title = label;
-  node.setAttribute("aria-label", label);
-  node.onclick = click;
-  return node;
-}
-
-function metric(label: string, count: string, cls = "") {
-  const [number, unit] = count.split(" ");
-  return el("div", cls, el("dt", "", label), el("dd", "", number, " ", el("span", "", unit)));
-}
-
-// Keep each bar on its calendar date, not its index among recorded days. The
-// slider walks the original days so dense columns remain individually usable.
-function graph(view: ReturnType<typeof historyWindow>, scale: ReturnType<typeof plot>, t: typeof zh,
-  day: string, select: (day: string) => void) {
-  const { visible: days, from, to } = view;
-  const { columns, span, position, high, height } = scale;
-  const canvas = el("div", "history-canvas");
-  const bars = el("div", "history-bars");
-  const chart = el("figure", "history-plot", canvas);
-  const sameYear = from.slice(0, 4) === to.slice(0, 4);
-  const label = (date: string) => sameYear ? `${+date.slice(5, 7)}/${+date.slice(8)}` : date;
-  const axis = el("figcaption", "history-axis");
-  if (span === 0) axis.append(el("span", "", from));
-  else {
-    axis.append(el("span", "", label(from)));
-    if (span > 1 && sameYear) axis.append(el("span", "", label(shiftDay(from, Math.round(span / 2)))));
-    axis.append(el("span", "", label(to)));
-  }
-  chart.append(axis);
-  for (const n of high > 1 ? [high, Math.floor(high / 2), 0] : [high, 0]) {
-    const tick = el("div", "history-tick", el("span", "", String(n)));
-    tick.style.bottom = `${height(n)}%`;
-    canvas.append(tick);
-  }
-  chart.style.setProperty("--digits", String(String(high).length));
-  const positions = days.map(point => position(point.day));
-  let spacing = 32;
-  for (let i = 1; i < positions.length; i++) spacing = Math.min(spacing, positions[i] - positions[i - 1]);
-  bars.style.setProperty("--column", `${spacing * .35}%`);
-  for (const [x, { min, max }] of columns) {
-    const bar = el("span", "history-bar");
-    bar.style.left = `${x / 2}%`;
-    bar.style.height = `${height(max)}%`;
-    if (min !== max) {
-      const mark = el("span", "history-low");
-      mark.style.bottom = `${100 * min / max}%`;
-      bar.append(mark);
-    }
-    bars.append(bar);
-  }
-  canvas.append(bars);
-  if (days.length === 1) {
-    chart.setAttribute("aria-label", `${days[0].day} · ${t.count(days[0].value)}`);
-    return chart;
-  }
-
-  const indicator = el("span", "history-indicator");
-  bars.append(indicator);
-  const status = el("span", "history-readout");
-  status.setAttribute("role", "status");
-  let index = days.findIndex(point => point.day === day);
-  const prev = tool("history-earlier", "chevron-left", t.previous, () => pick(index - 1));
-  const next = tool("history-later", "chevron-right", t.next, () => pick(index + 1));
-  const clear = tool("history-reset", "x", t.reset, () => pick(-1));
-  const controls = el("div", "history-selection", prev, status, next, clear);
-  chart.append(controls);
-  canvas.id = "history-chart";
-  canvas.tabIndex = 0;
-  canvas.setAttribute("role", "slider");
-  canvas.setAttribute("aria-label", t.filter);
-  canvas.setAttribute("aria-controls", "history-days");
-  canvas.setAttribute("aria-valuemin", "0");
-  canvas.setAttribute("aria-valuemax", String(days.length));
-  function update() {
-    const point = days[index];
-    const text = point ? `${point.day} · ${t.count(point.value)}` : t.allDays;
-    canvas.setAttribute("aria-valuenow", String(index + 1));
-    canvas.setAttribute("aria-valuetext", text);
-    status.textContent = point ? `${label(point.day)} · ${t.count(point.value)}` : t.hint;
-    indicator.hidden = prev.hidden = next.hidden = clear.hidden = !point;
-    if (point) {
-      indicator.style.left = `${Math.round(positions[index]) / 2}%`;
-      indicator.style.height = `${height(point.value)}%`;
-    }
-    prev.disabled = index === 0;
-    next.disabled = index === days.length - 1;
-    controls.classList.toggle("filtered", !!point);
-  }
-  function pick(i: number) {
-    if (i === index || i < -1 || i >= days.length) return;
-    index = i;
-    update();
-    select(days[i]?.day ?? "");
-    if (i < 0 || !controls.contains(document.activeElement)) canvas.focus({ preventScroll: true });
-  }
-  canvas.onclick = event => {
-    const rect = bars.getBoundingClientRect();
-    const at = (event.clientX - rect.left) * 200 / rect.width;
-    let closest = 0;
-    for (let i = 1; i < positions.length; i++) {
-      if (Math.abs(positions[i] - at) < Math.abs(positions[closest] - at)) closest = i;
-    }
-    if (Math.abs(positions[closest] - at) * rect.width / 200 <= Math.max(16, rect.width * spacing / 400)) {
-      pick(closest === index ? -1 : closest);
-    }
-  };
-  canvas.onkeydown = event => {
-    switch (event.key) {
-      case "ArrowRight": case "ArrowUp": pick(index + 1); break;
-      case "ArrowLeft": case "ArrowDown": pick(index < 0 ? days.length - 1 : index - 1); break;
-      case "Home": case "Escape": pick(-1); break;
-      case "End": pick(days.length - 1); break;
-      default: return;
-    }
-    event.preventDefault();
-  };
-  update();
-  return chart;
+// Keep custom near-white and near-black swatches visible against the current
+// surface. The host already supplies a theme-adjusted primary for unset colours.
+function swatch(hex: string, dark: boolean) {
+  if (!hex) return "var(--nt-primary)";
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const lightness = (r * .299 + g * .587 + b * .114) / 255;
+  const contrast = dark ? lightness : 1 - lightness;
+  if (contrast >= .46) return hex;
+  const mix = Math.round(100 * (.46 - contrast) / (1 - contrast));
+  return `color-mix(in srgb, var(--nt-text) ${mix}%, ${hex})`;
 }
 
 export function historyPage(board: Board, state: State, language: Language, openTask: (id: string) => void) {
@@ -173,64 +34,149 @@ export function historyPage(board: Board, state: State, language: Language, open
   const labels = strings[language];
   const goals = new Map(board.goals.map(goal => [goal.id, goal]));
   if (state.goalId !== allGoals && !goals.has(state.goalId)) Object.assign(state, newHistory(allGoals, state.range));
+  // Keep page boundaries fixed during a native detail resize or host refresh.
+  state.size ??= (document.getElementById("goals")?.clientWidth ?? 0) >= 600 ? 5 : 8;
+  const counts = new Map<string, number>();
+  for (const { name } of goals.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const names = new Map<string, string>();
   const choices = [{ value: allGoals, label: t.allGoals }];
-  for (const goal of goals.values()) choices.push({ value: goal.id, label: `${goal.name} · ${labels[category(goal)]}` });
+  for (const goal of goals.values()) {
+    const name = counts.get(goal.name)! > 1 ? `${goal.name} · ${goal.id}` : goal.name;
+    names.set(goal.id, name);
+    choices.push({ value: goal.id, label: `${name} · ${labels[category(goal)]}` });
+  }
+  const dark = document.getElementById("goals")?.style.colorScheme === "dark";
+  const color = (id: string) => swatch(goalAccent(goals.get(id)), dark);
   const name = el("bdi", "history-goal-name");
-  const arrow = icon("chevron-down");
-  arrow.setAttribute("size", "16");
-  const scope = el("button", "history-scope", name, arrow) as HTMLButtonElement;
+  const scope = el("button", "history-scope", mark("grid"), name, mark("down", 15)) as HTMLButtonElement;
   scope.id = "history-goal";
-  scope.setAttribute("aria-haspopup", "menu");
-  scope.setAttribute("aria-expanded", "false");
-  const scopeError = el("p", "alert");
-  scopeError.setAttribute("role", "alert");
-  scopeError.hidden = true;
+  const dates = el("span", "history-dates");
   const ranges = el("nt-segmented", "history-ranges") as NtSegmented;
   ranges.id = "history-range";
   ranges.setAttribute("aria-label", t.range);
-  for (const n of windows) ranges.append(new Option(n === "all" ? t.all : t.recent(n), String(n)));
-  ranges.value = String(state.range);
-  const title = el("h1", "card-title", icon("chart-column"), el("span", "", labels.history));
+  for (const n of windows) ranges.append(new Option(n === "all" ? t.all : t.short(n), String(n)));
+  const mobileRange = el("button", "history-mobile-range");
+  mobileRange.id = "history-mobile-range";
+  const help = el("button", "history-help", mark("info", 17), el("span", "", t.info));
+  help.id = "history-help";
+  help.setAttribute("aria-label", t.info);
+  const head = el("div", "history-head", scope, dates, ranges, mobileRange, help);
+  const notice = el("div", "history-info");
+  notice.id = "history-info";
+  const error = el("p", "alert");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const note = el("div", "history-explanation history-card", ...[t.note, t.basis, t.compareNote].map(text => el("p", "", text)));
+  note.id = "history-explanation";
+  const sparse = el("p", "", t.sparse);
+  note.append(sparse);
+  help.setAttribute("aria-controls", note.id);
+  function explain(open: boolean) {
+    state.info = open;
+    note.hidden = !open;
+    help.setAttribute("aria-expanded", String(open));
+  }
+  help.onclick = () => explain(!state.info);
+  explain(state.info);
+  const tabs = el("div", "history-tabs");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", labels.history);
+  const tabButtons = t.tabs.map((text, i) => {
+    const button = el("button", "", text);
+    button.id = `history-tab-${i}`;
+    button.setAttribute("aria-controls", "history-body");
+    button.onclick = () => { if (state.tab !== i) setTab(i); };
+    return button;
+  });
+  tabs.append(...tabButtons);
   const body = el("div", "history-body");
   body.id = "history-body";
-  const card = el("section", "detail-card", el("div", "card-head history-head", title, scope), scopeError, ranges, body);
-  card.id = "history-card";
-  const records = el("section", "detail-card history-records");
-  const page = el("section", "detail history", card, records);
-  let data: ReturnType<typeof dailyHistory> | undefined;
-  scope.onclick = async () => {
-    if (scope.getAttribute("aria-expanded") === "true") return;
-    scope.setAttribute("aria-expanded", "true");
-    scopeError.hidden = true;
-    let picked: string | null;
-    try {
-      picked = await ui.choose(choices, { at: scope, value: state.goalId });
-    } catch (error) {
-      scopeError.textContent = labels[errorKey(error)];
-      scopeError.hidden = false;
-      return;
-    } finally {
-      scope.setAttribute("aria-expanded", "false");
+  const records = el("section", "history-card history-records");
+  const page = el("section", "detail history", el("h1", "sr-only", labels.history), head, tabs, error, note, notice, body);
+  page.style.setProperty("--history-teal", GOAL_ACCENTS.teal);
+  page.style.setProperty("--history-blue", GOAL_ACCENTS.blue);
+  page.style.setProperty("--history-orange", GOAL_ACCENTS.orange);
+  page.lang = language;
+  page.id = "history-card";
+  function setTab(i: number, animate = true) {
+    state.tab = i;
+    body.dataset.tab = String(i);
+    tabButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === i)));
+    if (animate) {
+      rise(body);
+      tabButtons[i].focus({ preventScroll: true });
+      window.scrollTo(0, 0);
     }
-    // A data refresh or Back may have replaced this view while the menu was open.
-    if (!scope.isConnected || !picked || picked === state.goalId || (picked !== allGoals && !goals.has(picked))) return;
-    Object.assign(state, newHistory(picked, state.range));
+  }
+  setTab(state.tab, false);
+  let data: ReturnType<typeof dailyHistory> | undefined;
+  let analysis: Analysis;
+  let chart: ReturnType<typeof trend>;
+  function choose(button: HTMLElement, options: { value: string; label: string }[], current: () => string, select: (id: string) => void) {
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+    button.onclick = async () => {
+      if (button.getAttribute("aria-expanded") === "true") return;
+      button.setAttribute("aria-expanded", "true");
+      error.hidden = true;
+      try {
+        const id = await ui.choose(options, { at: button, value: current() });
+        if (button.isConnected && id && id !== current() && options.some(o => o.value === id)) select(id);
+      } catch (e) {
+        error.textContent = labels[errorKey(e)];
+        error.hidden = false;
+      } finally {
+        button.setAttribute("aria-expanded", "false");
+      }
+    };
+  }
+  function changeGoal(id: string) {
+    Object.assign(state, { goalId: id, day: "", page: 0 });
     data = undefined;
     render();
+    scope.focus({ preventScroll: true });
     rise(body);
-  };
-  ranges.onchange = () => {
-    const range = windows.find(n => String(n) === ranges.value);
+  }
+  function changeRange(value: string) {
+    const range = windows.find(n => String(n) === value);
     if (range === undefined || range === state.range) return;
     Object.assign(state, { range, day: "", page: 0 });
     render();
     rise(body);
-  };
+  }
+  const rangeText = (range: WindowSize) => range === "all" ? t.allTime : t.recent(range);
+  choose(scope, choices, () => state.goalId, changeGoal);
+  choose(mobileRange, windows.map(n => ({ value: String(n), label: rangeText(n) })), () => String(state.range), changeRange);
+  ranges.onchange = () => changeRange(ranges.value);
 
   function showRecords(days: DayPoint[]) {
-    const { groups, index, last } = recordPage(days, state.page);
+    const { groups, index, last, total } = recordPage(days, state.page, state.size);
     state.page = index;
-    const head = el("div", "card-head", el("h2", "card-title", icon("list"), t.records));
+    const head = el("div", "history-header", el("h2", "", t.records));
+    const filter = el("div", "history-filter");
+    if (state.day) {
+      const i = chart.index();
+      const week = state.weekly ? analysis.weeks[i] : undefined;
+      const crossYear = analysis.view.from.slice(0, 4) !== analysis.view.to.slice(0, 4);
+      const label = week ? `${monthDay(week.day)}–${monthDay(week.end)}` : shortDate(state.day, language, crossYear);
+      const move = (delta: number) => {
+        chart.pick(i + delta);
+        const id = delta > 0 ? "history-forward" : "history-backward";
+        const target = records.querySelector<HTMLElement>(`#${id}:enabled`) ?? records.querySelector<HTMLElement>("#history-reset");
+        target?.focus({ preventScroll: true });
+      };
+      const prev = tool("history-backward", "left", week ? t.prevWeek : t.previous, () => move(-1));
+      const next = tool("history-forward", "right", week ? t.nextWeek : t.next, () => move(1));
+      prev.disabled = i === 0;
+      next.disabled = i === (state.weekly ? analysis.weeks : analysis.view.visible).length - 1;
+      const reset = tool("history-reset", "x", t.reset, () => {
+        chart.pick(-1);
+        const target = tabs.offsetWidth ? tabButtons[2] : page.querySelector<HTMLElement>("#history-chart");
+        target?.focus({ preventScroll: true });
+      });
+      filter.append(prev, el("span", "", `${label} · ${t.count(total)}`), next, reset);
+    } else head.append(el("span", "record-total", t.count(total)));
+    head.append(filter);
     if (last) {
       const move = (to: number) => {
         state.page = to;
@@ -240,102 +186,99 @@ export function historyPage(board: Board, state: State, language: Language, open
         target.focus({ preventScroll: true });
         target.scrollIntoView({ block: "nearest" });
       };
-      const prev = tool("history-prev", "chevron-left", t.newer, () => move(index - 1));
-      const next = tool("history-next", "chevron-right", t.older, () => move(index + 1));
+      const prev = tool("history-prev", "left", t.newer, () => move(index - 1));
+      const next = tool("history-next", "right", t.older, () => move(index + 1));
       prev.disabled = index === 0;
       next.disabled = index === last;
       const counter = el("span", "", `${index + 1} / ${last + 1}`);
       counter.setAttribute("role", "status");
       head.append(el("div", "history-pages", prev, counter, next));
     }
-    const dates = el("div", "history-days");
-    dates.id = "history-days";
+    const list = el("div", "history-days");
+    list.id = "history-days";
+    list.classList.toggle("one-day", !!state.day && !state.weekly);
     for (const { day, rows, offset, value } of groups) {
       const time = el("time", "", formatDayLabel(day, language));
       time.setAttribute("datetime", day);
       const count = rows.length === value ? t.count(value) : `${offset + 1}–${offset + rows.length} / ${value}`;
       const heading = el("h3", "history-day", time, el("span", "", count));
-      const list = el("ol", "history-sources");
+      const items = el("ol", "history-sources");
       for (const source of rows) {
-        const meta = state.goalId === allGoals ? `${source.time} · ${source.goalName}` : source.time;
-        const copy = el("span", "task-copy", el("span", "task-title", source.title), el("span", "basis", meta));
-        const open = el("button", "task-open", el("span", "history-check", icon("check")), copy, icon("chevron-right"));
+        const goal = names.get(source.goalId)!;
+        const meta = el("span", "basis", el("span", "history-time", source.time), el("span", "meta-dot", " · "), el("bdi", "", goal));
+        const copy = el("span", "task-copy", el("span", "task-title", source.title), meta);
+        const open = el("button", "task-open", el("span", "history-check", mark("check", 13)), copy, mark("right", 15));
         open.id = `history-task-${source.id}`;
-        open.title = labels.openTask;
+        open.style.setProperty("--source", color(source.goalId));
+        open.title = `${labels.openTask} · ${source.title} · ${goal}`;
         open.onclick = () => openTask(source.id);
-        list.append(el("li", "history-source", open));
+        items.append(el("li", "history-source", open));
       }
-      dates.append(heading, list);
+      list.append(heading, items);
     }
-    records.replaceChildren(head, dates);
-    rise(dates);
+    records.replaceChildren(head, list);
+    rise(list);
   }
-
+  function drawTrend() {
+    const { visible } = analysis.view;
+    const rows = state.weekly ? analysis.weeks : visible;
+    if (state.day && !rows.some(p => p.day === state.day)) { state.day = ""; state.page = 0; }
+    const refreshLog = () => {
+      const index = chart.index();
+      showRecords(index < 0 ? visible : state.weekly ? analysis.weeks[index].days : [visible[index]]);
+    };
+    chart = trend(analysis, state, t, language, day => {
+      state.day = day;
+      state.page = 0;
+      refreshLog();
+    }, weekly => {
+      Object.assign(state, { weekly, day: "", page: 0 });
+      drawTrend();
+      page.querySelector<HTMLElement>(weekly ? "#history-weekly" : "#history-daily")?.focus({ preventScroll: true });
+    }, () => setTab(2));
+    const prior = body.querySelector(".history-trend");
+    if (prior) prior.replaceWith(chart.card); else body.append(chart.card);
+    refreshLog();
+  }
   function render() {
     body.replaceChildren();
     records.replaceChildren();
+    notice.replaceChildren();
     const goal = goals.get(state.goalId);
     scope.value = state.goalId;
-    name.textContent = goal?.name ?? t.allGoals;
-    scope.title = goal ? `${goal.name} · ${labels[category(goal)]}` : t.allGoals;
+    name.textContent = names.get(state.goalId) ?? t.allGoals;
+    scope.title = goal ? `${name.textContent} · ${labels[category(goal)]}` : t.allGoals;
     scope.setAttribute("aria-label", `${t.scope} · ${scope.title}`);
-    scope.classList.toggle("filtered", !!goal);
-    page.style.setProperty("--goal-accent", goalAccent(goal));
+    page.style.setProperty("--goal-accent", color(state.goalId));
+    ranges.value = String(state.range);
+    mobileRange.replaceChildren(rangeText(state.range), mark("down", 15));
+    mobileRange.setAttribute("aria-label", `${t.range} · ${rangeText(state.range)}`);
     data ??= dailyHistory(goal ?? board.goals, board);
-    const view = historyWindow(data.points, board.clock.day, state.range);
-    const days = view.visible;
-    const selected = days.length > 1 && days.find(p => p.day === state.day);
-    if (state.day && !selected) { state.day = ""; state.page = 0; }
-    records.hidden = !days.length;
-    const scale = days.length ? plot(view) : undefined;
-    if (scale) {
-      const total = days.reduce((sum, p) => sum + p.value, 0);
-      const stats = el("dl", "history-stats", metric(data.incomplete ? t.subtotal : t.total, t.count(total), "history-value"),
-        metric(t.active, t.days(days.length)), metric(t.peak, t.count(scale.high)));
-      stats.setAttribute("aria-live", "polite");
-      body.append(stats);
-    }
-    if (data.incomplete) body.append(el("p", "history-warning", icon("triangle-alert"), t.incomplete));
-    const info = el("div", "history-info");
-    info.id = "history-info";
-    const note = el("div", "history-explanation", el("p", "", t.note), el("p", "", t.basis));
-    note.id = "history-explanation";
-    if (scale && scale.columns.size < days.length) note.append(el("p", "", t.sparse));
-    const toggle = el("button", "history-help", t.info, icon("chevron-down"));
-    toggle.id = "history-help";
-    toggle.setAttribute("aria-controls", note.id);
-    function explain(open: boolean) {
-      state.info = open;
-      toggle.setAttribute("aria-expanded", String(open));
-      note.hidden = !open;
-    }
-    toggle.onclick = () => explain(!state.info);
-    explain(state.info);
-    info.append(el("div", "history-header", el("strong", "", t.tasks), toggle), note);
-    if (goal?.summary) info.append(el("p", "history-frozen", t.frozen));
-    body.append(info);
-    if (scale) {
-      body.append(graph(view, scale, t, state.day, day => {
-        state.day = day;
-        state.page = 0;
-        showRecords(day ? days.filter(p => p.day === day) : days);
-      }));
-      showRecords(selected ? [selected] : days);
+    analysis = analyze(data, board.clock.day, state.range);
+    const { from, to, visible } = analysis.view;
+    const date = (day: string) => day.replaceAll("-", ".");
+    dates.replaceChildren(mark("calendar"), from === to ? date(from) : `${date(from)} – ${date(to).slice(from.slice(0, 4) === to.slice(0, 4) ? 5 : 0)}`);
+    sparse.hidden = visible.length < 90;
+    if (data.incomplete) notice.append(el("p", "history-warning", mark("warning"), t.incomplete));
+    if (goal?.summary) notice.append(el("p", "history-frozen", t.frozen));
+    records.hidden = !visible.length;
+    if (visible.length) {
+      body.append(metrics(analysis, state.range, data.incomplete, language, t));
+      drawTrend();
+      body.append(distribution(analysis, t, !!goal, id => names.get(id)!, color, changeGoal), heatmap(analysis, t), records);
     } else {
-      const empty = el("div", "history-placeholder", el("strong", "history-empty", t.empty));
+      // On pageshow the host first draws with its authorized task cache
+      // cleared. Only a complete empty snapshot proves a selection is gone.
+      if (!data.incomplete) { state.day = ""; state.page = 0; }
+      const empty = el("div", "history-placeholder history-card", mark("trend", 32), el("strong", "history-empty", t.empty));
       empty.setAttribute("role", "status");
       if (data.points.length) {
-        const all = el("button", "row-action", t.showAll, icon("chevron-right"));
+        const all = el("button", "", t.showAll, mark("right"));
         all.id = "history-show-all";
-        all.onclick = () => {
-          ranges.value = "all";
-          ranges.dispatchEvent(new Event("change"));
-          body.tabIndex = -1;
-          body.focus({ preventScroll: true });
-        };
+        all.onclick = () => { changeRange("all"); scope.focus({ preventScroll: true }); };
         empty.append(all);
       } else if (!data.incomplete) empty.append(el("p", "", t.start));
-      body.append(empty);
+      body.append(empty, records);
     }
   }
   render();

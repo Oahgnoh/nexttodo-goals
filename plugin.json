@@ -2,7 +2,7 @@
   "name": { "zh": "目标管理", "en": "Goals" },
   "description": { "zh": "按事项完成比例跟踪目标进度，达标后确认达成并保留摘要。", "en": "Track goal progress by completed tasks. Confirm completion to keep a dated snapshot." },
   "author": { "name": "待确认（本地开发）" },
-  "version": "0.74.1",
+  "version": "0.75.0",
   "api": "1.6",
   "categories": ["view"],
   "icon": "icon.svg",

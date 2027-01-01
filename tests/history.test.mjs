@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, goalStore } from "../src/goals.ts";
-import { dailyHistory, historyWindow, plot, recordPage } from "../src/history.ts";
+import { analyze, dailyHistory, historyWindow, ordinal, plot, recordPage } from "../src/history.ts";
 import { shiftDay } from "../src/periods.ts";
 import { groupLinks, taskView } from "../src/links.ts";
 
@@ -177,6 +177,7 @@ test("record pages preserve every task across split days, ties and shrinking res
   ]);
   assert.deepEqual(pages.flatMap(p => p.groups.flatMap(g => g.rows)), points.toReversed().flatMap(p => p.sources));
   assert.equal(read(0).total, 21);
+  assert.deepEqual(read(-1), pages[0]);
   assert.deepEqual(read(40), pages[2]);
   assert.deepEqual(recordPage([], 2), { index: 0, last: 0, total: 0, groups: [] });
 });
@@ -213,4 +214,109 @@ test("S16 long records: aggregate and plot 50,000 tasks without a dense calendar
   assert.equal(points.length, 5000);
   assert.ok(points.every(p => p.value === 10 && p.sources.length === 10));
   assert.ok(graph.columns.size <= 201 && elapsed < 4000);
+  const stats = analyze({ points, incomplete: false }, today, "all");
+  assert.equal(stats.total, 50_000);
+  assert.equal(stats.weeks.reduce((sum, w) => sum + w.value, 0), 50_000);
+  assert.equal(stats.peak.day, today);
+  assert.ok(stats.rolling.length === 5000 && stats.rolling.every(p => p.value === 10));
+});
+
+test("history dashboard: December fixture, equal names, percentages, daily high and recent week", () => {
+  const counts = [2, 3, 0, 2, 4, 5, 2, 0, 3, 4, 3, 0, 6, 4, 2, 0, 3, 5, 7, 0, 3, 5, 4, 9, 0, 6, 3, 7, 4, 0];
+  const totals = [36, 24, 16, 12, 8];
+  const goals = totals.map((_, i) => ({ ...goal, id: `g${i}` }));
+  const rows = counts.flatMap((n, i) => Array.from({ length: n }, (_, j) => done(`${i}-${j}`, shiftDay("2026-12-01", i))));
+  const owners = totals.flatMap((count, i) => Array(count).fill(goals[i].id));
+  const source = board(rows, rows.map(({ id }, i) => link(id, "count", owners[i])));
+  const data = dailyHistory(goals, source);
+  const stats = analyze(data, "2026-12-30", 30);
+  assert.deepEqual([stats.total, stats.active, stats.average.toFixed(1), stats.peak.value, stats.peak.day],
+    [96, 23, "4.2", 9, "2026-12-24"]);
+  assert.equal(stats.comparison, undefined);
+  assert.deepEqual(stats.recent, { total: 29, previous: 27 });
+  assert.deepEqual(stats.distribution, totals.map((count, i) => ({ goalId: `g${i}`, count, percent: count * 100 / 96 })));
+  assert.equal(stats.rolling.length, 30);
+  assert.deepEqual(stats.rolling.at(-1), { day: "2026-12-30", value: 29 / 5 });
+  assert.deepEqual(stats.weeks.map(w => [w.day, w.end, w.value, w.average]), [
+    ["2026-12-01", "2026-12-06", 16, 16 / 5], ["2026-12-07", "2026-12-13", 18, 18 / 5],
+    ["2026-12-14", "2026-12-20", 21, 21 / 5], ["2026-12-21", "2026-12-27", 30, 30 / 6],
+    ["2026-12-28", "2026-12-30", 11, 11 / 2],
+  ]);
+  assert.deepEqual(stats.weeks.flatMap(w => w.days), stats.view.visible);
+  const week = analyze(data, "2026-12-30", 7);
+  assert.equal(week.comparison.percent, 200 / 27);
+  assert.equal(week.rolling[0].value, (5 + 7 + 3 + 5 + 4 + 9) / 6);
+  const single = analyze(dailyHistory(goals[1], source), "2026-12-30", 30);
+  assert.deepEqual(single.distribution, [{ goalId: "g1", count: 24, percent: 100 }]);
+  assert.ok(single.view.visible.every(d => d.sources.every(s => s.goalId === "g1")));
+});
+
+test("history comparisons cover exactly adjacent calendar windows across leap day and year boundaries", () => {
+  for (const range of [7, 30, 90]) {
+    const at = (offset, count) => Array.from({ length: count }, (_, i) => done(`${offset}-${i}`, shiftDay(today, offset)));
+    const prior = [...at(-2 * range, 10), ...at(1 - 2 * range, 1), ...at(-range, 3)];
+    const current = [...at(1 - range, 2), ...at(2 - range, 3), ...at(0, 4)];
+    const data = history(board([...prior, ...current]));
+    const result = analyze(data, today, range);
+    assert.deepEqual(result.comparison, { percent: 125, days: 1, average: 1 });
+    assert.equal(result.rolling.length, range);
+    assert.equal(result.rolling[0].value, 2.5);
+    assert.equal(analyze(data, today, "all").comparison, undefined);
+    assert.equal(analyze(history(board(prior)), today, range).comparison, undefined);
+    assert.equal(analyze(history(board(current)), today, range).comparison, undefined);
+    const incomplete = analyze({ ...data, incomplete: true }, today, range);
+    assert.equal(incomplete.total, 9);
+    assert.equal(incomplete.comparison, undefined);
+    assert.equal(incomplete.recent.previous, undefined);
+    assert.deepEqual(analyze(history(board([...prior, ...at(0, 1)])), today, range).comparison,
+      { percent: -75, days: -1, average: -1 });
+  }
+});
+
+test("history rolling mean uses active days only, breaks at empty denominators, and skips long gaps", () => {
+  const empty = analyze(history(board()), today, 7);
+  assert.deepEqual([empty.peak, empty.comparison, empty.recent], [undefined, undefined, undefined]);
+  assert.deepEqual([empty.weeks, empty.distribution, empty.view.visible], [[], [], []]);
+  assert.ok(Number.isFinite(empty.average) && empty.rolling.every(p => p.value === null));
+  const one = done("one", shiftDay(today, -8));
+  const trace = history(board([one, done("two")]));
+  const week = analyze(trace, today, 7);
+  assert.deepEqual(week.rolling.map(p => p.value), [1, 1, 1, 1, 1, null, 1]);
+  assert.deepEqual([week.active, week.total, week.average, week.peak.day], [1, 1, 1, today]);
+  const old = analyze(history(board([one])), today, "all");
+  assert.equal(old.recent, undefined);
+  const sparse = analyze(history(board([done("old", "1970-01-02"), done("new")])), today, "all");
+  assert.equal(sparse.rolling.length, 9);
+  assert.deepEqual(sparse.rolling[7], { day: "1970-01-09", value: null });
+  assert.equal(sparse.peak.day, today);
+  assert.equal(sparse.weeks.length, 2);
+});
+
+test("history heatmap uses Monday first and half-open four-hour slots, without duplicate evidence", () => {
+  const rows = ["00:00", "03:59", "04:00", "08:00", "12:00", "16:00", "20:00", "23:59"]
+    .map(time => done(time, "2028-02-28", time));
+  rows.push(done("sun", "2028-02-27", "23:59"));
+  const source = board(rows, [link(rows[0].id), ...rows.map(r => link(r.id))]);
+  const stats = analyze(dailyHistory([goal, goal], source), today, 7);
+  assert.equal(stats.total, rows.length);
+  assert.deepEqual(stats.weekdays, [8, 0, 0, 0, 0, 0, 1]);
+  assert.deepEqual(stats.slots, [2, 1, 1, 1, 1, 3]);
+  assert.deepEqual(stats.heat.map(row => row[0]), [2, 1, 1, 1, 1, 2]);
+  assert.deepEqual(stats.heat[5], [2, 0, 0, 0, 0, 0, 1]);
+  assert.equal(stats.heat.flat().reduce((sum, n) => sum + n, 0), rows.length);
+});
+
+test("history local-day heat and rolling counts span DST skips and repeated wall times", () => {
+  const instants = ["2027-03-14T07:59Z", "2027-03-14T09:59Z", "2027-03-14T10:01Z", "2027-11-07T08:30Z", "2027-11-07T09:30Z"];
+  const source = board(instants.map((at, i) => ({ ...done(`t${i}`), doneAt: Date.parse(at) })));
+  source.zone = "America/Los_Angeles";
+  const data = history(source);
+  assert.deepEqual(values(data), [["2027-03-13", 1], ["2027-03-14", 2], ["2027-11-07", 2]]);
+  const stats = analyze(data, today, "all");
+  assert.deepEqual(stats.slots, [4, 0, 0, 0, 0, 1]);
+  assert.equal(stats.heat[0][6], 4);
+  assert.equal(stats.heat[5][5], 1);
+  assert.equal(stats.rolling[1].value, 1.5);
+  assert.equal(ordinal("2027-03-15") - ordinal("2027-03-14"), 1);
+  assert.equal(ordinal("2027-11-08") - ordinal("2027-11-07"), 1);
 });
