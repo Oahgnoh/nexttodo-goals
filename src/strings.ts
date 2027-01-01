@@ -2,8 +2,9 @@ import { goalFields, steps } from "./shared-strings";
 
 const zh = {
   ...steps.zh, ...goalFields.zh,
-  title: "目标管理", overview: "我的目标", details: "目标详情",
-  goalStatus: "按状态筛选目标", completedShort: "已完成",
+  title: "目标管理", overview: "我的目标", details: "目标详情", history: "趋势与历史",
+  goalStatus: "按状态筛选目标",
+  compactStatus: { active: "进行", paused: "暂停", completed: "完成", archived: "归档" },
   quickConfirm: "确认达成",
   findGoals: "搜索与排序", searchGoal: "按名称搜索目标", sortGoals: "目标排序", defaultOrder: "默认顺序", dueFirst: "截止日优先",
   noGoalsFound: "没有匹配的目标", clearSearch: "清空搜索",
@@ -47,8 +48,9 @@ const zh = {
 
 const en: typeof zh = {
   ...steps.en, ...goalFields.en,
-  title: "Goals", overview: "My goals", details: "Goal details",
-  goalStatus: "Filter goals by status", completedShort: "Done",
+  title: "Goals", overview: "My goals", details: "Goal details", history: "Trends & history",
+  goalStatus: "Filter goals by status",
+  compactStatus: { active: "Live", paused: "Hold", completed: "Done", archived: "Arch." },
   quickConfirm: "Confirm",
   findGoals: "Search and sort", searchGoal: "Search goals by name", sortGoals: "Sort goals", defaultOrder: "Default order",
   dueFirst: "Due date first",

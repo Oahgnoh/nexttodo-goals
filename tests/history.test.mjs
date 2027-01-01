@@ -64,6 +64,34 @@ test("S16 only this goal's links contribute; an archive never invents activity o
   assert.doesNotMatch(JSON.stringify(trace), /percent|ratio|total|current/);
 });
 
+test("all goals merge same-day tasks in time order across statuses, never snapshots or orphan links", () => {
+  const summary = { at: now, current: 99, total: 99 };
+  const goals = [goal, { ...goal, id: "p", status: "paused", name: "暂停" },
+    { ...goal, id: "c", status: "completed", summary }, { ...goal, id: "r", archivedAt: now, summary }];
+  const rows = [done("a"), done("b", today, "11:00"), done("c", "2028-02-29"), done("d", "2027-12-31"), done("orphan")];
+  const source = board(rows, rows.map((task, i) => link(task.id, "count", goals[i]?.id ?? "missing")));
+  const before = structuredClone(source);
+  const result = dailyHistory(goals, source);
+  assert.equal(result.incomplete, false);
+  assert.deepEqual(values(result), [["2027-12-31", 1], ["2028-02-29", 1], [today, 2]]);
+  assert.deepEqual(result.points.at(-1).sources.map(s => [s.id, s.goalName]), [["b", "暂停"], ["a", "测试"]]);
+  assert.deepEqual(dailyHistory(goals.toReversed(), source), result);
+  assert.deepEqual(dailyHistory([], source), { incomplete: false, points: [] });
+  assert.deepEqual(source, before);
+});
+
+test("all goals omit an entire inaccessible series, flag the subtotal and recover on known deletion", () => {
+  const other = { ...goal, id: "other", name: "其他" };
+  const source = board([done("a"), done("b")], [link("a"), link("hidden"), link("b", "count", other.id)]);
+  const read = () => dailyHistory([goal, other], source);
+  assert.deepEqual(read(), { ...dailyHistory(other, source), incomplete: true });
+  source.deleted.add("hidden");
+  assert.equal(read().incomplete, false);
+  assert.deepEqual(values(read()), [[today, 2]]);
+  source.incomplete.add(other.id);
+  assert.deepEqual(read(), { ...history(source), incomplete: true });
+});
+
 test("S16 repeating tasks and host counters cannot contribute; changing a counted task to repeat removes it", () => {
   const a = { ...done("a"), repeating: true, completions: 900, completionDays: [today] };
   const b = { ...done("b"), completions: 800, completionDays: [today, today] };

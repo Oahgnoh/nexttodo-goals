@@ -395,7 +395,8 @@ test("task history deduplicates same-day completion points and paginates dense s
   const records = { "goal:g": normal, ...Object.fromEntries(rows.map(row => [`link:${row.id}`, link(row.id)])) };
   await seed(host.frame, records);
   await native(host.frame, rows);
-  await click(host.frame, "goal-g");
+  await click(host.frame, "open-history");
+  await host.frame.locator("#history-goal select").selectOption("g");
   await click(host.frame, "history-range-all");
   assert.equal(await host.frame.locator("#history-days .history-day").count(), 7);
   assert.equal(await host.frame.locator("#history-next").count(), 1);
@@ -405,6 +406,12 @@ test("task history deduplicates same-day completion points and paginates dense s
   assert.equal(await host.frame.locator(".history-source").count(), 8);
   assert.equal(await host.frame.locator("#sources-next").count(), 1);
   assert.match(await host.frame.locator(".history-value").innerText(), /200 项/);
+  await click(host.frame, "sources-next");
+  assert.equal(await host.frame.locator(".history-source").count(), 2);
+  await host.frame.locator("#history-goal select").selectOption({ label: "全部目标" });
+  assert.equal(await host.frame.locator(".history-source").count(), 0);
+  assert.equal(await host.frame.locator(".history-day time").first().innerText(), "2028-02-29");
+  assert.ok(await host.frame.isVisible("#history-range-all[selected]"));
 });
 
 test("details and folder panels expose only task links and preserve stale-click protection", async t => {
@@ -521,12 +528,16 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator(".detail .fold-toggle,#info-toggle,#history-toggle").count(), 0);
   assert.equal(await detail.locator("#detail-info").isVisible(), true);
   assert.equal(await detail.locator("#linked-tasks").isVisible(), true);
-  assert.equal(await detail.locator("#history-card").isVisible(), true);
-  assert.equal(await detail.locator("#history-card .card-title nt-icon").getAttribute("name"), "chart-column");
+  assert.equal(await detail.locator("#history-card,#history-body,#history-days").count(), 0);
   assert.ok(await detail.locator(".detail-card").count() >= 3);
   assert.ok(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await detail.locator("#detail-info").click();
   assert.equal(await detail.locator("#detail-info").evaluate(node => getComputedStyle(node).outlineStyle), "none");
+  assert.equal(await detail.evaluate(() => mockNt.back()), true);
+  await click(detail, "open-history");
+  assert.equal(await detail.locator("#history-card").isVisible(), true);
+  assert.equal(await detail.locator("#history-card .card-title nt-icon").getAttribute("name"), "chart-column");
+  assert.equal(await detail.locator(".overview,.detail-hero,#detail-info,#linked-tasks,.fab").count(), 0);
   await detail.locator("#history-body .history-header strong").click();
   assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
@@ -999,6 +1010,74 @@ test("overview keeps the filter bar fixed while the list scrolls in its own host
   assert.equal(await host.frame.locator(".overview-scroll").evaluate(node => node.scrollTop), 0);
 });
 
+test("history button fits beside search, respects motion and restores the filtered, scrolled list", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const goals = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`goal:g${i}`,
+    { ...normal, id: `g${i}`, name: i ? `计划 ${i}` : longName }]));
+  await seed(frame, goals);
+  await frame.waitForSelector("#goal-find");
+  for (const [width, language, dark, reduce] of [[320, "zh", false, false], [320, "en", true, true],
+    [390, "zh", true, false], [1280, "en", false, false]]) {
+    await page.setViewportSize({ width, height: 568 });
+    await frame.waitForFunction(w => innerWidth === w, width);
+    // Compare the same resting state, not the search button's hover colour
+    // left by the last iteration's click.
+    await page.mouse.move(1, 1);
+    await page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
+    await frame.evaluate(context => mockNt.setContext(context), { language, theme: { dark }, layout: width > 600 ? "wide" : "narrow" });
+    const entry = frame.locator("#open-history");
+    const title = language === "zh" ? "趋势与历史" : "Trends & history";
+    assert.equal(await entry.getAttribute("aria-label"), title);
+    assert.equal(await entry.locator("nt-icon").getAttribute("name"), "chart-column");
+    const layout = await frame.evaluate(() => {
+      const seg = document.querySelector("#goal-filter"), find = document.querySelector("#goal-find");
+      const tool = document.querySelector("#open-history"), css = getComputedStyle(tool);
+      const a = seg.getBoundingClientRect(), b = find.getBoundingClientRect(), c = tool.getBoundingClientRect();
+      return {
+        clipped: [...seg.shadowRoot.querySelectorAll("button")].filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.textContent),
+        ordered: a.x >= 0 && a.right < b.x && b.right < c.x && c.right <= innerWidth && b.y === c.y,
+        matching: ["width", "height", "borderRadius", "backgroundColor", "color"].every(k => css[k] === getComputedStyle(find)[k]),
+      };
+    });
+    assert.deepEqual(layout, { clipped: [], ordered: true, matching: true }, `${width} ${language}`);
+    await click(frame, "goal-find");
+    await frame.fill("#goal-search", "计划");
+    await frame.locator("#goal-sort select").selectOption("name");
+    const offset = await frame.locator(".overview-scroll").evaluate(n => n.scrollTop = Math.min(180, n.scrollHeight - n.clientHeight));
+    assert.ok(offset > 0);
+    const enter = await entry.evaluate(button => {
+      button.click();
+      return getComputedStyle(document.querySelector(".history")).animationName;
+    });
+    assert.equal(enter, reduce ? "none" : "detail-in");
+    assert.equal(await frame.innerText(".history h1"), title);
+    assert.equal(await frame.locator("#history-goal select option").count(), 17);
+    const changed = await frame.locator("#history-goal").evaluate(control => {
+      control.value = "g0";
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+      return getComputedStyle(document.querySelector(".history-body")).animationName;
+    });
+    assert.equal(changed, reduce ? "none" : "history-rise");
+    assert.ok(await frame.evaluate(() => {
+      const el = document.querySelector("#history-goal");
+      return el.getBoundingClientRect().right <= innerWidth && el.closest(".detail-card").scrollWidth <= el.closest(".detail-card").clientWidth;
+    }));
+    assert.equal(await frame.locator(".history-empty").innerText(), language === "zh" ? "无可用记录" : "No records available");
+    assert.equal(await frame.evaluate(() => {
+      mockNt.back();
+      return getComputedStyle(document.querySelector(".overview .grid")).animationName;
+    }), reduce ? "none" : "list-in-prev");
+    assert.equal(await focus(frame), "open-history");
+    assert.equal(await frame.inputValue("#goal-search"), "计划");
+    assert.equal(await frame.locator("#goal-sort").getAttribute("value"), "name");
+    assert.equal(await frame.locator(".overview-scroll").evaluate(n => n.scrollTop), offset);
+    assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
+    await click(frame, "goal-find");
+  }
+  assert.equal(await writes(frame), 0);
+});
+
 test("history shows only daily task completions", async t => {
   const host = await start(t);
   await host.page.clock.setFixedTime(new Date("2028-03-01T05:30:00Z"));
@@ -1007,12 +1086,79 @@ test("history shows only daily task completions", async t => {
   rows[1].done_at = Date.parse("2028-02-28T03:00:00Z");
   await seed(host.frame, { "goal:g": normal, "link:a": link("a"), "link:b": link("b") });
   await native(host.frame, rows);
-  await click(host.frame, "goal-g");
+  await click(host.frame, "open-history");
   assert.equal(await host.frame.locator("#history-series,.trend-preview,.history-title,.history-note").count(), 0);
   assert.equal(await host.frame.locator("#history-info,#history-days").count(), 2);
   assert.equal(await host.frame.innerText(".history-header strong"), "每日完成事项");
   assert.match(await host.frame.innerText(".history-value"), /2 项/);
   assert.equal(await host.frame.locator("#history-days .history-day").count(), 2);
+});
+
+test("history combines all statuses, filters by goal, refreshes sources and accepts old section links", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await host.page.clock.setFixedTime(new Date("2028-03-01T05:30:00Z"));
+  const summary = { at: 100, current: 8, total: 8 };
+  const records = { "goal:g": normal, "goal:p": { ...normal, name: "练琴", id: "p", status: "paused" },
+    "goal:c": { ...normal, name: "旅行", id: "c", status: "completed", summary },
+    "goal:r": { ...normal, name: "跑步", id: "r", archivedAt: 100, summary } };
+  const rows = ["g", "p", "c", "r"].map((id, i) => {
+    records[`link:${id}`] = { ...link(id), goalId: id };
+    const date = ["2028-02-28", "2028-02-28", "2028-02-20", "2028-01-01"][i];
+    return { ...task(id, "done"), done_at: Date.parse(`${date}T03:00:00Z`) };
+  });
+  await seed(frame, records);
+  await native(frame, rows);
+  await frame.locator('#goal-filter button[data-value="paused"]').click();
+  await click(frame, "open-history");
+  const select = frame.locator("#history-goal select");
+  assert.equal(await select.locator("option:checked").innerText(), "全部目标");
+  assert.equal(await select.locator("option").count(), 5);
+  await waitText(frame, ".history-value", "3 项");
+  await click(frame, "history-range-7");
+  assert.match(await frame.innerText(".history-value"), /2 项/);
+  await click(frame, "history-2028-02-28");
+  assert.deepEqual(await frame.locator(".history-source .basis").allInnerTexts(), ["阅读计划 · ID · g", "练琴 · ID · p"]);
+  await select.selectOption("p");
+  assert.equal(await frame.locator(".history-source").count(), 0);
+  assert.match(await frame.innerText(".history-value"), /1 项/);
+  await click(frame, "history-2028-02-28");
+  assert.doesNotMatch(await frame.innerText(".history-sources"), /原生-g/);
+  await select.selectOption("r");
+  assert.ok(await frame.isVisible("#history-range-7[selected]"));
+  assert.ok(await frame.isHidden(".history-timeline-block"));
+  assert.equal(await frame.innerText(".history-empty"), "无可用记录");
+  await click(frame, "history-range-all");
+  assert.match(await frame.innerText(".history-value"), /1 项/);
+  assert.match(await frame.innerText("#history-info"), /冻结/);
+  await select.selectOption({ label: "全部目标" });
+  assert.match(await frame.innerText(".history-value"), /4 项/);
+  await click(frame, "history-2028-02-28");
+  await native(frame, rows.slice(1));
+  await waitText(frame, ".history-value", "已核实小计");
+  assert.match(await frame.innerText(".history-value"), /3 项/);
+  assert.doesNotMatch(await frame.innerText(".history-sources"), /原生-g/);
+  await native(frame, rows);
+  await waitText(frame, ".history-value", "4 项");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await frame.locator("#goal-filter").getAttribute("value"), "paused");
+  await frame.evaluate(() => mockNt.setContext({ item: "c:history" }));
+  await frame.waitForSelector('#history-goal[value="c"]');
+  assert.equal(await frame.locator(".history-day time").innerText(), "2028-02-20");
+  await frame.evaluate(() => mockNt.setContext({ language: "en", layout: "wide", theme: { dark: true } }));
+  assert.equal(await select.inputValue(), "c");
+  assert.equal(await frame.innerText(".history h1"), "Trends & history");
+  assert.match(await frame.innerText(".history-value"), /1 task$/);
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
+  delete records["goal:c"];
+  delete records["link:c"];
+  await seed(frame, records);
+  await waitText(frame, ".history-value", "2 tasks");
+  assert.equal(await select.locator("option:checked").innerText(), "All goals");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await focus(frame), "open-history");
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
+  assert.equal(await writes(frame), 0);
 });
 
 test("goal date fields use the wheel picker, clamp days and treat cancel and Escape as no-op", async t => {

@@ -8,7 +8,7 @@ import { detailAction, detailDestination } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
 import { healthGuidance, healthStrings, healthSummary, progressTone, scoreText } from "./health-view";
-import { historyCard, newHistory } from "./history-view";
+import { historyPage, newHistory } from "./history-view";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
@@ -23,7 +23,7 @@ let t = strings.zh;
 let healthText = healthStrings.zh;
 let board: Board;
 let taskFilter: TaskFilter = "allTasks";
-let historyState = newHistory();
+let historyState: ReturnType<typeof newHistory> | undefined;
 let filter: Filter = "active";
 let listTools: ListTools | undefined;
 let selected: string | null = null;
@@ -274,17 +274,44 @@ function selectedFilter() {
   return document.getElementById("goal-filter");
 }
 
+// Leave both icon buttons at their normal touch size. Only compact the
+// segmented control, keeping its selection, keyboard focus and sliding mark.
+function fitStatusFilter() {
+  const seg = selectedFilter();
+  if (!seg) return;
+  const bar = seg.parentElement!;
+  // Reserve the possible search slot even on tabs with fewer results so a
+  // status switch doesn't replace the host's buttons mid-animation.
+  const room = bar.clientWidth - (bar.hasAttribute("data-searchable") ? 2 : 1) * 44; // 36px tool + 8px gap
+  const en = nt.context.language === "en";
+  const short = room < (en ? 272 : 256);
+  const compact = nt.context.layout !== "wide" || room < 416;
+  for (const option of seg.querySelectorAll("option")) {
+    const key = option.value as Filter;
+    let label = t[key];
+    if (short) label = t.compactStatus[key];
+    else if (en && key === "completed" && compact) label = t.compactStatus.completed;
+    else if (en && key === "archived" && room < 324) label = t.compactStatus.archived;
+    if (option.textContent !== label) option.textContent = label;
+  }
+  // The host builds its buttons from the options in a mutation observer.
+  queueMicrotask(() => {
+    if (seg.isConnected) seg.style.zoom = String(Math.max(.82, Math.min(1, room / seg.offsetWidth)));
+  });
+}
+window.addEventListener("resize", fitStatusFilter);
+
 // Host segmented control, as the community plugin uses: options in, one value out.
+const searchThreshold = 8;
 function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => void) {
   const wrapper = el("div", "status-filter");
+  wrapper.toggleAttribute("data-searchable", !!listTools || Object.values(counts).some(n => n >= searchThreshold));
   const seg = el("nt-segmented", "filter-seg") as HTMLElement & { value: string };
   seg.id = "goal-filter";
   seg.setAttribute("aria-label", t.goalStatus);
-  const compact = nt.context.layout !== "wide" && nt.context.language === "en";
   for (const key of Object.keys(counts) as Filter[]) {
-    const option = document.createElement("option");
-    option.value = key;
-    option.textContent = compact && key === "completed" ? t.completedShort : t[key];
+    const option = new Option(t[key], key);
+    option.title = t[key];
     seg.append(option);
   }
   seg.value = filter;
@@ -292,7 +319,12 @@ function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => 
     const next = seg.value as Filter;
     if (next !== filter) choose(next);
   });
-  wrapper.append(seg);
+  const history = el("button", "overview-tool", icon("chart-column"));
+  history.id = "open-history";
+  history.title = t.history;
+  history.setAttribute("aria-label", t.history);
+  history.onclick = () => openHistory();
+  wrapper.append(seg, history);
   return wrapper;
 }
 
@@ -388,8 +420,8 @@ function overview() {
     plan = overviewPlan(board, filter);
     const { counts, cards } = plan;
     status.querySelector("#goal-find")?.remove();
-    if (counts[filter] >= 8 || listTools) {
-      const toggle = el("button", "", icon(listTools ? "x" : "search"));
+    if (counts[filter] >= searchThreshold || listTools) {
+      const toggle = el("button", "overview-tool", icon(listTools ? "x" : "search"));
       toggle.id = "goal-find";
       toggle.title = listTools ? `${t.close} · ${t.findGoals}` : t.findGoals;
       toggle.setAttribute("aria-label", toggle.title);
@@ -402,7 +434,7 @@ function overview() {
         target?.focus();
         target?.scrollIntoView({ block: "nearest" });
       };
-      status.append(toggle);
+      status.querySelector("#open-history")!.before(toggle);
     }
     scroll.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
     let list: Element | null = null;
@@ -748,7 +780,6 @@ function details(goal: Goal) {
     else card.append(el("p", "basis", t.emptyLinks));
     page.append(card);
   }
-  page.append(historyCard(goal, board, historyState, document.documentElement.lang));
   return page;
 }
 
@@ -757,17 +788,18 @@ function back() {
   notice = undefined;
   celebrateId = undefined;
   pageMotion = "overview";
-  const id = selected;
+  const returnId = historyState ? "open-history" : `goal-${selected}`;
   selected = null;
+  historyState = undefined;
   unregister?.();
   unregister = undefined;
   issue = null;
   draw();
   const scroller = main.querySelector<HTMLElement>(".overview-scroll");
   if (scroller) scroller.scrollTop = listOffset; else window.scrollTo(0, listOffset);
-  const tile = document.getElementById(`goal-${id}`);
-  (tile ?? document.getElementById("goal-search") ?? main).focus({ preventScroll: true });
-  tile?.scrollIntoView({ block: "nearest" });
+  const target = document.getElementById(returnId);
+  (target ?? document.getElementById("goal-search") ?? main).focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest" });
 }
 
 function registerBack() {
@@ -775,29 +807,40 @@ function registerBack() {
   unregister = ui.onBack(() => {
     unregister = undefined; // NextTodo already popped this level.
     back();
-  }, { title: t.details });
+  }, { title: historyState ? t.history : t.details });
 }
 
-function openGoal(goal: Goal, section?: string) {
-  if (!selected) listOffset = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop ?? window.scrollY;
+function enterPage() {
+  const scroller = main.querySelector<HTMLElement>(".overview-scroll");
+  if (scroller) listOffset = scroller.scrollTop;
   notice = undefined;
   celebrateId = undefined;
-  summaryExpanded = false;
-  historyState = newHistory();
-  taskFilter = "allTasks";
-  selected = goal.id;
-  filter = category(goal);
   pageMotion = "detail";
   registerBack();
   issue = null;
   draw();
   window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
+}
+
+function openHistory(goalId?: string) {
+  selected = null;
+  historyState = newHistory(goalId);
+  enterPage();
+}
+
+function openGoal(goal: Goal, section?: string) {
+  if (section === "history") return openHistory(goal.id);
+  historyState = undefined;
+  summaryExpanded = false;
+  taskFilter = "allTasks";
+  selected = goal.id;
+  filter = category(goal);
+  enterPage();
   // Recovery and access warnings take precedence over a requested section.
   if (!section || main.querySelector(".alert, .recovery")) return;
   if (section === "links") locate("linked-tasks");
   if (section === "info") locate(document.getElementById("detail-info") ? "detail-info" : "goal-title");
-  if (section === "history") locate("history-body");
 }
 
 function draw() {
@@ -810,7 +853,8 @@ function draw() {
     listTools = undefined;
     listOffset = 0;
   }
-  if (selected && records && !active) { back(); return; }
+  if (records && ((selected && !active) || (historyState && !records.length))) { back(); return; }
+  const onOverview = !active && !historyState;
   const body = document.createDocumentFragment();
   if (loadIssue || issue) {
     const alert = el("div", "alert", t[(loadIssue ?? issue)!]);
@@ -821,15 +865,18 @@ function draw() {
   if (!loadIssue) {
     if (board?.invalid) body.append(el("p", "alert", t.invalid(board.invalid)));
     if (!active && board?.readError) body.append(el("div", "alert", t.readError, action("retry", "rotate-ccw", () => void refresh())));
-    if (!active && board?.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
+    if (onOverview && board?.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
       await store.retryRemoval(board.cleanup[0]);
       await refresh();
     }))));
-    if (!active) for (const item of board?.creates ?? []) body.append(recovery(item));
-    body.append(!records ? el("p", "muted", t.loading) : active ? details(active) : overview());
+    if (onOverview) for (const item of board?.creates ?? []) body.append(recovery(item));
+    if (!records) body.append(el("p", "muted", t.loading));
+    else if (historyState) body.append(historyPage(board, historyState, nt.context.language));
+    else body.append(active ? details(active) : overview());
   }
   const priorScroll = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop;
   main.replaceChildren(body);
+  if (onOverview) fitStatusFilter();
   // The add-task FAB floats at the viewport corner; keep it outside the detail
   // container so the sliding entrance does not become its containing block.
   const detailFab = main.querySelector<HTMLElement>(".detail > .detail-fab");
@@ -840,14 +887,14 @@ function draw() {
     const motion = pageMotion;
     pageMotion = null;
     if (motion === "detail") main.querySelector(".detail")?.classList.add("enter");
-    else slideIn(main.querySelector(".overview .grid") ?? main.querySelector(".overview > nt-empty"), "prev");
+    else slideIn(main.querySelector(".overview .grid:not([hidden]), .overview nt-empty:not([hidden])"), "prev");
   }
   if (taskListMotion) {
     const motion = taskListMotion;
     taskListMotion = null;
     slideIn(main.querySelector(".linked-tasks .task-list > :last-child"), motion);
   }
-  const bar = !active && completionNotice();
+  const bar = onOverview && completionNotice();
   if (bar) {
     const preferred = notice?.neighbor;
     const wanted = notice?.goalId;
@@ -881,7 +928,7 @@ const refresh = boardReader((snapshot, error) => {
       const goal = board.goals.find(g => g.id === destination?.id);
       pendingItem = undefined;
       if (goal) return openGoal(goal, destination?.section);
-      if (selected) back();
+      if (selected || historyState) back();
       // The host can keep a deleted goal in context and re-send it with any
       // later context event. Landing on the overview is the answer; a sticky
       // "goal not found" alert there would be both stale and unactionable.
@@ -941,11 +988,11 @@ connect(main, ({ language, layout, theme }) => {
     returnSpot = undefined;
     pendingItem = item;
     if (item && board) void refresh();
-    if (!item && lastItem && selected) back();
+    if (!item && lastItem && (selected || historyState)) back();
   }
   lastItem = item;
   appearance = view;
-  if (selected && (changed || !unregister)) registerBack();
+  if ((selected || historyState) && (changed || !unregister)) registerBack();
   draw();
 }, refresh);
 window.addEventListener("pagehide", () => {

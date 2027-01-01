@@ -3,36 +3,41 @@ import type { Goal } from "./goals.ts";
 import type { References } from "./links.ts";
 import { shiftDay, validDay } from "./periods.ts";
 
-export type Evidence = { title: string; at: number; time: string; id: string };
+export type Evidence = { title: string; at: number; time: string; id: string; goalName: string };
 export type DayPoint = { day: string; value: number; sources: Evidence[] };
 export type WindowSize = 7 | 30 | 90 | "all";
 type Source = References & { zone: string; at: number; clock: { day: string } };
 
 // Use only currently attributable completions. Neither a frozen score nor a
 // task's creation date is evidence of a particular day's activity.
-export function dailyHistory(goal: Goal, board: Source) {
+export function dailyHistory(scope: Goal | Goal[], board: Source) {
   const days = new Map<string, Evidence[]>();
   const points: DayPoint[] = [];
   let incomplete = false;
-  const unavailable = { points, incomplete: true };
-  if (board.incomplete.has(goal.id)) return unavailable;
   let clock: ReturnType<typeof clockIn> | undefined;
-  for (const link of board.byGoal.get(goal.id) ?? []) {
-    if (board.deleted.has(link.taskId)) continue;
-    const task = board.tasks.get(link.taskId);
-    // Never present a partial series as the total after scope loss.
-    if (!task) return unavailable;
-    if (task.repeating || task.status !== "done") continue;
-    const { id, title, doneAt: at } = task;
-    if (at == null || !Number.isSafeInteger(at) || at < 0 || at > 8.64e15) { incomplete = true; continue; }
-    if (at > board.at) continue;
-    clock ??= clockIn(board.zone);
-    const [day, time] = clock(at).split("T");
-    if (!day || !validDay(day)) { incomplete = true; continue; }
-    if (day > board.clock.day) continue;
-    const rows = days.get(day) ?? [];
-    rows.push({ title, id, at, time: time.slice(0, 5) });
-    days.set(day, rows);
+  // Each task has a single owner. Merge into one calendar, but check the whole
+  // goal before adding any of its rows, just as in the single-goal view.
+  for (const goal of Array.isArray(scope) ? scope : [scope]) {
+    const links = board.byGoal.get(goal.id) ?? [];
+    if (board.incomplete.has(goal.id) || links.some(({ taskId }) => !board.deleted.has(taskId) && !board.tasks.has(taskId))) {
+      incomplete = true;
+      continue;
+    }
+    for (const { taskId } of links) {
+      if (board.deleted.has(taskId)) continue;
+      const task = board.tasks.get(taskId)!;
+      if (task.repeating || task.status !== "done") continue;
+      const { id, title, doneAt: at } = task;
+      if (at == null || !Number.isSafeInteger(at) || at < 0 || at > 8.64e15) { incomplete = true; continue; }
+      if (at > board.at) continue;
+      clock ??= clockIn(board.zone);
+      const [day, time] = clock(at).split("T");
+      if (!day || !validDay(day)) { incomplete = true; continue; }
+      if (day > board.clock.day) continue;
+      const rows = days.get(day) ?? [];
+      rows.push({ title, id, at, time: time.slice(0, 5), goalName: goal.name });
+      days.set(day, rows);
+    }
   }
   for (const day of [...days.keys()].sort()) {
     const sources = days.get(day)!.sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
