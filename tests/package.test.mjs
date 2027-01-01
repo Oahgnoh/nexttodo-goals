@@ -1008,6 +1008,141 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.closest(".field-row").classList.contains("is-static")), true);
 });
 
+test("new task starts in the root folder and submits without a folder_id", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await seed(frame, { "goal:g": normal });
+  await click(frame, "goal-g");
+  await click(frame, "createTask");
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  assert.equal((await form.locator("#task-folder").textContent()).trim(), "根目录");
+  assert.equal(await form.locator("#task-folder").evaluate(node => node.classList.contains("muted")), false);
+  assert.equal(await form.locator("#clear-folder").isHidden(), true);
+  assert.equal(await form.locator("#pick-folder").getAttribute("aria-label"), "选择文件夹");
+  const layout = await form.evaluate(() => {
+    const card = document.querySelector("#folder-fields");
+    const pick = document.querySelector("#pick-folder");
+    const clear = document.querySelector("#clear-folder");
+    return {
+      cardPosition: getComputedStyle(card).position,
+      cardRadius: getComputedStyle(card).borderRadius,
+      rowTag: pick.tagName, rowRadius: getComputedStyle(pick).borderRadius,
+      clearTag: clear.tagName, clearParent: clear.parentElement?.id,
+      nested: pick.querySelectorAll("button").length,
+    };
+  });
+  assert.deepEqual(layout, { cardPosition: "relative", cardRadius: "16px", rowTag: "BUTTON",
+    rowRadius: "0px", clearTag: "BUTTON", clearParent: "folder-fields", nested: 0 });
+
+  // Cancelling the unchanged host picker keeps the default root.
+  const picks = await form.evaluate(() => mockNt.folderPicks());
+  await form.evaluate(() => mockNt.pickFolder(null));
+  await click(form, "pick-folder");
+  await form.waitForFunction(before => mockNt.folderPicks() > before, picks);
+  await form.evaluate(() => new Promise(resolve => setTimeout(resolve, 20)));
+  assert.equal((await form.locator("#task-folder").textContent()).trim(), "根目录");
+  assert.equal(await form.locator("#clear-folder").isHidden(), true);
+
+  await form.fill("#task-title", "根目录事项");
+  await click(form, "create-submit");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  const [[op]] = await frame.evaluate(() => mockNt.applied());
+  assert.equal("folder_id" in op, false);
+  assert.equal(op.title, "根目录事项");
+  const keys = Object.keys(await snapshot(frame));
+  assert.ok(keys.includes("link:" + op.id));
+  assert.equal(keys.some(key => key.startsWith("create:")), false);
+});
+
+test("a chosen folder shows a clear button that restores the root default", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await seed(frame, { "goal:g": normal });
+  await frame.evaluate(() => mockNt.folders([{ id: "library", name: "图书馆", parent_id: null }]));
+  await click(frame, "goal-g");
+  await click(frame, "createTask");
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  await form.fill("#task-title", "图书馆事项");
+
+  let picks = await form.evaluate(() => mockNt.folderPicks());
+  await form.evaluate(() => mockNt.pickFolder("library"));
+  await click(form, "pick-folder");
+  await form.waitForFunction(before => mockNt.folderPicks() > before, picks);
+  await waitText(form, "#task-folder", "图书馆");
+  assert.equal(await form.locator("#clear-folder").isVisible(), true);
+  assert.equal(await form.locator("#clear-folder").getAttribute("aria-label"), "清除所选文件夹，恢复为根目录");
+  assert.equal(await form.locator("#pick-folder").getAttribute("aria-label"), "重新选择文件夹");
+  assert.equal(await form.locator("#folder-fields").evaluate(node => node.classList.contains("has-folder")), true);
+
+  const geometry = await form.evaluate(() => {
+    const value = document.querySelector("#task-folder").getBoundingClientRect();
+    const clear = document.querySelector("#clear-folder").getBoundingClientRect();
+    const arrow = document.querySelector("#pick-folder > nt-icon[name=chevron-right]").getBoundingClientRect();
+    const card = document.querySelector("#folder-fields").getBoundingClientRect();
+    return {
+      clear: [Math.round(clear.left), Math.round(clear.right)],
+      arrow: [Math.round(arrow.left), Math.round(arrow.right)],
+      inside: clear.left >= card.left && clear.right <= card.right && clear.top >= card.top && clear.bottom <= card.bottom,
+      hit: [Math.round(clear.width), Math.round(clear.height)],
+      overlapValue: Math.round(value.right) > Math.round(clear.left),
+    };
+  });
+  assert.equal(geometry.inside, true);
+  assert.deepEqual(geometry.hit, [44, 44]);
+  assert.equal(geometry.overlapValue, false);
+  assert.ok(geometry.clear[1] <= geometry.arrow[0] - 2);
+
+  // Hovering and pressing the clear target does not light the whole row.
+  const box = await form.locator("#clear-folder").boundingBox();
+  assert.ok(box);
+  await host.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await form.waitForFunction(() => getComputedStyle(document.querySelector("#pick-folder"), "::after").opacity === "0");
+  const hover = await form.evaluate(() => ({
+    row: getComputedStyle(document.querySelector("#pick-folder"), "::after").opacity,
+    clear: getComputedStyle(document.querySelector("#clear-folder")).backgroundColor,
+  }));
+  assert.equal(hover.row, "0");
+  assert.notEqual(hover.clear, "rgba(0, 0, 0, 0)");
+  await host.page.mouse.down();
+  const pressed = await form.evaluate(() => ({
+    row: getComputedStyle(document.querySelector("#pick-folder"), "::after").opacity,
+    clear: getComputedStyle(document.querySelector("#clear-folder")).backgroundColor,
+  }));
+  await host.page.mouse.up();
+  assert.equal(pressed.row, "0");
+  assert.notEqual(pressed.clear, "rgba(0, 0, 0, 0)");
+
+  await form.waitForFunction(() => document.querySelector("#task-folder").textContent.trim() === "根目录");
+  assert.equal(await form.locator("#clear-folder").isHidden(), true);
+  assert.equal(await form.locator("#pick-folder").getAttribute("aria-label"), "选择文件夹");
+  assert.equal(await form.locator("#folder-fields").evaluate(node => node.classList.contains("has-folder")), false);
+  assert.equal(await form.evaluate(() => document.activeElement?.id), "pick-folder");
+  assert.equal(await form.locator("#task-folder").evaluate(node => node.classList.contains("muted")), false);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+
+  // Choosing again and then cancelling the host picker keeps the chosen folder.
+  picks = await form.evaluate(() => mockNt.folderPicks());
+  await form.evaluate(() => mockNt.pickFolder("library"));
+  await click(form, "pick-folder");
+  await form.waitForFunction(before => mockNt.folderPicks() > before, picks);
+  await waitText(form, "#task-folder", "图书馆");
+  picks = await form.evaluate(() => mockNt.folderPicks());
+  await form.evaluate(() => mockNt.pickFolder(null));
+  await click(form, "pick-folder");
+  await form.waitForFunction(before => mockNt.folderPicks() > before, picks);
+  await form.evaluate(() => new Promise(resolve => setTimeout(resolve, 20)));
+  assert.equal((await form.locator("#task-folder").textContent()).trim(), "图书馆");
+  assert.equal(await form.locator("#clear-folder").isVisible(), true);
+
+  await click(form, "create-submit");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  const [[op]] = await frame.evaluate(() => mockNt.applied());
+  assert.equal(op.folder_id, "library");
+  assert.equal(op.title, "图书馆事项");
+});
+
 test("the use goal dates switch fills and locks both dates, then restores the draft", async t => {
   const host = await start(t);
   const dated = createGoal("d", { name: "阶段目标", description: "", start: "2032-01-01", due: "2032-02-29", icon: null, color: null }, 102);

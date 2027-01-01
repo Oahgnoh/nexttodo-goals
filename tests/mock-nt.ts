@@ -24,6 +24,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   let confirmed = false;
 
   let sequence = 0;
+  let folderPicks = 0;
   const pending = new Map<number, (value: unknown, error?: ErrorCode) => void>();
   function call<T = void>(method: string, ...args: unknown[]) {
     return new Promise<T>((resolve, reject) => {
@@ -73,7 +74,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     async pickDate() { return null; },
     async pickLook() { return null; },
     pickTask: () => call<TaskId | null>("pickTask"),
-    pickFolder: () => call<FolderId | null>("pickFolder"),
+    pickFolder: () => { folderPicks++; return call<FolderId | null>("pickFolder"); },
     choose: (options, how) => call<string | null>("choose", options, { at: how.at?.id ?? "", value: how.value }),
     open: id => call("open", id),
     go(...to) { return call("go", ...to); },
@@ -141,6 +142,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     confirm(answer: boolean) { confirmed = answer; },
     pickTask: (id: TaskId | null) => call("chooseTask", id),
     pickFolder: (id: FolderId | null) => call("chooseFolder", id),
+    folderPicks: () => folderPicks,
     choose: (value: string | null) => call("chooseValue", value),
     choiceCalls: () => call<{ options: { value: string; label: string }[]; at: string; value?: string }[]>("chooseCalls"),
     folders: (folders: FixtureFolder[], shares: Data["shares"] = []) => call("folders", folders, shares),

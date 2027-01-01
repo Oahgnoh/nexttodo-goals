@@ -7,8 +7,9 @@ test("UI05 only verified task journals can produce recovery feedback; stale rece
   const link = { version: 2, goalId: "g", taskId: "t", role: "count", linkedAt: 20 };
   const receipt = { version: 1, operationId: "op", folderId: "f", step: "verify", link };
   assert.equal(isPending(receipt, "op"), true);
-  assert.equal(isPending({ ...receipt, step: "link", link: { ...link, role: "action" } }, "op"), true);
+  assert.equal(isPending({ ...receipt, folderId: null, step: "link", link: { ...link, role: "action" } }, "op"), true);
   for (const bad of [null, true, {}, { added: link }, { ...receipt, operationId: "other" },
+    { ...receipt, folderId: "" }, { ...receipt, folderId: 7 },
     { ...receipt, note: "private" }, { ...receipt, link: null }, { ...receipt, version: 2 }]) {
     assert.equal(isPending(bad, "op"), false);
   }

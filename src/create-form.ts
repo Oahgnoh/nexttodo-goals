@@ -15,6 +15,8 @@ const creation = createDialog();
 const main = document.querySelector("main")!;
 const title = document.querySelector<HTMLInputElement>("#task-title")!;
 const pickFolder = document.querySelector<HTMLButtonElement>("#pick-folder")!;
+const clearFolder = document.querySelector<HTMLButtonElement>("#clear-folder")!;
+const folderFields = document.querySelector<HTMLElement>("#folder-fields")!;
 const folder = document.querySelector<HTMLElement>("#task-folder")!;
 const start = document.querySelector<HTMLElement>("#task-start")!;
 const due = document.querySelector<HTMLElement>("#task-due")!;
@@ -35,7 +37,8 @@ let language: "zh" | "en" = "zh";
 let dark = false;
 let layout: "narrow" | "wide" = "narrow";
 let destination: Goal | undefined;
-let folderId: string | undefined;
+/** null is the root folder; a string is a chosen folder ID. */
+let folderId: string | null = null;
 let folderName = "";
 let useGoalDates = false;
 let startDay = "";
@@ -79,9 +82,14 @@ function render() {
     node.textContent = t[key];
   }
   title.placeholder = t.titlePlaceholder;
-  pickFolder.setAttribute("aria-label", folderName ? t.changeFolder : t.chooseFolder);
-  folder.textContent = folderName || t.chooseFolder;
-  folder.classList.toggle("muted", !folderName);
+  const atRoot = folderId === null;
+  const folderText = atRoot ? t.rootFolder : folderName || t.folderLoading;
+  pickFolder.setAttribute("aria-label", atRoot ? t.chooseFolder : t.changeFolder);
+  folder.textContent = folderText;
+  folder.classList.toggle("muted", !atRoot && !folderName);
+  clearFolder.hidden = atRoot;
+  clearFolder.setAttribute("aria-label", t.clearFolder);
+  folderFields.classList.toggle("has-folder", !atRoot);
   goalDatesSwitch.checked = useGoalDates;
   goalDatesSwitch.setAttribute("aria-label", t.useGoalDates);
   const usingGoal = useGoalDates && !!destination && goalDatesAvailable();
@@ -98,7 +106,7 @@ function render() {
   cancelButton.toggleAttribute("disabled", submitting);
   submitButton.hidden = saved || loading || blocked;
   const busy = submitting || saved || blocked || loading;
-  for (const node of [submitButton, pickFolder, title, goalDatesSwitch]) {
+  for (const node of [submitButton, pickFolder, clearFolder, title, goalDatesSwitch]) {
     node.toggleAttribute("disabled", busy || (node === goalDatesSwitch && !goalDatesAvailable()));
   }
   for (const node of [pickStart, pickDue]) {
@@ -169,7 +177,9 @@ async function checkFolder(selected: string) {
     render();
   } catch (value) {
     if (read !== folderRead) return;
-    folderId = undefined;
+    // Falling back to the default root keeps the dialog usable after a stale pick.
+    folderId = null;
+    folderName = "";
     if (!blocked && !submitting && !saved) issue = issueFor(value);
     render();
   }
@@ -188,6 +198,16 @@ async function chooseFolder() {
     render();
     explain(pickFolder);
   }
+}
+
+function clearFolderChoice() {
+  if (submitting || saved || blocked || loading) return;
+  folderRead++;
+  folderId = null;
+  folderName = "";
+  clearIssue();
+  render();
+  pickFolder.focus({ preventScroll: true });
 }
 
 function chooseDate(which: "start" | "due") {
@@ -241,11 +261,6 @@ async function submit() {
     render();
     return explain(title);
   }
-  if (!folderId) {
-    issue = "chooseFolderError";
-    render();
-    return explain(pickFolder);
-  }
   if (!chosenStart) {
     issue = "startRequired";
     render();
@@ -283,7 +298,7 @@ async function submit() {
     blocked = ["pending", "binding", "cleanup", "destination", "conflict", "unsupported"].includes(issue);
     if (issue === "forbidden" || issue === "missing" || issue.startsWith("folder")) {
       folderRead++;
-      folderId = undefined;
+      folderId = null;
       folderName = "";
       lastControl = pickFolder;
     }
@@ -296,10 +311,11 @@ async function submit() {
 }
 
 title.onfocus = () => { lastControl = title; };
-for (const button of [pickFolder, pickStart, pickDue]) {
+for (const button of [pickFolder, clearFolder, pickStart, pickDue]) {
   button.addEventListener("focus", () => { lastControl = button; });
 }
 pickFolder.onclick = () => void chooseFolder();
+clearFolder.onclick = clearFolderChoice;
 pickStart.onclick = () => chooseDate("start");
 pickDue.onclick = () => chooseDate("due");
 goalDatesSwitch.addEventListener("change", toggleGoalDates);
@@ -318,10 +334,10 @@ connect(main, ({ language: nextLanguage, layout: nextLayout, theme }) => {
   t = createStrings[language];
   render();
 }, () => {
-  if (folderId) void checkFolder(folderId);
+  if (folderId !== null) void checkFolder(folderId);
 });
 window.addEventListener("pagehide", () => {
   folderRead++;
-  folderName = folder.textContent = "";
+  folderName = "";
 });
 void load();

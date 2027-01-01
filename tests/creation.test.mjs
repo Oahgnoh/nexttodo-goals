@@ -59,6 +59,25 @@ test("S05 journal precedes one native batch, then the existing link and cleanup,
   assert.doesNotMatch(JSON.stringify([...records]), /private|chosen/);
 });
 
+test("S05 a task created in the root skips folder checks and sends no folder_id", async () => {
+  const { creation, attempts, records, data } = fixture();
+  const expected = await creation.destination(goal.id);
+  await creation.submit({ ...draft, folderId: null, expected });
+  assert.deepEqual(attempts, [[{ op: "task.create", id: "id2", title: "private title", start: draft.start, due: { date: draft.due } }]]);
+  assert.equal("folder_id" in data.tasks[0], false);
+  assert.deepEqual([...records.keys()].sort(), ["goal:g", "link:id2"]);
+  assert.doesNotMatch(JSON.stringify(records.get("link:id2")), /private|chosen/);
+});
+
+test("S05 an interrupted root creation keeps a null folder in its journal", async () => {
+  const { host, creation, records, reload } = fixture();
+  host.apply = async () => { throw error("failed"); };
+  await assert.rejects(creation.submit({ ...draft, folderId: null }), { code: "pending" });
+  const [item] = (await reload().store.list()).creates;
+  assert.equal(item.folderId, null);
+  assert.ok(records.has("create:" + item.operationId));
+});
+
 test("S05 folder checks include scope, loops, archived ancestors, plugin access and shared viewers", () => {
   const share = { folder_id: root.id, owner: "other", members: ["me"], viewers: [] };
   const check = (parent, shares = [share], child = folder) => writableFolder({ folders: [parent, child], shares }, "me", folder.id);
@@ -75,7 +94,8 @@ test("S05 folder checks include scope, loops, archived ancestors, plugin access 
 });
 
 test("S05 dates are required and the range is checked before any write", async () => {
-  for (const patch of [{ start: "" }, { due: "" }, { start: "2028-03-01" }, { start: "2026-02-29" }, { folderId: "missing" }]) {
+  for (const patch of [{ start: "" }, { due: "" }, { start: "2028-03-01" }, { start: "2026-02-29" },
+    { folderId: "missing" }, { folderId: "" }]) {
     const { creation, events, attempts } = fixture();
     await assert.rejects(creation.submit({ ...draft, ...patch }), { code: patch.folderId ? "folder_missing" : "invalid" });
     assert.deepEqual(events, []);

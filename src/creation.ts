@@ -1,9 +1,9 @@
-import type { Data, Nt } from "@nexttodo/plugin";
+import type { Data, Nt, PluginOp } from "@nexttodo/plugin";
 import { same, validDay, type Goal, type goalStore } from "./goals.ts";
 import { createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate } from "./links.ts";
 
 type Store = ReturnType<typeof goalStore>;
-type Draft = Pick<Link, "goalId"> & { title: string; folderId: string; start: string; due: string; expected?: Goal };
+type Draft = Pick<Link, "goalId"> & { title: string; folderId: string | null; start: string; due: string; expected?: Goal };
 type Host = Pick<Nt, "context" | "data" | "id" | "apply" | "storage">;
 
 function fail(code: string): never {
@@ -75,13 +75,14 @@ export function taskCreation(host: Host, store: Store) {
   }
 
   async function create({ goalId, folderId, title, start, due, expected }: Draft) {
-    if (!title.trim() || !validDay(start) || !validDay(due) || start > due || !validId(folderId)) fail("invalid");
+    if (!title.trim() || !validDay(start) || !validDay(due) || start > due ||
+        (folderId !== null && !validId(folderId))) fail("invalid");
     const target = await destination(goalId);
     function check(parent: Goal) {
       if (!same(parent, expected ?? target)) fail("conflict");
     }
     check(target);
-    await folder(folderId);
+    if (folderId !== null) await folder(folderId);
     const operationId = host.id(), taskId = host.id();
     // role is a legacy persisted field; every new link counts toward progress.
     const link: Link = { version: 2, taskId, goalId, role: "count", linkedAt: Date.now() };
@@ -108,11 +109,12 @@ export function taskCreation(host: Host, store: Store) {
     try {
       await checkRecord(storage, item);
       check(await store.linkTarget(goalId));
-      await folder(folderId);
+      if (folderId !== null) await folder(folderId);
     } catch (error) { return rejected(error); }
     try {
-      await host.apply([{ op: "task.create", id: taskId, title: title.trim(), folder_id: folderId,
-        start, due: { date: due } }]);
+      const op: PluginOp = { op: "task.create", id: taskId, title: title.trim(), start,
+        ...(folderId !== null ? { folder_id: folderId } : {}), due: { date: due } };
+      await host.apply([op]);
     } catch (error) {
       // Explicit validation/authorization refusals happen before native commit.
       // A transport error is NOT a refusal. Absence is not proof of failure.

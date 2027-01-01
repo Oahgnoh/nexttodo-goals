@@ -1,6 +1,30 @@
 #create-task { max-width: 34rem; }
 /* The folder row and the date rows are two separate cards, each with its own
    rounded ends; the gap keeps them visually apart. */
+#folder-fields { position: relative; }
 #folder-fields, #create-fields { display: flex; flex-direction: column; min-width: 0; }
 #create-task .fields + .fields { margin-top: 12px; }
+/* Clear control for a chosen folder: a real sibling button layered between the
+   value and the chevron, so the row stays one button without nesting another
+   one inside it. Space is only reserved while a folder is chosen. */
+.folder-clear {
+  position: absolute; z-index: 2; top: 50%; inset-inline-end: calc(var(--row-inline) + 24px);
+  transform: translateY(-50%);
+  display: grid; place-items: center; width: var(--control); height: var(--control);
+  padding: 0; border-radius: 50%; color: var(--nt-text-variant);
+  -webkit-appearance: none; appearance: none;
+}
+.folder-clear nt-icon { pointer-events: none; }
+@media (hover: hover) {
+  /* Hovering the clear target must not light up the whole folder row. */
+  #pick-folder:has(+ .folder-clear:hover)::after { opacity: 0; }
+}
+.folder-clear:focus-visible { outline: var(--ring); outline-offset: -4px; }
+.folder-clear:disabled { opacity: .45; cursor: default; }
+.folder-clear:disabled:is(:hover, :active) { background-color: transparent; }
+/* Keep the folder label readable: the value takes the leftover width and
+   ellipsizes, leaving room for the clear target and the chevron. */
+#folder-fields .field-main { flex: 0 0 auto; }
+#folder-fields .field-value { flex: 1 1 auto; min-width: 0; max-width: none; text-align: end; }
+#folder-fields.has-folder .field-value { margin-inline-end: 48px; }
 #create-help { margin-inline: 2px; }
