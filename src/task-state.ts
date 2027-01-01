@@ -5,9 +5,12 @@ import type { References, TaskView } from "./links.ts";
 import type { Score } from "./progress.ts";
 
 type Clock = ReturnType<typeof localMinute>;
-type Source = Pick<References, "byGoal" | "tasks" | "deleted"> & { clock: Clock };
-type Band = "overdue" | "today" | "upcoming" | "noDue";
-export type Action = { goal: Goal; task: TaskView; band: Band };
+export type TaskSource = Pick<References, "byGoal" | "tasks" | "deleted"> & { clock: Clock };
+type Wording = {
+  hiddenTask: string; incomplete: string; ready: string; notLinked: string; noneReady: string;
+  taskPaused: string; prerequisites: string; notStarted: string; waiting: string;
+  assignedAway: string; readOnly: string; folderArchived: string; notListed: string;
+};
 
 // Attach only information from this authorized snapshot. Direct predecessors
 // explain an existing wait; they never determine or override a task's status.
@@ -44,42 +47,6 @@ export function annotateTasks(data: Data, tasks: Map<string, TaskView>) {
   }
 }
 
-// The API exposes the task's own due, not the host's private graph-derived
-// deadline. A date without a time expires at the end of that local day.
-function band(task: TaskView, now: Clock): Band {
-  if (!task.due) return "noDue";
-  if (task.due < now.day || (task.due === now.day && task.dueTime && task.dueTime <= now.time)) return "overdue";
-  return task.due === now.day ? "today" : "upcoming";
-}
-
-const rank: Record<Band, number> = { overdue: 0, today: 1, upcoming: 2, noDue: 3 };
-const compare = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
-function byDeadline(a: Action, b: Action) {
-  return rank[a.band] - rank[b.band] || compare(a.task.due ?? "", b.task.due ?? "") ||
-    compare(a.task.dueTime ?? "24:00", b.task.dueTime ?? "24:00") || compare(a.task.id, b.task.id);
-}
-
-export function nextAction(goal: Goal, source: Source): Action | undefined {
-  if (goal.status !== "active" || goal.archivedAt !== null) return;
-  let best: Action | undefined;
-  for (const link of source.byGoal.get(goal.id) ?? []) {
-    const task = source.tasks.get(link.taskId);
-    if (task?.status !== "ready" || task.restricted) continue;
-    const action = { goal, task, band: band(task, source.clock) };
-    if (!best || byDeadline(action, best) < 0) best = action;
-  }
-  return best;
-}
-
-export function topActions(source: Source & { goals: Goal[] }) {
-  const actions: Action[] = [];
-  for (const goal of source.goals) {
-    const action = nextAction(goal, source);
-    if (action) actions.push(action);
-  }
-  return actions.sort(byDeadline).slice(0, 3);
-}
-
 export function waitingFor(task: TaskView, clock: Clock) {
   if (task.restricted) return { key: task.restricted };
   if (task.status === "paused") return { key: "taskPaused" as const };
@@ -91,7 +58,7 @@ export function waitingFor(task: TaskView, clock: Clock) {
   return { key: "waiting" as const };
 }
 
-export function blocked(goal: Goal, source: Source, score: Score) {
+export function blocked(goal: Goal, source: TaskSource, score: Score) {
   const links = source.byGoal.get(goal.id) ?? [];
   if (links.some(l => !source.tasks.has(l.taskId) && !source.deleted.has(l.taskId))) return { key: "hiddenTask" as const };
   if (score.state === "incomplete") return { key: "incomplete" as const };
@@ -106,6 +73,20 @@ export function blocked(goal: Goal, source: Source, score: Score) {
   }
   if (fallback) return fallback;
   return { key: links.length ? "noneReady" as const : "notLinked" as const };
+}
+
+// A visible ready task in an active goal means work can be done right now.
+export function hasReadyTask(goal: Goal, source: TaskSource) {
+  if (goal.status !== "active" || goal.archivedAt !== null) return false;
+  for (const link of source.byGoal.get(goal.id) ?? []) {
+    const task = source.tasks.get(link.taskId);
+    if (task?.status === "ready" && !task.restricted) return true;
+  }
+  return false;
+}
+
+export function reasonText(t: Wording, reason: ReturnType<typeof blocked>) {
+  return "detail" in reason && reason.detail ? `${t[reason.key]} · ${reason.detail}` : t[reason.key];
 }
 
 // One wake-up at the next relevant wall-clock boundary, never a status guess

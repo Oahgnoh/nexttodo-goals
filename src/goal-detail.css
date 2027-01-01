@@ -25,7 +25,7 @@
   opacity: .16; transform: rotate(12deg); pointer-events: none;
 }
 .detail-hero-wm nt-glyph { display: block; }
-.detail-hero-top { position: relative; display: flex; align-items: center; gap: 13px; padding-right: 46px; }
+.detail-hero-top { position: relative; display: flex; align-items: center; gap: 13px; padding-right: 40px; }
 .detail-hero-avatar {
   flex: 0 0 62px; width: 62px; height: 62px; display: grid; place-items: center; border-radius: 50%;
   background: color-mix(in srgb, currentColor 22%, transparent);
@@ -46,13 +46,16 @@
 }
 .detail-hero-more {
   position: absolute; top: 12px; right: 12px; z-index: 2;
-  width: 40px; min-width: 40px; height: 40px; min-height: 40px; display: grid; place-items: center;
+  width: 36px; min-width: 36px; height: 36px; min-height: 36px; display: grid; place-items: center;
   padding: 0; border: 1px solid color-mix(in srgb, currentColor 34%, transparent); border-radius: 50%;
   background-color: color-mix(in srgb, currentColor 16%, transparent);
-  color: inherit; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  color: inherit; -webkit-appearance: none; appearance: none;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  transition: background-color var(--motion);
 }
-.detail-hero-more::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
-.detail-hero-more:is(:hover, :active) { background-color: color-mix(in srgb, currentColor 28%, transparent); }
+.detail-hero-more::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+.detail-hero-more:active { background-color: color-mix(in srgb, currentColor 30%, transparent); }
+@media (hover: hover) { .detail-hero-more:hover { background-color: color-mix(in srgb, currentColor 24%, transparent); } }
 .detail-hero-more:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .detail-hero-fig { position: relative; margin-top: 20px; }
 .detail-hero-label {
@@ -163,7 +166,7 @@
 
 @media (max-width: 30rem) {
   .detail-hero { padding: 18px 16px 20px; }
-  .detail-hero-top { gap: 11px; padding-right: 44px; }
+  .detail-hero-top { gap: 11px; padding-right: 40px; }
   .detail-hero-avatar { flex-basis: 54px; width: 54px; height: 54px; }
   .detail-hero-name { font-size: 21px; }
   .detail-hero-fig { margin-top: 18px; }

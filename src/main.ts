@@ -2,15 +2,13 @@ import { completeGoal, reopenGoal, same, transition, viewOf, type Goal, type Tra
 import { goalAccent } from "./accent";
 import type { Score } from "./progress";
 import { category, matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
-import { boardReader, connect, errorKey, formatDate, loadBoard, openAction, readTask, recoverCreate, store, ui, type Board } from "./host";
-import { blocked, nextAction, type Action } from "./next";
-import { actionButton, reasonText } from "./next-view";
+import { boardReader, connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
+import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
 import { healthStrings, healthSummary, progressTone, scoreText, showAdvice, showHealth } from "./health-view";
 import { historyCard, newHistory } from "./history-view";
-import "./next.css";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
@@ -113,8 +111,9 @@ function completionNotice() {
       notice = undefined;
       filter = "completed";
       listTools = undefined;
+      const scroller = main.querySelector<HTMLElement>(".overview-scroll");
+      if (scroller) scroller.scrollTop = 0; else window.scrollTo(0, 0);
       draw();
-      window.scrollTo(0, 0);
       const target = document.getElementById(`goal-${goalId}`) ?? selectedFilter();
       target?.focus({ preventScroll: true });
     };
@@ -202,13 +201,6 @@ function memorialCard(goal: Goal, score: Score) {
   return card;
 }
 
-function stepButton(next: Action) {
-  return actionButton(t, next, () => void run(async () => {
-    await refresh();
-    if (!loadIssue) await openAction(next, board);
-  }), "detail");
-}
-
 function taskAmount(cls: string, current: number, total: number) {
   const amount = el("span", cls, t.tasksDone(current, total));
   const left = total - current;
@@ -239,7 +231,7 @@ function tileNotice({ goal, score }: OverviewCard) {
   const health = healthOf(goal, score, board);
   const alert = health && healthSummary(healthText, health);
   if (alert) return { ...alert, cls: "health-summary" };
-  if (nextAction(goal, board)) return;
+  if (hasReadyTask(goal, board)) return;
   const reason = blocked(goal, board, score);
   if (reason.key === "notLinked" || reason.key === "noneReady") return;
   return { tone: "muted", symbol: "clock", text: reasonText(t, reason), cls: "step-hint" };
@@ -303,7 +295,7 @@ function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => 
   return wrapper;
 }
 
-function searchableList(section: HTMLElement, cards: OverviewCard[], tools: ListTools) {
+function searchableList(host: HTMLElement, cards: OverviewCard[], tools: ListTools) {
   const search = document.createElement("input");
   search.id = "goal-search";
   search.type = "search";
@@ -327,7 +319,7 @@ function searchableList(section: HTMLElement, cards: OverviewCard[], tools: List
   const grid = el("div", "grid");
   const empty = el("nt-empty", "", t.noGoalsFound);
   empty.setAttribute("role", "status");
-  section.append(controls, grid, empty);
+  host.append(controls, grid, empty);
   // Keep the input, composition and caret intact. Reuse card nodes until the next board refresh.
   const rendered = new Map<OverviewCard, HTMLElement>();
   function update() {
@@ -371,6 +363,10 @@ function overview() {
   const section = el("section", "overview");
   const fab = createFab();
   let plan = overviewPlan(board, filter);
+  // Like the community plugin: the bar stays fixed and transparent over the host canvas,
+  // while only the list below it scrolls inside its own host.
+  const scroll = el("div", "overview-scroll");
+  scroll.id = "overview-scroll";
   // The segmented control stays put while its mark slides; only what is below it is drawn anew.
   const choose = (next: Filter, dir: "next" | "prev") => {
     filter = next;
@@ -379,13 +375,14 @@ function overview() {
     notice = undefined;
     document.getElementById("completion-notice")?.remove();
     paint(dir);
-    window.scrollTo(0, 0);
+    scroll.scrollTop = 0;
+    listOffset = 0;
   };
   const order = Object.keys(plan.counts) as Filter[];
   const status = statusFilter(plan.counts, (next: Filter) => {
     choose(next, order.indexOf(next) >= order.indexOf(filter) ? "next" : "prev");
   });
-  section.append(el("div", "overview-bar", status));
+  section.append(el("div", "overview-bar", status), scroll);
   function paint(dir?: "next" | "prev") {
     plan = overviewPlan(board, filter);
     const { counts, cards } = plan;
@@ -406,14 +403,14 @@ function overview() {
       };
       status.append(toggle);
     }
-    section.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
+    scroll.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
     let list: Element | null = null;
-    if (listTools) searchableList(section, cards, listTools);
-    else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card))); section.append(list); }
+    if (listTools) searchableList(scroll, cards, listTools);
+    else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card))); scroll.append(list); }
     else if (!counts[filter]) {
       const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
       list = el("nt-empty", "", empty[filter]);
-      section.append(list);
+      scroll.append(list);
     }
     if (dir) slideIn(list, dir);
     section.append(fab);
@@ -510,15 +507,6 @@ function command(key: TextKey, symbol: string, click?: () => void, id: string = 
   return button;
 }
 
-// Icon-only toolbar trigger: the label lives on aria-label and title.
-function iconCommand(key: TextKey, symbol: string, id: string = key) {
-  const button = el("button", "row-action", icon(symbol));
-  button.id = id;
-  button.setAttribute("aria-label", t[key]);
-  button.title = t[key];
-  return button;
-}
-
 function heroGlyph(goal: Goal, size: number) {
   const glyph = el("nt-glyph");
   glyph.setAttribute("size", String(size));
@@ -536,7 +524,7 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   title.id = "goal-title";
   const badges = el("div", "detail-hero-badges", el("span", "detail-hero-badge", status));
   const heading = el("div", "detail-hero-title", title, badges);
-  const top = el("div", "detail-hero-top", avatar, heading, more);
+  const top = el("div", "detail-hero-top", avatar, heading);
   const text = suppress ? t.incomplete : scoreText(t, score);
   const numeric = !suppress && score.percent !== null;
   const value = el("strong", `detail-hero-num percentage${numeric ? "" : " text"}`, text);
@@ -549,7 +537,7 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   if (numeric) fig.append(track(score.percent!));
   const when = goal.due ?? goal.start;
   if (when) fig.append(el("div", "detail-hero-extra", icon("calendar"), day(when)));
-  hero.append(watermark, top, fig);
+  hero.append(watermark, top, fig, more);
   return hero;
 }
 
@@ -567,8 +555,7 @@ function details(goal: Goal) {
   const recovering = pending.length > 0;
   const invisible = links.some(l => !board.tasks.has(l.taskId) && !board.deleted.has(l.taskId));
   const restricted = invisible || board.incomplete.has(goal.id);
-  const next = nextAction(goal, board);
-  const primary = detailAction(goal, score, { recovering, restricted, hasNext: !!next });
+  const primary = detailAction(goal, score, { recovering, restricted });
   const blockedView = primary === "recover" || primary === "retry";
   const health = !blockedView ? healthOf(goal, score, board) : undefined;
   // Don't archive a score based on changed links or a stale task snapshot.
@@ -585,7 +572,14 @@ function details(goal: Goal) {
   }
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const suppress = !goal.summary && blockedView;
-  const more = iconCommand("more", "ellipsis");
+  const more = el("button", "detail-hero-more") as HTMLButtonElement;
+  more.id = "more";
+  more.type = "button";
+  more.setAttribute("aria-label", t.more);
+  more.title = t.more;
+  const dots = icon("ellipsis");
+  dots.setAttribute("size", "20");
+  more.append(dots);
   const page = accentStyle(el("section", "detail"), goal);
   page.dataset.tone = suppress ? "error" : progressTone(goal, score, health && healthSummary(healthText, health)?.tone);
   page.append(detailHero(goal, status, score, suppress, more));
@@ -649,7 +643,6 @@ function details(goal: Goal) {
         focusControl(document.getElementById("viewSummary"));
       })));
       break;
-    case "openTask": highlight(stepButton(next!)); break;
     case "addTask": {
       const trigger = command("addTask", "plus");
       highlight(trigger);
@@ -668,7 +661,7 @@ function details(goal: Goal) {
   if (archived) panel.append(el("p", "muted", t.archiveNote));
   if (!blockedView && !goal.summary && goal.status === "active" && !score.achieved) {
     showAdvice(healthText, guidance, score, board.clock.day, goal.due);
-    if (!next) {
+    if (!hasReadyTask(goal, board)) {
       const reason = blocked(goal, board, score);
       if (reason.key !== "notLinked") panel.append(el("p", "step-hint", reasonText(t, reason)));
     }
@@ -756,7 +749,8 @@ function back() {
   unregister = undefined;
   issue = null;
   draw();
-  window.scrollTo(0, listOffset);
+  const scroller = main.querySelector<HTMLElement>(".overview-scroll");
+  if (scroller) scroller.scrollTop = listOffset; else window.scrollTo(0, listOffset);
   const tile = document.getElementById(`goal-${id}`);
   (tile ?? document.getElementById("goal-search") ?? main).focus({ preventScroll: true });
   tile?.scrollIntoView({ block: "nearest" });
@@ -771,7 +765,7 @@ function registerBack() {
 }
 
 function openGoal(goal: Goal, section?: string) {
-  if (!selected) listOffset = window.scrollY;
+  if (!selected) listOffset = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop ?? window.scrollY;
   notice = undefined;
   celebrateId = undefined;
   summaryExpanded = false;
@@ -820,7 +814,10 @@ function draw() {
     if (!active) for (const item of board?.creates ?? []) body.append(recovery(item));
     body.append(!records ? el("p", "muted", t.loading) : active ? details(active) : overview());
   }
+  const priorScroll = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop;
   main.replaceChildren(body);
+  const nextScroll = main.querySelector<HTMLElement>(".overview-scroll");
+  if (nextScroll && priorScroll !== undefined) nextScroll.scrollTop = priorScroll;
   if (pageMotion) {
     const motion = pageMotion;
     pageMotion = null;
@@ -841,8 +838,10 @@ function draw() {
       [...main.querySelectorAll(".regular")].at(-1);
     if (anchor) anchor.after(bar);
     else {
-      const fallback = main.querySelector(".welcome .actions, .overview-bar");
-      if (fallback) fallback.after(bar); else main.prepend(bar);
+      const fallback = main.querySelector(".welcome .actions, .overview .overview-scroll");
+      if (fallback?.matches(".overview-scroll")) fallback.prepend(bar);
+      else if (fallback) fallback.after(bar);
+      else main.prepend(bar);
     }
   }
   if (focusId && focusId !== main.id) {

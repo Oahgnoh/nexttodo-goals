@@ -4,7 +4,7 @@ import { nextDay, shiftDay, validDay } from "../src/periods.ts";
 import { measure } from "../src/progress.ts";
 import { completeGoal, createGoal, editGoal, goalStore, isGoal, progressOf, transition } from "../src/goals.ts";
 import { inputsFor, groupLinks } from "../src/links.ts";
-import { actionClock } from "../src/next.ts";
+import { actionClock } from "../src/task-state.ts";
 import { healthOf } from "../src/health.ts";
 import { dailyHistory } from "../src/history.ts";
 

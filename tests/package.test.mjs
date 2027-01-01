@@ -14,7 +14,6 @@ const html = page("goals");
 const editorHtml = dialog("editor");
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = dialog("create-task");
-const panelHtml = panel("goal-next");
 const detailHtml = panel("task-goal");
 const folderHtml = panel("folder-goals");
 const backgroundHtml = strFromU8(files[manifest.background]);
@@ -43,7 +42,7 @@ async function click(frame, id) {
   await target.click();
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
@@ -87,7 +86,7 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task"]);
-  assert.deepEqual(manifest.panels.map(row => row.id), ["goal-next", "task-goal", "folder-goals"]);
+  assert.deepEqual(manifest.panels.map(row => row.id), ["task-goal", "folder-goals"]);
   assert.equal(manifest.background, "background.html");
   assert.equal(manifest.cards, undefined);
   assert.equal(manifest.badges, undefined);
@@ -97,13 +96,13 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
     assert.ok(form.includes(selector) && form.includes("[hidden]"), selector);
     assert.ok(!form.includes(".overview"), selector);
   }
-  for (const entry of [editorHtml, linkHtml, createHtml, panelHtml, detailHtml, folderHtml, backgroundHtml]) {
+  for (const entry of [editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
     assert.ok(!entry.includes("Search and sort"));
   }
   for (const path of ["entry.html", "weights.html", "review.html", "done.html", "template.html"]) {
     assert.equal(files[path], undefined, path);
   }
-  for (const text of [html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, folderHtml, backgroundHtml]) {
+  for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
     assert.doesNotMatch(text, /累计数量|更新数值|重复打卡|拆分子目标|稍后设置|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/);
   }
   for (const [path, bytes] of Object.entries(files)) {
@@ -340,16 +339,11 @@ test("task history deduplicates same-day completion points and paginates dense s
   assert.match(await host.frame.locator(".history-value").innerText(), /200 项/);
 });
 
-test("details, Next and folder panels expose only task links and preserve stale-click protection", async t => {
+test("details and folder panels expose only task links and preserve stale-click protection", async t => {
   const host = await start(t);
   const records = { "goal:g": normal, "link:a": link("a"), "link:b": link("b") };
   await seed(host.frame, records);
   await native(host.frame, [task("a"), task("b", "done")]);
-  const next = await host.openPanel();
-  await waitText(next, "#step-a .step-title", "原生-a");
-  assert.equal(await next.locator("h3").count(), 0);
-  assert.equal(await next.innerText(".step-owner"), normal.name);
-  await host.closeEditor();
   const folder = await host.openFolder("library");
   await waitText(folder, "#folder-goal-g .folder-name", normal.name);
   assert.equal(await folder.innerText(".folder-info strong"), "整体进度 50%");
@@ -423,13 +417,54 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator(".detail-hero").getAttribute("data-color"), null);
   assert.equal(await detail.locator(".detail").getAttribute("data-color"), "purple");
   assert.equal(await detail.locator(".detail-hero-wm nt-glyph").count(), 1);
-  assert.equal(await detail.locator(".detail-hero #more").count(), 1);
+  assert.equal(await detail.locator(".detail-hero > #more").count(), 1);
+  const hero = await detail.locator(".detail-hero").boundingBox();
+  const more = await detail.locator("#more").boundingBox();
+  assert.ok(hero && more);
+  assert.ok(more.y - hero.y <= 20 && hero.x + hero.width - (more.x + more.width) <= 20);
+  assert.equal(Math.round(more.width), 36);
   assert.equal(await detail.locator(".detail .fold-toggle,#info-toggle,#history-toggle").count(), 0);
   assert.equal(await detail.locator("#detail-info").isVisible(), true);
   assert.equal(await detail.locator("#linked-tasks").isVisible(), true);
   assert.equal(await detail.locator("#history-card").isVisible(), true);
   assert.ok(await detail.locator(".detail-card").count() >= 3);
   assert.ok(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test("overview keeps the filter bar fixed while the list scrolls in its own host", async t => {
+  const host = await start(t);
+  await host.page.setViewportSize({ width: 390, height: 600 });
+  const goals = Object.fromEntries(Array.from({ length: 12 }, (_, i) =>
+    [`goal:g${i}`, createGoal(`g${i}`, { name: `目标 ${i}`, description: "", start: null, due: null, icon: "target", color: "blue" }, 100)]));
+  await seed(host.frame, goals);
+  await host.frame.waitForSelector(".overview #goal-g0");
+  const before = await host.frame.evaluate(() => {
+    const bar = document.querySelector(".overview-bar");
+    const scroller = document.querySelector(".overview-scroll");
+    return {
+      bar: bar.getBoundingClientRect().top,
+      barPosition: getComputedStyle(bar).position,
+      bodyOverflow: getComputedStyle(document.body).overflowY,
+      scrolls: scroller.scrollHeight > scroller.clientHeight,
+    };
+  });
+  assert.notEqual(before.barPosition, "sticky");
+  assert.equal(before.bodyOverflow, "hidden");
+  assert.equal(before.scrolls, true);
+  const after = await host.frame.evaluate(() => {
+    const bar = document.querySelector(".overview-bar");
+    const scroller = document.querySelector(".overview-scroll");
+    scroller.scrollTop = scroller.scrollHeight;
+    return { bar: bar.getBoundingClientRect().top, scrollTop: scroller.scrollTop, windowY: scrollY,
+      pageScrolls: document.documentElement.scrollHeight > innerHeight };
+  });
+  assert.ok(after.scrollTop > 0);
+  assert.equal(after.windowY, 0);
+  assert.equal(after.pageScrolls, false);
+  assert.equal(Math.round(after.bar), Math.round(before.bar));
+  await host.frame.locator('#goal-filter button[data-value="paused"]').click();
+  await waitText(host.frame, ".overview nt-empty", "没有暂停的目标");
+  assert.equal(await host.frame.locator(".overview-scroll").evaluate(node => node.scrollTop), 0);
 });
 
 test("history shows only daily task completions", async t => {

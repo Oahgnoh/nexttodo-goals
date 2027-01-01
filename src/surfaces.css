@@ -72,9 +72,9 @@
 /* Paint bars and icons with the theme accent, but keep copy close to the
    host's text colour even if its warning/success swatches are very bright. */
 main [data-tone="success"] { --signal: var(--success-mark); }
-main :is([data-tone="warn"], [data-band="today"], .health .health-flag) { --signal: var(--warn-mark); }
-main :is([data-tone="error"], [data-band="overdue"]) { --signal: var(--error-mark); }
-main :is([data-tone="success"], [data-tone="warn"], [data-tone="error"], [data-band="today"], [data-band="overdue"], .health .health-flag) {
+main :is([data-tone="warn"], .health .health-flag) { --signal: var(--warn-mark); }
+main [data-tone="error"] { --signal: var(--error-mark); }
+main :is([data-tone="success"], [data-tone="warn"], [data-tone="error"], .health .health-flag) {
   --signal-text: var(--nt-text, CanvasText);
 }
 main [data-tone="muted"] {
@@ -86,7 +86,7 @@ main [data-tone="muted"] {
     --warn-mark: var(--nt-warn, color-mix(in srgb, var(--error-mark) 55%, var(--nt-text-variant)));
     --error-text: color-mix(in srgb, var(--error-mark) 45%, var(--nt-text, CanvasText));
   }
-  main :is([data-tone="success"], [data-tone="warn"], [data-tone="error"], [data-band="today"], [data-band="overdue"], .health .health-flag) {
+  main :is([data-tone="success"], [data-tone="warn"], [data-tone="error"], .health .health-flag) {
     --signal-text: color-mix(in srgb, var(--signal) 28%, var(--nt-text, CanvasText));
   }
 }
@@ -100,7 +100,7 @@ nt-progress.track { display: block; --nt-primary: var(--signal); }
 main :is(input, textarea, select) { accent-color: var(--nt-primary); caret-color: var(--nt-primary); }
 main :is(h1, h2, h3) { text-wrap: pretty; }
 @media (prefers-reduced-motion: no-preference) {
-  main :is(button, input, textarea, select, .status-face) {
+  main :is(button, input, textarea, select) {
     transition: box-shadow var(--motion), background-color var(--motion), border-color var(--motion);
   }
 }

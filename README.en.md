@@ -12,9 +12,9 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 
 **Tracking and optional settings**
 
-Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates with the wheel or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
+Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates with the wheel or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details header card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
-Open a goal to see a tinted header card in the goal colour with an icon watermark, status and large progress figure. Cards below stay open: next step or waiting reason, dates and notes (including time calculations), linked tasks, and trends and history. Use the system Back action to return to the overview.
+Open a goal to see a tinted header card in the goal colour with an icon watermark, status and large progress figure. Cards below stay open: the main action and waiting reason, dates and notes (including time calculations), linked tasks, and trends and history. Use the system Back action to return to the overview.
 
 **Trends & history**
 
@@ -41,7 +41,7 @@ If interrupted, return to Goals or goal details and choose Finish linking or Fin
 
 Link a task in goal details, or choose Link to goal from the More menu of a task. Every linked or newly created one-time task counts toward progress when completed, and completed tasks count immediately. Cancel before saving to discard the changes.
 
-Progress uses the share of completed eligible one-time tasks. Waiting and paused tasks remain in the total. Dropped, deleted and repeating tasks are excluded. Tasks previously marked Linked only now count like any other link. Repeating tasks can be next steps but do not count toward progress. With no eligible tasks, there is no percentage. Pausing a goal does not stop its tasks from updating progress.
+Progress uses the share of completed eligible one-time tasks. Waiting and paused tasks remain in the total. Dropped, deleted and repeating tasks are excluded. Tasks previously marked Linked only now count like any other link. Repeating tasks do not count toward progress. With no eligible tasks, there is no percentage. Pausing a goal does not stop its tasks from updating progress.
 
 Each task has one destination. Under Linked tasks → Manage link, confirm a move or unlink it. Linking leaves titles, folders, repetition and dependencies intact.
 
@@ -55,7 +55,7 @@ Details show how many tasks remain. A daily suggestion divides remaining tasks b
 
 **Goals overview**
 
-Select a card for goal details. The Goals overview does not show its own Next steps section. NextTodo’s built-in Next panel can still show ready tasks recommended by Goals; select one to open it in NextTodo.
+Select a card for goal details. The status bar at the top of the Goals overview stays fixed, transparent over the host canvas, while the list below scrolls on its own.
 
 A centered host segmented control, the same one the Countdown community plugin uses, switches between Active, Paused, Completed and Archived with a sliding mark; narrow English labels are shortened. Switching keeps the control in place and redraws only the list below. Paused, completed and archived views omit active goals.
 
@@ -63,9 +63,7 @@ Cards share the host radius, surface and soft edge shadow. Regular cards show co
 
 Pages use the same light motion as the Countdown community plugin: lists slide in from the switch direction, goal details slide in from the right and the list slides back on return; details menus, trend changes, expanded source rows, dialog fields and panel content also fade or lift in briefly. These animations turn off when reduced motion is requested.
 
-NextTodo determines readiness. Overdue tasks come first, followed by tasks due later today, future dates and undated tasks. Each group uses the task’s own deadline (end of day if no time), then task ID. Goals does not infer deadlines from dependent tasks. Tasks assigned only to others, read-only, paused or archived are excluded.
-
-When nothing is ready, check the goal for prerequisites, a future start time or completion to confirm. Only visible prerequisites are named. Completing or undoing a prerequisite updates suggestions as NextTodo changes task status.
+Goal cards and details show a waiting reason when a goal cannot move forward directly, such as prerequisites, a future start time, completion to confirm or no task ready. Only visible prerequisites are named. Completing or undoing a prerequisite updates the message as NextTodo changes task status. NextTodo determines what counts as ready; tasks assigned only to others, read-only, paused or archived do not.
 
 **Goal information on tasks**
 
@@ -75,7 +73,7 @@ Task badges show up to 8 characters. After a rename, relink, unlink, archive or 
 
 **Completing, archiving and deleting goals**
 
-Reaching 100% does not automatically finish a goal. On an active, verifiable goal, cards and details show Confirm completion as the main action. A click re-reads the goal and scoring evidence, then asks for confirmation. Cancelling, or changes to data or access while prompting, write nothing. Completion refreshes counts and recommendations and offers View completed. Reopening clears the summary and recalculates live; confirming again freezes a new snapshot. Archiving preserves progress and the previous status. Deleting a goal permanently removes the goal and its links, not the native tasks. If cleanup is interrupted, you can resume it later.
+Reaching 100% does not automatically finish a goal. On an active, verifiable goal, cards and details show Confirm completion as the main action. A click re-reads the goal and scoring evidence, then asks for confirmation. Cancelling, or changes to data or access while prompting, write nothing. Completion refreshes counts and offers View completed. Reopening clears the summary and recalculates live; confirming again freezes a new snapshot. Archiving preserves progress and the previous status. Deleting a goal permanently removes the goal and its links, not the native tasks. If cleanup is interrupted, you can resume it later.
 
 After you confirm completion, a memorial card shows the goal name, confirmation date and final progress. A valid start date adds inclusive calendar days from start to confirmation in the account time zone. The first confirmation may have a short transition, which is off on later views or with reduced motion. Archiving a completed goal keeps its card. Archiving alone or reaching 100% without confirmation does not create one.
 
@@ -83,7 +81,7 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 ## Permissions
 
-Read tasks, folders and sharing: verify selections and folder access, calculate progress, suggest ready actions and explain waits. Links and temporary recovery records store identifiers, role, time and step, never task text.
+Read tasks, folders and sharing: verify selections and folder access, calculate progress and explain waits. Links and temporary recovery records store identifiers, role, time and step, never task text.
 
 Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
 

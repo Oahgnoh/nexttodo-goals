@@ -4,7 +4,7 @@ import { createGoal, editGoal, isGoal, progressOf, transition } from "../src/goa
 import { advice, healthOf } from "../src/health.ts";
 import { healthStrings, healthSummary } from "../src/health-view.ts";
 import { groupLinks, inputsFor, taskView } from "../src/links.ts";
-import { actionClock } from "../src/next.ts";
+import { actionClock } from "../src/task-state.ts";
 import { measure } from "../src/progress.ts";
 
 const zone = "Asia/Shanghai";

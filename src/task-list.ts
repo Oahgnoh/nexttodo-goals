@@ -1,6 +1,5 @@
 import { el, icon } from "./dom";
-import { waitingFor } from "./next";
-import { reasonText } from "./next-view";
+import { reasonText, waitingFor } from "./task-state";
 import type { Link, References, TaskView } from "./links";
 import type { strings } from "./strings";
 

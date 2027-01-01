@@ -78,7 +78,7 @@ export function createBackgroundSync(nt: Pick<Nt, "data" | "storage" | "badges" 
 
   async function reconcile(checkAccess: boolean) {
     // A single authorized read per pass, shared by deadlines and badges.
-    const { goals, links } = await store.list(true);
+    const { goals, links } = await store.list({ actionsOnly: true });
     let data: ReturnType<Nt["data"]> | undefined;
     const read = () => data ??= nt.data();
     try {

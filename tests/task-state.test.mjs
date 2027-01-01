@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionClock, annotateTasks, blocked, nextAction, topActions, waitingFor } from "../src/next.ts";
+import { actionClock, annotateTasks, blocked, hasReadyTask, waitingFor } from "../src/task-state.ts";
 import { groupLinks, taskView } from "../src/links.ts";
-import { createGoal, goalStore, viewOf } from "../src/goals.ts";
-import { detailAction, detailDestination, shouldFoldLinks } from "../src/detail-action.ts";
+import { createGoal, viewOf } from "../src/goals.ts";
+import { detailAction, detailDestination } from "../src/detail-action.ts";
 import { overviewPlan } from "../src/overview.ts";
 import { healthOf } from "../src/health.ts";
 
@@ -15,21 +15,14 @@ const root = goal("g");
 const task = (id, status = "ready", due = null) => ({ id, title: `title-${id}`, folder_id: null, status, due, assignees: [] });
 const link = (taskId, goalId = "g") => ({ taskId, goalId, role: "action", version: 2, linkedAt: now });
 const wait = { state: "ready", achieved: false };
-test("UI03 task links are collapsible only outside setup and blocked states", () => {
-  for (const count of [0, 1, 2, 120]) for (const restricted of [true, false]) for (const setup of [true, false]) {
-    assert.equal(shouldFoldLinks(count, restricted, setup), count > 0 && !restricted && !setup);
-  }
-});
-
 test("UI03 accept existing goal items and only read-only section destinations", () => {
   assert.deepEqual(detailDestination("g"), { id: "g", section: undefined });
   for (const section of ["links", "history", "info"]) assert.deepEqual(detailDestination(`g:${section}`), { id: "g", section });
   for (const item of ["g:remove", "g:history:other", "g:", "g:complete"]) assert.equal(detailDestination(item), undefined);
 });
 
-test("UX02 recovery and incomplete reads precede lifecycle, completion and ready tasks", () => {
-  const choose = (patch, state = {}, score = { achieved: true }) => detailAction({ ...root, ...patch },
-    score, { hasNext: true, ...state });
+test("UX02 recovery and incomplete reads precede lifecycle, completion and ready states", () => {
+  const choose = (patch, state = {}, score = { achieved: true }) => detailAction({ ...root, ...patch }, score, state);
   const frozen = { archivedAt: now, status: "completed" };
   assert.equal(choose(frozen, { recovering: true }), "recover");
   assert.equal(choose(frozen, { restricted: true }), "retry");
@@ -40,27 +33,23 @@ test("UX02 recovery and incomplete reads precede lifecycle, completion and ready
   assert.equal(choose({}), "complete");
 });
 
-test("UX02 task setup and ready work remain available before the first counted task", () => {
-  for (const hasNext of [false, true]) for (const state of ["unset", "ready"]) {
+test("UX02 active goals without confirmation add tasks and never confirm a partial read", () => {
+  for (const state of ["unset", "ready"]) {
     const score = { state, achieved: false };
-    assert.equal(detailAction(root, score, { hasNext }), hasNext ? "openTask" : "addTask");
-    assert.equal(detailAction(root, score, { hasNext, recovering: true }), "recover");
-    assert.equal(detailAction(root, score, { hasNext, restricted: true }), "retry");
-    assert.equal(detailAction({ ...root, status: "paused" }, score, { hasNext }), "resume");
+    assert.equal(detailAction(root, score, {}), "addTask");
+    assert.equal(detailAction(root, score, { recovering: true }), "recover");
+    assert.equal(detailAction(root, score, { restricted: true }), "retry");
+    assert.equal(detailAction({ ...root, status: "paused" }, score, {}), "resume");
   }
-});
-
-test("UX02 prefer ready work until all counted tasks are done; never confirm a partial read", () => {
   const source = board([task("a"), task("b")], [{ ...link("a"), role: "count" }, link("b")]);
   source.incomplete = new Set();
-  const choose = () => detailAction(root, viewOf(root, source), { hasNext: !!nextAction(root, source) });
-  assert.equal(choose(), "openTask");
+  assert.equal(detailAction(root, viewOf(root, source), {}), "addTask");
   source.tasks.get("a").status = "done";
-  assert.equal(choose(), "openTask");
+  assert.equal(detailAction(root, viewOf(root, source), {}), "addTask");
   source.tasks.delete("b");
-  assert.equal(choose(), "retry");
+  assert.equal(detailAction(root, viewOf(root, source), {}), "retry");
   source.deleted.add("b");
-  assert.equal(choose(), "complete");
+  assert.equal(detailAction(root, viewOf(root, source), {}), "complete");
 });
 
 function board(rows, links = rows.map(r => link(r.id)), options = {}) {
@@ -80,12 +69,12 @@ test("S07 parallel prerequisites across folders explain a wait but never unlock 
   for (const [a, b, expected] of [["ready", "paused", "title-a / title-b"], ["done", "ready", "title-b"],
     ["done", "dropped", undefined], ["ready", "done", "title-a"]]) {
     const s = source(a, b, "waiting");
-    assert.equal(nextAction(root, s), undefined);
+    assert.equal(hasReadyTask(root, s), false);
     assert.equal(blocked(root, s, wait).detail, expected);
     assert.equal(s.tasks.size, 1);
   }
-  assert.equal(nextAction(root, source("done", "done", "ready")).task.id, "c");
-  assert.equal(nextAction(root, source("ready", "done", "ready")).task.id, "c", "trust even an unexpected ready status");
+  assert.equal(hasReadyTask(root, source("done", "done", "ready")), true);
+  assert.equal(hasReadyTask(root, source("ready", "done", "ready")), true, "trust even an unexpected ready status");
 });
 
 test("S07 no guessed names for scoped or repeating predecessors; time is explanatory only", () => {
@@ -99,19 +88,18 @@ test("S07 no guessed names for scoped or repeating predecessors; time is explana
   assert.equal(actionClock([row], zone, now).wake, now + 60_000);
   s.clock.time = "10:31";
   assert.equal(blocked(root, s, wait).key, "waiting");
-  assert.equal(nextAction(root, s), undefined);
+  assert.equal(hasReadyTask(root, s), false);
 });
 
-test("S07 only visible ready actions in active goals are suggested", () => {
+test("S07 only visible ready tasks in active goals count as available work", () => {
   const s = board([task("a"), task("w", "waiting"), task("p", "paused"), task("d", "done"), task("x", "dropped")]);
   for (const change of [{ status: "paused" }, { status: "completed" }, { archivedAt: now }]) {
-    assert.equal(nextAction({ ...root, ...change }, s), undefined);
+    assert.equal(hasReadyTask({ ...root, ...change }, s), false);
   }
-  assert.deepEqual(topActions(s).map(a => a.task.id), ["a"]);
-  assert.equal(nextAction(root, s).task.id, "a");
+  assert.equal(hasReadyTask(root, s), true);
   s.tasks.delete("a");
   assert.equal(blocked(root, s, wait).key, "hiddenTask");
-  assert.deepEqual(topActions(s), []);
+  assert.equal(hasReadyTask(root, s), false);
 });
 
 test("S07 excludes another assignee, archived ancestors, viewers and hidden plugin lists", () => {
@@ -124,24 +112,9 @@ test("S07 excludes another assignee, archived ancestors, viewers and hidden plug
     [fixture({}, [share]), "readOnly"], [fixture({ plugin: { access: "view" } }), "readOnly"],
     [fixture({ plugin: { access: "edit", show: ["tree"] } }), "notListed"]]) {
     assert.equal(blocked(root, s, wait).key, key);
-    assert.deepEqual(topActions(s), []);
+    assert.equal(hasReadyTask(root, s), false);
   }
-  assert.equal(nextAction(root, fixture({}, [{ ...share, viewers: [] }], ["other", "me"])).task.id, "t");
-});
-
-test("S07 task deadline bands, equal times, date-only end of day and stable undated ties", () => {
-  const rows = [task("z"), task("q"), task("f", "ready", { date: "2027-01-01", time: "00:00" }),
-    task("d", "ready", { date }), task("y", "ready", { date, time: "23:59" }),
-    task("b", "ready", { date, time: "10:31" }), task("a", "ready", { date, time: "10:31" }),
-    task("c", "ready", { date, time: "10:30" }), task("e", "ready", { date: "2026-12-28" })];
-  const s = board(rows);
-  assert.equal(s.wake, now + 60_000);
-  for (const [id, band] of [["e", "overdue"], ["c", "overdue"], ["a", "today"], ["b", "today"], ["y", "today"],
-    ["d", "today"], ["f", "upcoming"], ["q", "noDue"], ["z", "noDue"]]) {
-    const action = nextAction(root, s);
-    assert.deepEqual([action.task.id, action.band], [id, band]);
-    s.tasks.delete(id);
-  }
+  assert.equal(hasReadyTask(root, fixture({}, [{ ...share, viewers: [] }], ["other", "me"])), true);
 });
 
 test("S07 local midnight, DST, device-zone override and no timer for undated tasks", () => {
@@ -150,15 +123,6 @@ test("S07 local midnight, DST, device-zone override and no timer for undated tas
   assert.equal(actionClock([future], "America/Los_Angeles", now).clock.day, "2026-12-28");
   assert.equal(actionClock([future], "America/New_York", Date.parse("2027-03-14T05:05Z")).wake, Date.parse("2027-03-15T04:00Z"));
   assert.equal(board([task("undated")]).wake, undefined);
-});
-
-test("S07 top three use the same winner per goal, sorted globally and independent of input order", () => {
-  const rows = ["z", "b", "a", "d", "q", "c"].map(id => task(id));
-  const s = board(rows, rows.map(row => link(row.id, row.id === "b" ? "a" : row.id)));
-  s.goals = ["q", "d", "a", "c", "z"].map(goal);
-  for (const order of [s.goals, [...s.goals].reverse()]) {
-    assert.deepEqual(topActions({ ...s, goals: order }).map(a => a.task.id), ["a", "c", "d"]);
-  }
 });
 
 function overviewBoard() {
@@ -177,10 +141,10 @@ test("UI01 outlook uses inclusive calendar days and live tasks without numeric p
     const record = { ...goal, ...patch };
     const score = viewOf(record, source);
     const health = healthOf(record, score, source);
-    const next = nextAction(record, source);
-    const reason = next ? undefined : blocked(record, source, score);
+    const ready = hasReadyTask(record, source);
+    const reason = ready ? undefined : blocked(record, source, score);
     const recovering = source.creates.some(item => item.link.goalId === record.id);
-    return { health, next, reason, recovering };
+    return { health, ready, reason, recovering };
   }
   assert.equal(outlook().health.left, 6);
   assert.equal(outlook().health.comparison.status, "behind");
@@ -190,7 +154,7 @@ test("UI01 outlook uses inclusive calendar days and live tasks without numeric p
   assert.equal(outlook({ due: date }).health.phase, "overdue");
   assert.equal(outlook({ due: null }).health.left, undefined);
   assert.equal(outlook({ status: "paused" }).health, undefined);
-  assert.equal(outlook({ status: "paused" }).next, undefined);
+  assert.equal(outlook({ status: "paused" }).ready, false);
   assert.equal(outlook({ evenPace: false }).health.comparison, undefined);
   source.incomplete.add("g");
   assert.equal(outlook().health, undefined);
@@ -199,27 +163,24 @@ test("UI01 outlook uses inclusive calendar days and live tasks without numeric p
   assert.equal(outlook().recovering, true);
   source.creates.length = 0;
   assert.equal(outlook().recovering, false);
-  assert.equal(outlook().next.task.id, "a");
+  assert.equal(outlook().ready, true);
   assert.equal(outlook().reason, undefined);
   source.tasks.get("a").status = "waiting";
   assert.equal(outlook().reason.key, "waiting");
-  assert.equal(outlook().next, undefined);
+  assert.equal(outlook().ready, false);
   assert.equal("split" in outlook(), false);
   source.tasks.get("a").status = "done";
   assert.equal(outlook().reason.key, "ready");
   assert.equal(outlook().health, undefined);
 });
 
-test("UX04 overview lists every matching goal once and top actions are stable", () => {
+test("UX04 overview lists every matching goal once", () => {
   const source = overviewBoard();
-  const panel = () => topActions(source).map(a => a.task.id);
-  assert.deepEqual(panel(), ["a", "c", "d"]);
   const { counts, cards } = overviewPlan(source, "active");
   assert.equal(counts.active, 4);
   assert.equal("focus" in overviewPlan(source, "active"), false);
   assert.deepEqual(cards.map(c => c.goal.id), ["e", "c", "d", "a"]);
   assert.equal("steps" in overviewPlan(source, "active"), false);
-  assert.deepEqual(panel(), ["a", "c", "d"]);
 });
 
 test("UX04 overview keeps incomplete scores and splits goals by status", () => {
@@ -254,13 +215,3 @@ test("S07 distinguish no links, paused, ended, deleted, confirmation and incompl
   assert.equal(blocked(root, s, { state: "incomplete" }).key, "incomplete");
 });
 
-test("S07 Next reads only goals and links, not focus settings or pending journals", async () => {
-  const data = { "goal:g": root, "link:a": link("a") };
-  const store = goalStore({ keys: async () => [...Object.keys(data), "focus:card", "other:key", "create:pending"], get: async key => {
-    assert.ok(key in data, key);
-    return data[key];
-  } });
-  const s = await store.list(true);
-  assert.equal(s.goals[0].id, "g");
-  assert.equal(s.links.size, 1);
-});

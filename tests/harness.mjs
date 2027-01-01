@@ -3,7 +3,7 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
@@ -216,11 +216,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
   window.mockHost = {
     closeEditor, marks, cards,
     get editor() { return editor; },
-    openPanel() {
-      if (!panelHtml || editor) throw new Error("Panel unavailable");
-      editor = mount(panelHtml, { ...context, place: "panel", id: "goal-next" });
-      return editor.loaded;
-    },
     openFolder(folder) {
       if (!folderHtml || editor) throw new Error("Folder panel unavailable");
       editor = mount(folderHtml, { ...context, place: "panel", id: "folder-goals", folder });
@@ -248,7 +243,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, panelHtml, detail
   return main.loaded;
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -276,16 +271,12 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, panelHtm
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, panelHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString() });
   return {
     page, errors, frame: await ready("goals"),
     openEditor: () => dialog("editor"),
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),
-    async openPanel() {
-      await page.evaluate(() => window.mockHost.openPanel());
-      return ready("goal-next");
-    },
     async openFolder(folder) {
       await page.evaluate(id => window.mockHost.openFolder(id), folder);
       return ready("folder-goals");

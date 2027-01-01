@@ -2,7 +2,7 @@ import type { Context, Nt } from "@nexttodo/plugin";
 import { goalStore } from "./goals";
 import { resolveCreate, taskCreation } from "./creation";
 import { groupLinks, taskView, validId, type PendingCreate, type TaskView } from "./links";
-import { actionClock, annotateTasks, nextAction, type Action } from "./next";
+import { actionClock, annotateTasks } from "./task-state";
 
 // Only the appearance fields supported by API 1.2.
 export type Appearance = Pick<Context, "language" | "layout"> & {
@@ -41,9 +41,9 @@ let watched = new Set<string>();
 const observedDeletes = new Map<string, number>();
 let sequence = 0;
 export type Board = Awaited<ReturnType<typeof loadBoard>>;
-export async function loadBoard(taskId?: string, actionsOnly = false) {
+export async function loadBoard(taskId?: string) {
   const detailTask = nt.context.place === "panel" && nt.context.id === "task-goal" ? nt.context.task ?? "" : undefined;
-  const snapshot = await store.list(actionsOnly, detailTask);
+  const snapshot = await store.list({ detailTask });
   const tasks = new Map<string, TaskView>();
   const deleted = new Set<string>();
   watched = new Set(snapshot.links.keys());
@@ -79,7 +79,7 @@ export async function loadBoard(taskId?: string, actionsOnly = false) {
 
 // Coalesce data bursts for both surfaces. A late reply from a hidden frame
 // must not bring back titles from an earlier permission scope or restart timers.
-export function boardReader(paint: (board?: Board, error?: unknown) => void, actionsOnly = false) {
+export function boardReader(paint: (board?: Board, error?: unknown) => void) {
   let timer: number | undefined;
   let revision = 0;
   let pending: Promise<void> | undefined;
@@ -100,7 +100,7 @@ export function boardReader(paint: (board?: Board, error?: unknown) => void, act
     while (mounted) {
       const current = revision;
       let value: Board | undefined, error: unknown;
-      try { value = await loadBoard(undefined, actionsOnly); }
+      try { value = await loadBoard(); }
       catch (e) { error = e; }
       if (current !== revision) continue;
       if (value?.wake) timer = window.setTimeout(() => {
@@ -113,20 +113,6 @@ export function boardReader(paint: (board?: Board, error?: unknown) => void, act
     pending = undefined;
   }
   return refresh;
-}
-
-// Revalidate the exact suggestion after a fresh read. Never redirect a stale
-// click to a different task, even if a new one has just become ready.
-export async function openAction(action: Action, source?: Board) {
-  const goal = source?.goals.find(g => g.id === action.goal.id);
-  if (!source || !goal || nextAction(goal, source)?.task.id !== action.task.id) {
-    throw Object.assign(new Error(), { code: "unavailable" });
-  }
-  try { await ui.open(action.task.id); }
-  catch (e) {
-    if (["missing", "forbidden"].includes(errorKey(e))) throw Object.assign(new Error(), { code: "unavailable" });
-    throw e;
-  }
 }
 
 export function connect(main: HTMLElement, render: (view: Appearance) => void, refresh?: () => void) {

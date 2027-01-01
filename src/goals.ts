@@ -154,7 +154,7 @@ function deleting(value: unknown, id: string) {
 export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
-  async function list(actionsOnly = false, detailTask?: string) {
+  async function list({ detailTask, actionsOnly = false }: { detailTask?: string; actionsOnly?: boolean } = {}) {
     // An unlinked detail costs one lookup. A linked one only needs the owner
     // and its task references. Link and journal keys do not encode the owner.
     const position = detailTask && await storage.get(linkPrefix + detailTask);
