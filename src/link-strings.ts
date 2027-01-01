@@ -3,7 +3,7 @@ import { common, form } from "./shared-strings";
 const zh = {
   ...common.zh, ...form.zh,
   save: "保存关联",
-  title: "关联目标", current: "当前归属", destination: "保存后归属", unlinked: "尚未关联目标",
+  title: "关联目标", current: "当前归属", unlinked: "尚未关联目标",
   goal: "目标", choose: "选择目标", unlink: "解除关联", untitled: "未命名事项",
   countHelp: "完成后会更新进度；已完成事项立即计入，勾选和撤销都会更新进度。",
   droppedHelp: "已放弃的事项不计入进度。",
@@ -27,7 +27,7 @@ const zh = {
 const en: typeof zh = {
   ...common.en, ...form.en,
   save: "Save link",
-  title: "Link to goal", current: "Current link", destination: "Link after saving", unlinked: "Not linked to a goal",
+  title: "Link to goal", current: "Current link", unlinked: "Not linked to a goal",
   goal: "Goal", choose: "Choose a goal", unlink: "Unlink", untitled: "Untitled task",
   countHelp: "Completing or undoing a task updates progress; finished tasks count immediately.",
   droppedHelp: "Dropped tasks do not count toward progress.",

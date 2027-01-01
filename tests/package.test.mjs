@@ -15,6 +15,7 @@ const editorHtml = dialog("editor");
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = dialog("create-task");
 const detailHtml = panel("task-goal");
+const folderHtml = panel("folder-goals");
 const backgroundHtml = strFromU8(files[manifest.background]);
 
 const normal = createGoal("g", { name: "阅读计划", description: "周末留一小时", start: null,
@@ -41,7 +42,7 @@ async function click(frame, id) {
   await target.click();
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
@@ -99,8 +100,7 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task"]);
-  assert.deepEqual(manifest.panels.map(row => row.id), ["task-goal"]);
-  assert.equal(files["folder.html"], undefined);
+  assert.deepEqual(manifest.panels.map(row => row.id), ["task-goal", "folder-goals"]);
   assert.equal(manifest.background, "background.html");
   assert.equal(manifest.cards, undefined);
   assert.equal(manifest.badges, undefined);
@@ -110,13 +110,13 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
     assert.ok(form.includes(selector) && form.includes("[hidden]"), selector);
     assert.ok(!form.includes(".overview"), selector);
   }
-  for (const entry of [editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml]) {
+  for (const entry of [editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
     assert.ok(!entry.includes("Search and sort"));
   }
   for (const path of ["entry.html", "weights.html", "review.html", "done.html", "template.html"]) {
     assert.equal(files[path], undefined, path);
   }
-  for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml]) {
+  for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
     assert.doesNotMatch(text, /累计数量|更新数值|重复打卡|拆分子目标|稍后设置|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/);
   }
   for (const [path, bytes] of Object.entries(files)) {
@@ -269,10 +269,8 @@ test("interrupted task creation resumes with one direct link and no second nativ
   await form.waitForSelector("#create-submit");
   await form.fill("#task-title", "读完第一章");
   const startDay = await form.inputValue("#task-start"), dueDay = await form.inputValue("#task-due");
+  await form.evaluate(() => mockNt.pickFolder("library"));
   await click(form, "pick-folder");
-  await form.waitForSelector(".folder-picker-sheet");
-  await form.locator('.folder-choice[data-folder="library"]').click();
-  await form.waitForSelector(".folder-picker-overlay", { state: "detached" });
   await waitText(form, "#task-folder", "图书馆");
   await form.evaluate(() => mockNt.failNext("exitAfterApply"));
   await click(form, "create-submit");
@@ -364,11 +362,15 @@ test("task history deduplicates same-day completion points and paginates dense s
   assert.match(await host.frame.locator(".history-value").innerText(), /200 项/);
 });
 
-test("detail panel exposes only task links and preserves stale-click protection", async t => {
+test("details and folder panels expose only task links and preserve stale-click protection", async t => {
   const host = await start(t);
   const records = { "goal:g": normal, "link:a": link("a"), "link:b": link("b") };
   await seed(host.frame, records);
   await native(host.frame, [task("a"), task("b", "done")]);
+  const folder = await host.openFolder("library");
+  await waitText(folder, "#folder-goal-g .folder-name", normal.name);
+  assert.equal(await folder.innerText(".folder-info strong"), "整体进度 50%");
+  await host.closeEditor();
   const detail = await host.openDetail("a");
   await waitText(detail, ".detail-goal", normal.name);
   assert.equal(await detail.innerText(".detail-value"), "50%");
@@ -520,11 +522,22 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   const create = await form.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const css = selector => getComputedStyle(document.querySelector(selector));
-    const rows = [...document.querySelectorAll("#create-fields .field-row")].map(row => row.offsetHeight);
+    const rows = [...document.querySelectorAll("#folder-fields .field-row, #create-fields .field-row")].map(row => row.offsetHeight);
     const cancel = rect("#create-cancel"), submit = rect("#create-submit");
+    const folder = document.querySelector("#pick-folder"), folderRect = rect("#pick-folder"), folderCss = css("#pick-folder");
+    const dates = [...document.querySelectorAll("#create-fields .field-row")];
+    const firstCss = getComputedStyle(dates[0]), lastCss = getComputedStyle(dates[dates.length - 1]);
+    const split = {
+      groups: document.querySelectorAll("#create-task .fields").length,
+      gap: Math.round(dates[0].getBoundingClientRect().top - folderRect.bottom),
+      folderRadius: [folderCss.borderTopLeftRadius, folderCss.borderTopRightRadius, folderCss.borderBottomRightRadius, folderCss.borderBottomLeftRadius],
+      dateTop: [firstCss.borderTopLeftRadius, firstCss.borderTopRightRadius],
+      dateBottom: [lastCss.borderBottomLeftRadius, lastCss.borderBottomRightRadius],
+      switchStatic: document.querySelector("#use-goal-dates").closest(".field-row").classList.contains("is-static"),
+    };
     return {
       tile: { width: document.querySelector("#create-goal-tile").offsetWidth, height: document.querySelector("#create-goal-tile").offsetHeight }, title: css("#task-title").fontSize, titleBorder: css("#task-title").borderBottomWidth,
-      rows,
+      rows, split, folderIsButton: folder.tagName,
       folderTag: document.querySelector("#pick-folder").tagName, folderRadius: css("#pick-folder").borderTopLeftRadius,
       help: css("#create-help").fontSize, cancel: { x: cancel.x, y: cancel.y, h: cancel.height },
       submit: { x: submit.x, right: submit.right, y: submit.y, h: submit.height }, width: innerWidth,
@@ -538,6 +551,12 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   assert.ok(create.rows.every(h => h >= 52));
   assert.equal(create.folderTag, "BUTTON");
   assert.equal(create.folderRadius, "16px");
+  assert.equal(create.split.groups, 2);
+  assert.equal(create.split.gap, 12);
+  assert.deepEqual(create.split.folderRadius, ["16px", "16px", "16px", "16px"]);
+  assert.deepEqual(create.split.dateTop, ["16px", "16px"]);
+  assert.deepEqual(create.split.dateBottom, ["16px", "16px"]);
+  assert.equal(create.split.switchStatic, true);
   assert.equal(create.help, "13px");
   assert.ok(create.cancel.h >= 44 && create.submit.h >= 44);
   assert.ok(create.cancel.x < 30 && create.submit.right > create.width - 30);
@@ -870,6 +889,7 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   assert.equal(await plain.inputValue("#task-due"), next);
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.tagName), "NT-SWITCH");
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);
+  assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.closest(".field-row").classList.contains("is-static")), true);
 });
 
 test("the use goal dates switch fills and locks both dates, then restores the draft", async t => {
@@ -899,29 +919,33 @@ test("the use goal dates switch fills and locks both dates, then restores the dr
   assert.equal(await form.locator(".field-row.is-locked").count(), 0);
 });
 
-test("new task creation can choose the root folder and sends the drafted dates", async t => {
+test("control-only rows leave the press feedback to their host controls", async t => {
   const host = await start(t);
-  const { today, next } = await localDays(host.frame);
-  await seed(host.frame, { "goal:g": normal });
-  await click(host.frame, "goal-g");
-  await click(host.frame, "createTask");
-  const form = await host.openCreate();
-  await form.waitForSelector("#create-submit");
-  await form.fill("#task-title", "根目录事项");
-  await click(form, "pick-folder");
-  await form.waitForSelector(".folder-picker-sheet");
-  assert.equal(await form.locator(".folder-choice").first().evaluate(node => node.hasAttribute("data-root")), true);
-  assert.equal(await form.locator(".folder-choice").count(), 1);
-  assert.equal(await form.locator(".folder-picker-empty").isVisible(), true);
-  await form.locator('.folder-choice[data-root]').click();
-  await form.waitForSelector(".folder-picker-overlay", { state: "detached" });
-  await waitText(form, "#task-folder", "根目录");
-  await click(form, "create-submit");
-  await host.page.waitForFunction(() => !window.mockHost.editor);
-  await idle(host.frame);
-  const [[op]] = await host.frame.evaluate(() => mockNt.applied());
-  assert.deepEqual(op, { op: "task.create", id: op.id, title: "根目录事项", start: today, due: { date: next } });
-  assert.equal("folder_id" in op, false);
+  await host.page.setViewportSize({ width: 390, height: 844 });
+  const form = await open(host);
+  await form.waitForSelector("#pace");
+  const label = await form.locator("#pace-label").boundingBox();
+  assert.ok(label);
+  await host.page.mouse.move(label.x + 24, label.y + label.height / 2);
+  await host.page.mouse.down();
+  const labelPress = await form.evaluate(() => {
+    const row = document.querySelector("#pace").closest(".field-row");
+    return { opacity: getComputedStyle(row, "::after").opacity, staticRow: row.classList.contains("is-static") };
+  });
+  await host.page.mouse.up();
+  assert.equal(labelPress.staticRow, true);
+  assert.equal(labelPress.opacity, "0");
+
+  const segmented = await form.locator("#pace").boundingBox();
+  assert.ok(segmented);
+  await host.page.mouse.move(segmented.x + segmented.width - 24, segmented.y + segmented.height / 2);
+  await host.page.mouse.down();
+  const controlPress = await form.evaluate(() => {
+    const row = document.querySelector("#pace").closest(".field-row");
+    return getComputedStyle(row, "::after").opacity;
+  });
+  await host.page.mouse.up();
+  assert.equal(controlPress, "0");
 });
 
 test("link dialog picks a goal with the shared row and host menu, including error recovery", async t => {
@@ -941,8 +965,8 @@ test("link dialog picks a goal with the shared row and host menu, including erro
   await form.evaluate(() => mockNt.choose("h"));
   await click(form, "link-goal");
   await waitText(form, "#link-goal-name", "第二个目标");
-  await waitText(form, "#next-link", "第二个目标");
-  assert.equal(await form.locator("#link-preview").isVisible(), true);
+  assert.equal(await form.locator("#link-preview,#next-link,#link-result,#link-role").count(), 0);
+  assert.doesNotMatch(await form.innerText("body"), /保存后归属|Link after saving/);
   const expected = [{ value: "g", label: "阅读计划" }, { value: "h", label: "第二个目标" }];
   assert.deepEqual(await form.evaluate(() => mockNt.choiceCalls()), [{ options: expected, at: "link-goal" }]);
   await click(form, "link-save");

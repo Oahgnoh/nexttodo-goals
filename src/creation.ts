@@ -1,9 +1,9 @@
-import type { Data, Nt, PluginOp } from "@nexttodo/plugin";
+import type { Data, Nt } from "@nexttodo/plugin";
 import { same, validDay, type Goal, type goalStore } from "./goals.ts";
 import { createPrefix, isLink, isPending, samePosition, validId, type Link, type PendingCreate } from "./links.ts";
 
 type Store = ReturnType<typeof goalStore>;
-type Draft = Pick<Link, "goalId"> & { title: string; folderId: string | null; start: string; due: string; expected?: Goal };
+type Draft = Pick<Link, "goalId"> & { title: string; folderId: string; start: string; due: string; expected?: Goal };
 type Host = Pick<Nt, "context" | "data" | "id" | "apply" | "storage">;
 
 function fail(code: string): never {
@@ -14,64 +14,24 @@ export function codeOf(value: unknown) {
   return typeof value === "object" && value && "code" in value ? String(value.code) : "";
 }
 
-type FolderSource = Pick<Data, "folders" | "shares">;
-
 // The host may trim ancestors at the scope boundary. Check every visible level;
 // the host enforces the full ancestry and write grant inside apply itself.
-function folderProblem(folders: Map<string, Data["folders"][number]>, shares: Map<string, Data["shares"][number]>,
-  user: string, id: string) {
+export function writableFolder(data: Pick<Data, "folders" | "shares">, user: string, id: string) {
+  const folders = new Map(data.folders.map(f => [f.id, f]));
+  const shares = new Map(data.shares.map(s => [s.folder_id, s]));
   const seen = new Set<string>();
-  if (!validId(id)) return "folder_missing";
+  if (!validId(id)) fail("folder_missing");
   for (let at: string | null = id; at != null;) {
     const folder = folders.get(at);
-    if (!folder || seen.has(at)) return "folder_missing";
+    if (!folder || seen.has(at)) fail("folder_missing");
     seen.add(at);
-    if (folder.archived_at != null) return "folder_archived";
+    if (folder.archived_at != null) fail("folder_archived");
     const share = shares.get(at);
     if ((folder.plugin && folder.plugin.access !== "edit") || (share && share.owner !== user &&
-        (!share.members.includes(user) || share.viewers.includes(user)))) return "folder_readonly";
+        (!share.members.includes(user) || share.viewers.includes(user)))) fail("folder_readonly");
     at = folder.parent_id;
   }
-  return null;
-}
-
-export function writableFolder(data: FolderSource, user: string, id: string) {
-  const folders = new Map(data.folders.map(f => [f.id, f]));
-  const shares = new Map(data.shares.map(s => [s.folder_id, s]));
-  const problem = folderProblem(folders, shares, user, id);
-  if (problem) fail(problem);
   return folders.get(id)!.name;
-}
-
-export type FolderOption = { id: string; name: string; path: string; depth: number };
-
-// Every folder the user may write to, in tree order, with a readable path.
-// The root itself is offered by the picker separately.
-export function selectableFolders(data: FolderSource, user: string): FolderOption[] {
-  const folders = new Map(data.folders.map(f => [f.id, f]));
-  const shares = new Map(data.shares.map(s => [s.folder_id, s]));
-  const children = new Map<string | null, Data["folders"]>();
-  for (const folder of data.folders) {
-    const parent = folder.parent_id && folders.has(folder.parent_id) ? folder.parent_id : null;
-    const list = children.get(parent) ?? [];
-    list.push(folder);
-    children.set(parent, list);
-  }
-  const result: FolderOption[] = [];
-  const seen = new Set<string>();
-  function walk(parent: string | null, depth: number, prefix: string) {
-    const list = (children.get(parent) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
-    for (const folder of list) {
-      if (seen.has(folder.id)) continue;
-      seen.add(folder.id);
-      if (folderProblem(folders, shares, user, folder.id)) continue;
-      const path = prefix ? `${prefix} / ${folder.name}` : folder.name;
-      result.push({ id: folder.id, name: folder.name, path, depth });
-      walk(folder.id, depth + 1, path);
-    }
-  }
-  walk(null, 0, "");
-  return result;
 }
 
 async function checkRecord(storage: Nt["storage"], item: PendingCreate) {
@@ -114,20 +74,14 @@ export function taskCreation(host: Host, store: Store) {
     return writableFolder(await host.data(), host.context.user, id);
   }
 
-  async function folders() {
-    const data = await host.data();
-    return selectableFolders(data, host.context.user);
-  }
-
   async function create({ goalId, folderId, title, start, due, expected }: Draft) {
-    if (!title.trim() || !validDay(start) || !start || !validDay(due) || !due || start > due ||
-        (folderId !== null && !validId(folderId))) fail("invalid");
+    if (!title.trim() || !validDay(start) || !validDay(due) || start > due || !validId(folderId)) fail("invalid");
     const target = await destination(goalId);
     function check(parent: Goal) {
       if (!same(parent, expected ?? target)) fail("conflict");
     }
     check(target);
-    if (folderId !== null) await folder(folderId);
+    await folder(folderId);
     const operationId = host.id(), taskId = host.id();
     // role is a legacy persisted field; every new link counts toward progress.
     const link: Link = { version: 2, taskId, goalId, role: "count", linkedAt: Date.now() };
@@ -154,12 +108,11 @@ export function taskCreation(host: Host, store: Store) {
     try {
       await checkRecord(storage, item);
       check(await store.linkTarget(goalId));
-      if (folderId !== null) await folder(folderId);
+      await folder(folderId);
     } catch (error) { return rejected(error); }
     try {
-      const op: PluginOp = { op: "task.create", id: taskId, title: title.trim(), start,
-        ...(folderId !== null ? { folder_id: folderId } : {}), due: { date: due } };
-      await host.apply([op]);
+      await host.apply([{ op: "task.create", id: taskId, title: title.trim(), folder_id: folderId,
+        start, due: { date: due } }]);
     } catch (error) {
       // Explicit validation/authorization refusals happen before native commit.
       // A transport error is NOT a refusal. Absence is not proof of failure.
@@ -198,5 +151,5 @@ export function taskCreation(host: Host, store: Store) {
       throw error;
     } finally { submitting = false; }
   }
-  return { destination, folder, folders, submit };
+  return { destination, folder, submit };
 }

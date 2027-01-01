@@ -83,11 +83,13 @@ export const panels = {
   zh: {
     ...steps.zh,
     taskGoal: "事项目标", viewGoal: "查看目标",
+    folderGoals: "关联目标", localCount: (n: number) => `本文件夹关联 ${n} 项`, overall: "整体进度",
     progress: "进度",
   },
   en: {
     ...steps.en,
     taskGoal: "Task goal", viewGoal: "View goal",
+    folderGoals: "Linked goals", localCount: (n: number) => `${n} linked in this folder`, overall: "Overall progress",
     progress: "Progress",
   },
 };

@@ -55,7 +55,11 @@ main .name-input:read-only { color: var(--nt-text-variant); }
   content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit;
   background: var(--nt-press); opacity: 0; transition: opacity .15s; pointer-events: none;
 }
-.field-row:active::after, .field-row:has(:active)::after { opacity: 1; }
+/* Only rows that act as one button show the whole-row press layer. Rows that
+   merely hold a host control (segmented switch, switch) leave the feedback to
+   the control itself, so tapping the empty part of the row paints nothing. */
+.field-row:not(.is-static):active::after,
+.field-row:not(.is-static):has(:active)::after { opacity: 1; }
 @media (hover: hover) { button.field-row:hover::after { opacity: 1; } }
 .field-row:first-child { border-start-start-radius: var(--nt-radius); border-start-end-radius: var(--nt-radius); }
 .field-row:last-child { border-end-start-radius: var(--nt-radius); border-end-end-radius: var(--nt-radius); }
@@ -159,7 +163,7 @@ footer.dialog-actions {
 
 /* Dialog content settles in as the host sheet opens; revealed blocks ease in too. */
 @media (prefers-reduced-motion: no-preference) {
-  :is(#fields, #pace-help, #link-preview, #link-fields, #link-current, #create-destination):not([hidden]) {
+  :is(#fields, #pace-help, #link-fields, #link-current, #create-destination):not([hidden]) {
     animation: surface-in var(--motion) var(--ease) both;
   }
   :is(#error, #create-error, #link-error, #link-notice):not([hidden]) {

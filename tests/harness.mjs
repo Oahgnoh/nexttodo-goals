@@ -3,7 +3,7 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
@@ -245,12 +245,17 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
       editor = mount(linkHtml, { ...context, place: "menu", id: "link-menu", task });
       return editor.loaded;
     },
+    openFolder(folder) {
+      if (!folderHtml || editor) throw new Error("Folder panel unavailable");
+      editor = mount(folderHtml, { ...context, place: "panel", id: "folder-goals", folder });
+      return editor.loaded;
+    },
   };
   main = mount(html, context);
   return main.loaded;
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -278,7 +283,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHt
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString() });
   return {
     page, errors, frame: await ready("goals"),
     openEditor: () => dialog("editor"),
@@ -295,6 +300,10 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHt
     async openMenu(taskId) {
       await page.evaluate(id => window.mockHost.openMenu(id), taskId);
       return ready("link-menu");
+    },
+    async openFolder(folder) {
+      await page.evaluate(id => window.mockHost.openFolder(id), folder);
+      return ready("folder-goals");
     },
     closeEditor: () => page.evaluate(() => window.mockHost.closeEditor()),
   };

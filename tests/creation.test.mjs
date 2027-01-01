@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, goalStore, transition } from "../src/goals.ts";
-import { resolveCreate, selectableFolders, taskCreation, writableFolder } from "../src/creation.ts";
+import { resolveCreate, taskCreation, writableFolder } from "../src/creation.ts";
 import { samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
@@ -74,27 +74,13 @@ test("S05 folder checks include scope, loops, archived ancestors, plugin access 
   assert.throws(() => check({ ...root, parent_id: folder.id }), { code: "folder_missing" });
 });
 
-test("S05 root folder omits folder_id; dates are required and the range is checked", async () => {
-  const { creation, attempts, data } = fixture();
-  await creation.submit({ ...draft, folderId: null });
-  assert.deepEqual(attempts, [[{ op: "task.create", id: "id2", title: "private title", start: draft.start, due: { date: draft.due } }]]);
-  assert.equal(data.tasks[0].folder_id, undefined);
+test("S05 dates are required and the range is checked before any write", async () => {
   for (const patch of [{ start: "" }, { due: "" }, { start: "2028-03-01" }, { start: "2026-02-29" }, { folderId: "missing" }]) {
-    const { creation, events } = fixture();
+    const { creation, events, attempts } = fixture();
     await assert.rejects(creation.submit({ ...draft, ...patch }), { code: patch.folderId ? "folder_missing" : "invalid" });
     assert.deepEqual(events, []);
+    assert.deepEqual(attempts, []);
   }
-});
-
-test("S05 folder choices list only writable folders in tree order with paths", () => {
-  const child = { id: "kid", parent_id: folder.id, name: "child" };
-  const hidden = { id: "hidden", parent_id: root.id, name: "archived", archived_at: 1 };
-  const shared = { id: "view", parent_id: root.id, name: "read only" };
-  const data = { folders: [folder, root, child, hidden, shared],
-    shares: [{ folder_id: shared.id, owner: "other", members: [], viewers: ["me"] }] };
-  assert.deepEqual(selectableFolders(data, "me").map(({ id, path, depth }) => [id, path, depth]),
-    [["root", "parent", 0], ["chosen", "parent / private folder", 1], ["kid", "parent / private folder / child", 2]]);
-  assert.deepEqual(selectableFolders({ folders: [root], shares: [{ folder_id: root.id, owner: "other", members: [], viewers: ["me"] }] }, "me"), []);
 });
 
 test("S05 reject invalid destinations, changed access and a failed or unacknowledged journal before apply", async () => {

@@ -1,6 +1,6 @@
 #link-form { max-width: 34rem; display: flex; flex-direction: column; gap: 14px; }
 #link-form .hero { padding-bottom: 0; }
-#link-current, #link-preview { margin-top: 0; }
+#link-current { margin-top: 0; }
 #link-form .group-note, #link-form .form-error { margin-top: 0; }
 #link-form footer.dialog-actions { margin-top: 6px; }
 #link-form .note-head { margin-bottom: 2px; }

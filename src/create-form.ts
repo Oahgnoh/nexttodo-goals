@@ -6,7 +6,6 @@ import { codeOf } from "./creation";
 import { goalAccent } from "./accent";
 import { createStrings, type CreateText } from "./create-strings";
 import { pickDateWheel } from "./date-wheel";
-import { pickFolderSheet } from "./folder-picker";
 import "./dialogs.css";
 import "./create-form.css";
 
@@ -35,8 +34,7 @@ let language: "zh" | "en" = "zh";
 let dark = false;
 let layout: "narrow" | "wide" = "narrow";
 let destination: Goal | undefined;
-/** `undefined`: not chosen yet, `null`: the root, otherwise a folder ID. */
-let folderId: string | null | undefined;
+let folderId: string | undefined;
 let folderName = "";
 let useGoalDates = false;
 let manualStart = "";
@@ -73,12 +71,6 @@ function goalDatesAvailable() {
     validDay(destination.start) && validDay(destination.due);
 }
 
-function folderLabel() {
-  if (folderId === null) return t.rootFolder;
-  if (folderId === undefined) return "";
-  return folderName;
-}
-
 function render() {
   document.title = t.title;
   for (const node of main.querySelectorAll<HTMLElement>("[data-text]")) {
@@ -86,10 +78,9 @@ function render() {
     node.textContent = t[key];
   }
   title.placeholder = t.titlePlaceholder;
-  const chosen = folderLabel();
-  pickFolder.setAttribute("aria-label", folderId === undefined ? t.chooseFolder : t.changeFolder);
-  folder.textContent = chosen || t.chooseFolder;
-  folder.classList.toggle("muted", !chosen);
+  pickFolder.setAttribute("aria-label", folderName ? t.changeFolder : t.chooseFolder);
+  folder.textContent = folderName || t.chooseFolder;
+  folder.classList.toggle("muted", !folderName);
   pickStart.setAttribute("aria-label", t.pickStart);
   pickDue.setAttribute("aria-label", t.pickDue);
   goalDatesSwitch.checked = useGoalDates;
@@ -182,23 +173,9 @@ async function chooseFolder() {
   if (submitting || saved || blocked || loading) return;
   clearIssue();
   try {
-    const options = await creation.folders();
-    const picked = await pickFolderSheet({
-      folders: options.map(item => ({ id: item.id, name: item.name, path: item.path })),
-      value: folderId,
-      trigger: pickFolder,
-      text: { title: t.folderTitle, root: t.rootFolder, cancel: t.cancel, empty: t.folderEmpty },
-    });
-    if (!picked) return;
-    if (picked.id === null) {
-      folderRead++;
-      folderId = null;
-      folderName = t.rootFolder;
-      render();
-      pickFolder.focus({ preventScroll: true });
-      return;
-    }
-    await checkFolder(picked.id);
+    const selected = await ui.pickFolder();
+    if (!selected) return;
+    await checkFolder(selected);
     if (issue) explain(pickFolder);
   } catch (value) {
     issue = issueFor(value);
@@ -266,7 +243,7 @@ async function submit() {
     render();
     return explain(title);
   }
-  if (folderId === undefined) {
+  if (!folderId) {
     issue = "chooseFolderError";
     render();
     return explain(pickFolder);
@@ -351,7 +328,7 @@ connect(main, ({ language: nextLanguage, layout: nextLayout, theme }) => {
   t = createStrings[language];
   render();
 }, () => {
-  if (typeof folderId === "string") void checkFolder(folderId);
+  if (folderId) void checkFolder(folderId);
 });
 window.addEventListener("pagehide", () => {
   folderRead++;

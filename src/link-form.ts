@@ -97,7 +97,6 @@ function render() {
   goalName.classList.toggle("muted", !owner);
   goal.setAttribute("aria-label", owner ? `${t.goal}: ${describe(data, { goalId: owner.id })}` : t.choose);
   goal.disabled = pending || reading;
-  node("link-preview").hidden = !owner;
   text("link-help");
   if (!owner) {
     if (goalId && !warning) text("link-error", t.missing);
@@ -105,7 +104,6 @@ function render() {
   }
   text("link-help", task.repeating ? t.repeatHelp : task.status === "dropped" ? t.droppedHelp : t.countHelp);
   destination = { goalId };
-  text("next-link", describe(data, destination));
   save.hidden = false;
   save.toggleAttribute("disabled", pending || stale || reading);
 }

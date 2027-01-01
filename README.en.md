@@ -25,7 +25,9 @@ Trends & history stays visible at the bottom of a goal’s details. Select 7, 30
 - One-time tasks need a current counted link, done status and a known completion time. Dates use the current time zone.
 - Only verifiable records up to now are shown. The current task count never determines historical percentages. Relinking, unlinking and changes to access can change available history. Missing evidence means “No records available.” History remains separate from a frozen snapshot after completion or archiving. No daily snapshots are stored.
 
-**Calendar marks**
+**Folders and calendar**
+
+Select a goal above the folder list to open its details. The local count includes readable tasks directly in this folder, not subfolders. Overall progress is the same as in Goals. If two folders have one counted task each and one is done, both show one link and 50% overall. Missing access never turns a partial count into a live score. Archived goals and goals with no visible links here take no space.
 
 On the calendar, 🎯 means a goal is due. One mark counts all goals due on that date, e.g. 🎯2. Counts above 99 show 99+. Pausing keeps deadlines. Rescheduling, completion, archiving or deletion updates the old dates in the background. Only dates in Goals are used. Task dates, filters and marks from other plugins stay untouched.
 
@@ -33,7 +35,7 @@ Goals checks for changes about once a minute while NextTodo is open and on retur
 
 **Creating tasks**
 
-Choose the floating Add task button at the bottom right of goal details, then New task. Enter a title, select a writable, unarchived folder or Root, and fill in a start date and due date. The start date defaults to today and the due date to tomorrow; when the goal is also due today, the due date defaults to today. The Use goal dates switch above sets both dates to the goal’s start and due dates and locks them; turning it off restores the dates you entered earlier. The folder picker is a full-page sheet with Root always first. Create task adds one task in that location (Root adds no folder) and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
+Choose the floating Add task button at the bottom right of goal details, then New task. Enter a title, select a writable, unarchived folder, and fill in a start date and due date. The start date defaults to today and the due date to tomorrow; when the goal is also due today, the due date defaults to today. The Use goal dates switch above sets both dates to the goal’s start and due dates and locks them; turning it off restores the dates you entered earlier. Create task adds one task in that folder and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
 
 If interrupted, return to Goals or goal details and choose Finish linking or Finish cleanup instead of creating another task. Recovery checks the original ID, never the title, and never creates or deletes a task. If missing, check sync and folder access. If you undid creation or no longer want the link, Dismiss recovery removes only the recovery record.
 
@@ -83,6 +85,6 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 Read tasks, folders and sharing: verify selections and folder access, calculate progress and explain waits. Links and temporary recovery records store identifiers, role, time and step, never task text.
 
-Modify tasks and folders: only to add one task to the selected folder or Root when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
+Modify tasks and folders: only to add one task to the selected folder when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
 
 If a task is missing without proof of deletion, its link is kept and the affected total is hidden. Restore folder access to recalculate, or unlink an obsolete reference manually.

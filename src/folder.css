@@ -1,0 +1,23 @@
+@import "./surfaces.css";
+
+#folder-goals:empty { display: none; }
+#folder-goals nt-card { display: block; margin: 0; color: var(--nt-text); }
+#folder-goals h1 {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+  font-size: var(--card-title-size); font-weight: 600; color: var(--nt-text); margin: 0;
+}
+#folder-goals h1 nt-icon { color: var(--nt-primary); }
+.folder-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  padding-block: 0 var(--space-2);
+}
+.folder-row {
+  min-width: 0; border-radius: var(--radius-small); overflow-wrap: anywhere;
+  background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.folder-heading, .folder-info { display: flex; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.folder-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-status { flex: none; }
+.folder-info { flex-wrap: wrap; margin-top: var(--space-1); color: var(--nt-text-variant); font-size: var(--caption-size); }
+.folder-info strong { color: var(--signal-text); font-weight: 600; font-size: var(--aux-size); }
