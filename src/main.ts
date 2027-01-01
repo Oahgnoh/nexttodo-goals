@@ -868,7 +868,7 @@ function draw() {
     }))));
     if (onOverview) for (const item of board?.creates ?? []) body.append(recovery(item));
     if (!records) body.append(el("p", "muted", t.loading));
-    else if (historyState) body.append(historyPage(board, historyState, nt.context.language));
+    else if (historyState) body.append(historyPage(board, historyState, nt.context.language, id => void run(() => openTask(id))));
     else body.append(active ? details(active) : overview());
   }
   const priorScroll = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop;

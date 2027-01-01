@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, goalStore } from "../src/goals.ts";
-import { dailyHistory, historyWindow, plot } from "../src/history.ts";
+import { dailyHistory, historyWindow, plot, recordPage } from "../src/history.ts";
 import { shiftDay } from "../src/periods.ts";
 import { groupLinks, taskView } from "../src/links.ts";
 
@@ -157,10 +157,28 @@ test("S16 sparse chart preserves date gaps and scales one or more counts from ze
   const points = history(board([done("a", "2028-02-26"), done("b"), done("c")])).points;
   const graph = plot(historyWindow(points, today, 7));
   assert.deepEqual([...graph.columns.keys()], [67, 200]);
-  assert.deepEqual([graph.y(0), graph.y(graph.low), graph.y(graph.high)], [76, 40, 4]);
+  assert.deepEqual([graph.height(0), graph.height(graph.low), graph.height(graph.high)], [0, 50, 100]);
+  assert.equal(graph.span, 6);
+  assert.equal(Math.round(graph.position("2028-02-26")), 67);
   const single = plot(historyWindow(points.slice(0, 1), today, "all"));
   assert.deepEqual([...single.columns.keys()], [100]);
-  assert.equal(single.y(single.high), 4);
+  assert.equal(single.height(single.high), 100);
+  assert.equal(single.position("2028-02-26"), 100);
+});
+
+test("record pages preserve every task across split days, ties and shrinking results", () => {
+  const rows = Array.from({ length: 21 }, (_, i) => done(`task${i}`, i < 5 ? today : i < 19 ? "2028-02-29" : "2028-02-01"));
+  const { points } = history(board(rows));
+  const read = i => recordPage(points, i);
+  const pages = [read(0), read(1), read(2)];
+  assert.deepEqual(pages.map(p => p.groups.map(g => [g.day, g.offset, g.rows.length, g.value])), [
+    [[today, 0, 5, 5], ["2028-02-29", 0, 3, 14]], [["2028-02-29", 3, 8, 14]],
+    [["2028-02-29", 11, 3, 14], ["2028-02-01", 0, 2, 2]],
+  ]);
+  assert.deepEqual(pages.flatMap(p => p.groups.flatMap(g => g.rows)), points.toReversed().flatMap(p => p.sources));
+  assert.equal(read(0).total, 21);
+  assert.deepEqual(read(40), pages[2]);
+  assert.deepEqual(recordPage([], 2), { index: 0, last: 0, total: 0, groups: [] });
 });
 
 test("S16 long log retains daily extrema and values outside the viewport", t => {
@@ -180,6 +198,8 @@ test("S16 long log retains daily extrema and values outside the viewport", t => 
   assert.ok(graph.columns.size <= 201 && elapsed < 3000);
   assert.equal(graph.columns.get(0).min, 1);
   assert.equal(graph.columns.get(200).max, 2);
+  assert.ok(graph.position(points[1].day) > graph.position(points[0].day));
+  assert.equal(Math.round(graph.position(points[1].day)), 0);
   assert.ok([...graph.columns.values()].every(column => column.min < column.max));
 });
 

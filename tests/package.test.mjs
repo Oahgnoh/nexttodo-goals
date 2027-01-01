@@ -81,6 +81,7 @@ async function localDays(frame) {
 }
 const dayText = async (frame, id) => ((await frame.locator(`#${id}`).textContent()) ?? "").trim();
 const dayLabel = (value, language = "zh") => formatDayLabel(value, language);
+const historyRange = (frame, value) => frame.locator(`#history-range button[data-value="${value}"]`);
 async function chooseDate(frame, id, value) {
   const [year, month, day] = value.split("-").map(Number);
   await frame.locator(`#${id}`).click();
@@ -397,21 +398,33 @@ test("task history deduplicates same-day completion points and paginates dense s
   await native(host.frame, rows);
   await click(host.frame, "open-history");
   await host.frame.locator("#history-goal select").selectOption("g");
-  await click(host.frame, "history-range-all");
-  assert.equal(await host.frame.locator("#history-days .history-day").count(), 7);
-  assert.equal(await host.frame.locator("#history-next").count(), 1);
-  await click(host.frame, "history-next");
-  await click(host.frame, "history-next");
-  await click(host.frame, "history-2028-02-10");
-  assert.equal(await host.frame.locator(".history-source").count(), 8);
-  assert.equal(await host.frame.locator("#sources-next").count(), 1);
-  assert.match(await host.frame.locator(".history-value").innerText(), /200 项/);
-  await click(host.frame, "sources-next");
-  assert.equal(await host.frame.locator(".history-source").count(), 2);
-  await host.frame.locator("#history-goal select").selectOption({ label: "全部目标" });
-  assert.equal(await host.frame.locator(".history-source").count(), 0);
-  assert.equal(await host.frame.locator(".history-day time").first().innerText(), "2028-02-29");
-  assert.ok(await host.frame.isVisible("#history-range-all[selected]"));
+  const { frame } = host;
+  await historyRange(frame, "all").click();
+  assert.equal(await frame.locator(".history-bar").count(), 20);
+  assert.deepEqual(await frame.locator(".history-stats dd").allInnerTexts(), ["200 项", "20 天", "10 项"]);
+  assert.equal(await frame.innerText(".history-pages"), "1 / 25");
+  assert.equal(await frame.locator(".history-source").count(), 8);
+  await click(frame, "history-next");
+  assert.equal(await focus(frame), "history-next");
+  assert.deepEqual(await frame.locator(".history-day time").evaluateAll(nodes => nodes.map(n => n.dateTime)), ["2028-02-29", "2028-02-28"]);
+  await click(frame, "history-next");
+  assert.equal(await frame.innerText(".history-pages"), "3 / 25");
+  await frame.locator(".history-bar").first().click();
+  assert.equal(await frame.locator(".history-day time").innerText(), dayLabel("2028-02-10"));
+  assert.equal(await frame.locator(".history-source").count(), 8);
+  assert.equal(await frame.innerText(".history-pages"), "1 / 2");
+  assert.match(await frame.innerText(".history-value"), /200 项/);
+  await click(frame, "history-next");
+  assert.equal(await frame.locator(".history-source").count(), 2);
+  assert.equal(await frame.innerText(".history-day span"), "9–10 / 10");
+  assert.equal(await focus(frame), "history-prev");
+  await frame.locator("#history-goal select").selectOption({ label: "全部目标" });
+  assert.equal(await frame.locator(".history-source").count(), 8);
+  assert.equal(await frame.innerText(".history-pages"), "1 / 25");
+  assert.equal(await frame.locator(".history-day time").first().innerText(), dayLabel("2028-02-29"));
+  assert.equal(await historyRange(frame, "all").getAttribute("aria-pressed"), "true");
+  assert.equal(await frame.locator("#history-chart").getAttribute("aria-valuenow"), "0");
+  assert.equal(await writes(frame), 0);
 });
 
 test("details and folder panels expose only task links and preserve stale-click protection", async t => {
@@ -1120,6 +1133,83 @@ test("history shows only daily task completions", async t => {
   assert.equal(await host.frame.innerText(".history-header strong"), "每日完成事项");
   assert.match(await host.frame.innerText(".history-value"), /2 项/);
   assert.equal(await host.frame.locator("#history-days .history-day").count(), 2);
+  assert.deepEqual(await host.frame.locator(".history-source .task-title").allInnerTexts(), ["原生-b", "原生-a"]);
+  assert.doesNotMatch(await host.frame.innerText(".history"), /按日明细|条来源|ID ·|最近两个记录日/);
+  assert.ok(await host.frame.isHidden("#history-explanation"));
+  await click(host.frame, "history-help");
+  assert.match(await host.frame.innerText("#history-explanation"), /活跃天数是有完成记录的天数/);
+  await click(host.frame, "history-help");
+  assert.ok(await host.frame.isHidden("#history-explanation"));
+});
+
+test("history filters the task log from the chart, opens native details and fits both themes", async t => {
+  const { page, frame } = await start(t);
+  await page.clock.setFixedTime(new Date("2028-03-01T12:00:00Z"));
+  const rows = ["2028-02-26", "2028-02-28", "2028-02-28", "2028-03-01"].map((day, i) => ({
+    ...task(`t${i}`, "done"), title: i ? `已读 ${i}` : longName, done_at: Date.parse(`${day}T0${3 + i}:00:00Z`),
+  }));
+  await seed(frame, { "goal:g": { ...normal, name: longName }, ...Object.fromEntries(rows.map(r => [`link:${r.id}`, link(r.id)])) });
+  await native(frame, rows);
+  await click(frame, "open-history");
+  await historyRange(frame, 7).click();
+  const chart = frame.locator("#history-chart");
+  const titles = () => frame.locator(".history-source .task-title").allTextContents();
+  assert.deepEqual(await titles(), ["已读 3", "已读 2", "已读 1", longName]);
+  assert.deepEqual(await frame.locator(".history-stats dd").allInnerTexts(), ["4 项", "3 天", "2 项"]);
+  assert.deepEqual(await frame.locator(".history-bar").evaluateAll(bars => bars.map(b => b.style.height)), ["50%", "100%", "50%"]);
+  await frame.locator(".history-bar").nth(1).click();
+  assert.deepEqual(await titles(), ["已读 2", "已读 1"]);
+  assert.equal(await chart.getAttribute("aria-valuetext"), "2028-02-28 · 2 项");
+  await click(frame, "history-earlier");
+  assert.deepEqual(await titles(), [longName]);
+  assert.equal(await frame.isDisabled("#history-earlier"), true);
+  for (const [width, language, dark] of [[320, "zh", false], [320, "en", true], [390, "zh", true], [1024, "en", false]]) {
+    await page.setViewportSize({ width, height: 730 });
+    await frame.evaluate(ctx => mockNt.setContext(ctx), { language, layout: width > 600 ? "wide" : "narrow", theme: { dark } });
+    assert.equal(await frame.locator(".history-day time").getAttribute("datetime"), "2028-02-26");
+    assert.equal(await historyRange(frame, 7).getAttribute("aria-pressed"), "true");
+    const layout = await frame.evaluate(() => {
+      const el = sel => document.querySelector(sel);
+      const controls = [...el("#history-range").shadowRoot.querySelectorAll("button")];
+      const boxes = [...document.querySelectorAll(".history, .history .detail-card, .history-stats, .history-header, .history-selection, .history-source, .history-tool:not([hidden])")];
+      return {
+        clipped: [...boxes, ...controls].filter(b => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > innerWidth).map(n => n.className),
+        rows: new Set(controls.map(b => b.getBoundingClientRect().top)).size,
+        size: controls.length, active: el(".history-indicator").style.height,
+        compact: el(".history-source .task-title").clientHeight <= 2 * parseFloat(getComputedStyle(el(".task-title")).lineHeight) + 1,
+        target: el(".task-open").clientHeight >= 44 && el("#history-reset").clientWidth >= 44,
+      };
+    });
+    assert.deepEqual(layout, { clipped: [], rows: 1, size: 4, active: "50%", compact: true, target: true }, `${language} ${width}`);
+  }
+  await click(frame, "history-later");
+  await chart.press("End");
+  assert.deepEqual(await titles(), ["已读 3"]);
+  assert.equal(await frame.isDisabled("#history-later"), true);
+  await chart.press("ArrowLeft");
+  assert.equal(await chart.getAttribute("aria-valuetext"), "2028-02-28 · 2 tasks");
+  await page.evaluate(() => {
+    window.openCalls = [];
+    window.addEventListener("message", ({ data }) => {
+      if (data.method === "data" || data.method === "open") window.openCalls.push([data.method, ...data.args]);
+    });
+  });
+  await click(frame, "history-task-t2");
+  await idle(frame);
+  assert.deepEqual(await page.evaluate(() => window.openCalls), [["data"], ["open", "t2"]]);
+  await click(frame, "history-reset");
+  assert.equal(await focus(frame), "history-chart");
+  assert.equal((await titles()).length, 4);
+  await chart.press("ArrowRight");
+  assert.deepEqual(await titles(), [longName]);
+  await native(frame, rows.slice(1).concat({ ...rows[0], status: "ready" }));
+  await waitText(frame, ".history-value", "3 tasks");
+  assert.equal(await chart.getAttribute("aria-valuenow"), "0");
+  assert.deepEqual(await titles(), ["已读 3", "已读 2", "已读 1"]);
+  await chart.press("End");
+  await historyRange(frame, 90).click();
+  assert.equal(await chart.getAttribute("aria-valuenow"), "0");
+  assert.equal(await writes(frame), 0);
 });
 
 test("history combines all statuses, filters by goal, refreshes sources and accepts old section links", async t => {
@@ -1143,25 +1233,29 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.equal(await select.locator("option:checked").innerText(), "全部目标");
   assert.equal(await select.locator("option").count(), 5);
   await waitText(frame, ".history-value", "3 项");
-  await click(frame, "history-range-7");
+  await historyRange(frame, 7).click();
   assert.match(await frame.innerText(".history-value"), /2 项/);
-  await click(frame, "history-2028-02-28");
-  assert.deepEqual(await frame.locator(".history-source .basis").allInnerTexts(), ["阅读计划 · ID · g", "练琴 · ID · p"]);
+  assert.equal(await frame.locator("#history-chart").count(), 0);
+  const time = new Date(rows[0].done_at).toTimeString().slice(0, 5);
+  assert.deepEqual(await frame.locator(".history-source .basis").allInnerTexts(), [`${time} · 阅读计划`, `${time} · 练琴`]);
+  assert.deepEqual(await frame.locator(".history-source button").evaluateAll(nodes => nodes.map(n => n.id)), ["history-task-g", "history-task-p"]);
   await select.selectOption("p");
-  assert.equal(await frame.locator(".history-source").count(), 0);
+  assert.equal(await frame.locator(".history-source").count(), 1);
   assert.match(await frame.innerText(".history-value"), /1 项/);
-  await click(frame, "history-2028-02-28");
+  assert.equal(await frame.innerText(".history-source .basis"), time);
   assert.doesNotMatch(await frame.innerText(".history-sources"), /原生-g/);
   await select.selectOption("r");
-  assert.ok(await frame.isVisible("#history-range-7[selected]"));
-  assert.ok(await frame.isHidden(".history-timeline-block"));
+  assert.equal(await historyRange(frame, 7).getAttribute("aria-pressed"), "true");
+  assert.ok(await frame.locator(".history-records").evaluate(n => n.hidden && !n.childElementCount));
   assert.equal(await frame.innerText(".history-empty"), "无可用记录");
-  await click(frame, "history-range-all");
+  await click(frame, "history-show-all");
+  assert.equal(await historyRange(frame, "all").getAttribute("aria-pressed"), "true");
   assert.match(await frame.innerText(".history-value"), /1 项/);
   assert.match(await frame.innerText("#history-info"), /冻结/);
   await select.selectOption({ label: "全部目标" });
   assert.match(await frame.innerText(".history-value"), /4 项/);
-  await click(frame, "history-2028-02-28");
+  await frame.locator(".history-bar").last().click();
+  assert.equal(await frame.locator(".history-day time").getAttribute("datetime"), "2028-02-28");
   await native(frame, rows.slice(1));
   await waitText(frame, ".history-value", "已核实小计");
   assert.match(await frame.innerText(".history-value"), /3 项/);
@@ -1172,7 +1266,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.equal(await frame.locator("#goal-filter").getAttribute("value"), "paused");
   await frame.evaluate(() => mockNt.setContext({ item: "c:history" }));
   await frame.waitForSelector('#history-goal[value="c"]');
-  assert.equal(await frame.locator(".history-day time").innerText(), "2028-02-20");
+  assert.equal(await frame.locator(".history-day time").innerText(), dayLabel("2028-02-20"));
   await frame.evaluate(() => mockNt.setContext({ language: "en", layout: "wide", theme: { dark: true } }));
   assert.equal(await select.inputValue(), "c");
   assert.equal(await frame.innerText(".history h1"), "Trends & history");

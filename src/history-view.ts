@@ -1,83 +1,174 @@
-import { el, focusControl, icon, ntButton, type NtSelect } from "./dom";
+import { goalAccent } from "./accent";
+import { formatDayLabel } from "./date-label";
+import { el, icon, type NtSegmented, type NtSelect } from "./dom";
+import { dailyHistory, historyWindow, plot, recordPage, type DayPoint, type WindowSize } from "./history";
 import type { Board } from "./host";
-import { dailyHistory, historyWindow, plot, type DayPoint, type WindowSize } from "./history";
 import { category } from "./overview";
+import { shiftDay } from "./periods";
 import { strings } from "./strings";
 import "./history.css";
 
 const zh = {
-  scope: "选择目标", allGoals: "全部目标", range: "时间范围", all: "全部", recent: (n: number) => `近 ${n} 天`,
-  pair: "最近两个记录日", single: "最近记录日", subtotal: "已核实小计",
-  empty: "无可用记录", incomplete: "部分来源不可用，无法确认的记录不计入。", timeline: "按日明细",
-  tasks: "每日完成事项",
-  tasksNote: "仅统计当前计入进度、仍为已完成且有完成时间的一次性事项。",
-  basis: "只标有记录的日期，不推算历史百分比。",
-  frozen: "趋势按现有来源重算，不是当时冻结的摘要。", sparse: "密集日期按列保留最高与最低值，明细列出全部记录。",
-  max: "最高", min: "最低", total: "范围合计", count: (n: number) => `${n} 项`, sources: (n: number) => `${n} 条来源`,
-  newer: "较新日期", older: "较早日期", before: "上一组来源", after: "下一组来源", detail: "来源明细",
+  scope: "选择目标", allGoals: "全部目标", range: "时间范围", all: "全部", recent: (n: number) => `${n}天`,
+  total: "完成事项", subtotal: "已核实小计", active: "活跃天数", peak: "单日最高", tasks: "每日完成事项",
+  count: (n: number) => `${n} 项`, days: (n: number) => `${n} 天`,
+  filter: "按完成日期筛选", hint: "点选柱形，查看当天记录", reset: "显示全部日期", allDays: "全部日期",
+  previous: "上一个有记录的日期", next: "下一个有记录的日期", records: "完成记录", newer: "上一页记录", older: "下一页记录",
+  info: "统计说明", note: "只统计当前计入进度、仍为已完成且有完成时间的一次性事项。活跃天数是有完成记录的天数。",
+  basis: "空白日期表示没有可核实的记录，不代表完成量为零。", sparse: "日期密集时，同一列标出最高值和最低值。",
+  frozen: "按现有记录统计，与冻结摘要可能不同。", incomplete: "部分记录无法核实，未计入统计。",
+  empty: "无可用记录", showAll: "查看全部时间", start: "完成关联的一次性事项后，记录会显示在这里。",
 };
 const en: typeof zh = {
-  scope: "Select a goal", allGoals: "All goals", range: "Date range", all: "All", recent: n => `${n} days`,
-  pair: "Last two recorded days", single: "Last recorded day", subtotal: "Verified subtotal",
-  empty: "No records available", incomplete: "Some sources are unavailable. Unverified records are excluded.", timeline: "Daily timeline",
-  tasks: "Tasks completed per day",
-  tasksNote: "Only currently counted one-off tasks still done with a known completion time.",
-  basis: "Only recorded days are plotted. Historical percentages are not estimated.",
-  frozen: "Rebuilt from available records, separate from the frozen snapshot.", sparse: "Dense dates show column highs and lows. All records are listed below.",
-  max: "High", min: "Low", total: "Range total", count: n => `${n} task${n === 1 ? "" : "s"}`, sources: n => `${n} source${n === 1 ? "" : "s"}`,
-  newer: "Newer dates", older: "Older dates", before: "Previous sources", after: "Next sources", detail: "Source details",
+  scope: "Select a goal", allGoals: "All goals", range: "Date range", all: "All", recent: n => `${n}d`,
+  total: "Completed", subtotal: "Verified subtotal", active: "Active days", peak: "Daily high", tasks: "Tasks per day",
+  count: n => `${n} task${n === 1 ? "" : "s"}`, days: n => `${n} day${n === 1 ? "" : "s"}`,
+  filter: "Filter by completion date", hint: "Select a bar to see that day’s tasks", reset: "Show all dates", allDays: "All dates",
+  previous: "Previous active day", next: "Next active day", records: "Completed tasks", newer: "Previous page", older: "Next page",
+  info: "How it works", note: "Only counted one-off tasks that are still done and have a completion time are included. Active days have at least one completion.",
+  basis: "Gaps mean no verified records, not zero completions.", sparse: "For dense dates, each column marks its high and low.",
+  frozen: "Current records may differ from the frozen snapshot.", incomplete: "Some records could not be verified and are excluded.",
+  empty: "No records available", showAll: "View all time", start: "Complete a linked one-off task to see it here.",
 };
 
-type State = { goalId: string; range: WindowSize; page: number; day: string; sourcePage: number };
+type Language = keyof typeof strings;
+type State = { goalId: string; range: WindowSize; page: number; day: string; info: boolean };
 // Stored goal IDs cannot contain a colon, including goals named “All”.
 const allGoals = ":all";
-export const newHistory = (goalId = allGoals, range: WindowSize = 30): State => ({ goalId, range, page: 0, day: "", sourcePage: 0 });
-const pageSize = 7, sourceSize = 8;
+const windows = [7, 30, 90, "all"] as const;
+export const newHistory = (goalId = allGoals, range: WindowSize = 30): State => ({ goalId, range, page: 0, day: "", info: false });
 
-function button(id: string, text: string, click: () => void) {
-  const node = document.createElement("button");
-  node.textContent = text;
+function rise(node: HTMLElement) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  node.classList.add("rise");
+  node.addEventListener("animationend", () => node.classList.remove("rise"), { once: true });
+}
+
+function tool(id: string, symbol: string, label: string, click: () => void) {
+  const node = el("button", "history-tool", icon(symbol)) as HTMLButtonElement;
   node.id = id;
+  node.title = label;
+  node.setAttribute("aria-label", label);
   node.onclick = click;
   return node;
 }
 
-function graph(view: ReturnType<typeof historyWindow>, t: typeof zh) {
-  const { low, high, columns, y } = plot(view);
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "-4 0 208 80");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("aria-hidden", "true");
-  function stroke(d: string, cls: string) {
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("class", cls);
-    path.setAttribute("d", d);
-    svg.append(path);
+function metric(label: string, count: string, cls = "") {
+  const [number, unit] = count.split(" ");
+  return el("div", cls, el("dt", "", label), el("dd", "", number, " ", el("span", "", unit)));
+}
+
+// Keep each bar on its calendar date, not its index among recorded days. The
+// slider walks the original days so dense columns remain individually usable.
+function graph(view: ReturnType<typeof historyWindow>, scale: ReturnType<typeof plot>, t: typeof zh,
+  day: string, select: (day: string) => void) {
+  const { visible: days, from, to } = view;
+  const { columns, span, position, high, height } = scale;
+  const canvas = el("div", "history-canvas");
+  const bars = el("div", "history-bars");
+  const chart = el("figure", "history-plot", canvas);
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  const label = (date: string) => sameYear ? `${+date.slice(5, 7)}/${+date.slice(8)}` : date;
+  const axis = el("figcaption", "history-axis");
+  if (span === 0) axis.append(el("span", "", from));
+  else {
+    axis.append(el("span", "", label(from)));
+    if (span > 1 && sameYear) axis.append(el("span", "", label(shiftDay(from, Math.round(span / 2)))));
+    axis.append(el("span", "", label(to)));
   }
-  stroke("M0 4H200 M0 40H200 M0 76H200", "history-grid");
-  let marks = "", stems = "";
+  chart.append(axis);
+  for (const n of high > 1 ? [high, Math.floor(high / 2), 0] : [high, 0]) {
+    const tick = el("div", "history-tick", el("span", "", String(n)));
+    tick.style.bottom = `${height(n)}%`;
+    canvas.append(tick);
+  }
+  chart.style.setProperty("--digits", String(String(high).length));
+  const positions = days.map(point => position(point.day));
+  let spacing = 32;
+  for (let i = 1; i < positions.length; i++) spacing = Math.min(spacing, positions[i] - positions[i - 1]);
+  bars.style.setProperty("--column", `${spacing * .35}%`);
   for (const [x, { min, max }] of columns) {
-    stems += `M${x} 76V${y(max)}`;
-    marks += `M${x} ${y(max)}v0.01`;
-    if (min !== max) marks += `M${x} ${y(min)}v0.01`;
+    const bar = el("span", "history-bar");
+    bar.style.left = `${x / 2}%`;
+    bar.style.height = `${height(max)}%`;
+    if (min !== max) {
+      const mark = el("span", "history-low");
+      mark.style.bottom = `${100 * min / max}%`;
+      bar.append(mark);
+    }
+    bars.append(bar);
   }
-  stroke(stems, "history-bars");
-  stroke(marks, "history-dots");
-  const figure = el("figure", "history-plot", el("div", "pair", `${t.max} ${high}`, el("span", "", `${t.min} ${low}`)), svg,
-    el("figcaption", "pair", el("span", "", view.from), el("span", "", view.to)));
-  return { figure, sparse: columns.size < view.visible.length };
+  canvas.append(bars);
+  if (days.length === 1) {
+    chart.setAttribute("aria-label", `${days[0].day} · ${t.count(days[0].value)}`);
+    return chart;
+  }
+
+  const indicator = el("span", "history-indicator");
+  bars.append(indicator);
+  const status = el("span", "history-readout");
+  status.setAttribute("role", "status");
+  let index = days.findIndex(point => point.day === day);
+  const prev = tool("history-earlier", "chevron-left", t.previous, () => pick(index - 1));
+  const next = tool("history-later", "chevron-right", t.next, () => pick(index + 1));
+  const clear = tool("history-reset", "x", t.reset, () => pick(-1));
+  const controls = el("div", "history-selection", prev, status, next, clear);
+  chart.append(controls);
+  canvas.id = "history-chart";
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "slider");
+  canvas.setAttribute("aria-label", t.filter);
+  canvas.setAttribute("aria-controls", "history-days");
+  canvas.setAttribute("aria-valuemin", "0");
+  canvas.setAttribute("aria-valuemax", String(days.length));
+  function update() {
+    const point = days[index];
+    const text = point ? `${point.day} · ${t.count(point.value)}` : t.allDays;
+    canvas.setAttribute("aria-valuenow", String(index + 1));
+    canvas.setAttribute("aria-valuetext", text);
+    status.textContent = point ? `${label(point.day)} · ${t.count(point.value)}` : t.hint;
+    indicator.hidden = prev.hidden = next.hidden = clear.hidden = !point;
+    if (point) {
+      indicator.style.left = `${Math.round(positions[index]) / 2}%`;
+      indicator.style.height = `${height(point.value)}%`;
+    }
+    prev.disabled = index === 0;
+    next.disabled = index === days.length - 1;
+    controls.classList.toggle("filtered", !!point);
+  }
+  function pick(i: number) {
+    if (i === index || i < -1 || i >= days.length) return;
+    index = i;
+    update();
+    select(days[i]?.day ?? "");
+    if (i < 0 || !controls.contains(document.activeElement)) canvas.focus({ preventScroll: true });
+  }
+  canvas.onclick = event => {
+    const rect = bars.getBoundingClientRect();
+    const at = (event.clientX - rect.left) * 200 / rect.width;
+    let closest = 0;
+    for (let i = 1; i < positions.length; i++) {
+      if (Math.abs(positions[i] - at) < Math.abs(positions[closest] - at)) closest = i;
+    }
+    if (Math.abs(positions[closest] - at) * rect.width / 200 <= Math.max(16, rect.width * spacing / 400)) {
+      pick(closest === index ? -1 : closest);
+    }
+  };
+  canvas.onkeydown = event => {
+    switch (event.key) {
+      case "ArrowRight": case "ArrowUp": pick(index + 1); break;
+      case "ArrowLeft": case "ArrowDown": pick(index < 0 ? days.length - 1 : index - 1); break;
+      case "Home": case "Escape": pick(-1); break;
+      case "End": pick(days.length - 1); break;
+      default: return;
+    }
+    event.preventDefault();
+  };
+  update();
+  return chart;
 }
 
-function recentChange(points: DayPoint[], t: typeof zh) {
-  const last = points.at(-1)!, previous = points.at(-2);
-  const dates = previous ? `${previous.day} → ${last.day}` : last.day;
-  const row = el("p", "history-change", el("span", "", `${previous ? t.pair : t.single} · ${dates}`));
-  if (previous) row.append(el("strong", "", `${previous.value} → ${t.count(last.value)}`));
-  return row;
-}
-
-export function historyPage(board: Board, state: State, language: keyof typeof strings) {
+export function historyPage(board: Board, state: State, language: Language, openTask: (id: string) => void) {
   const t = language === "zh" ? zh : en;
   const labels = strings[language];
   const goals = new Map(board.goals.map(goal => [goal.id, goal]));
@@ -88,15 +179,18 @@ export function historyPage(board: Board, state: State, language: keyof typeof s
   scope.append(new Option(t.allGoals, allGoals));
   for (const goal of goals.values()) scope.append(new Option(`${goal.name} · ${labels[category(goal)]}`, goal.id));
   scope.value = state.goalId;
+  const ranges = el("nt-segmented", "history-ranges") as NtSegmented;
+  ranges.id = "history-range";
+  ranges.setAttribute("aria-label", t.range);
+  for (const n of windows) ranges.append(new Option(n === "all" ? t.all : t.recent(n), String(n)));
+  ranges.value = String(state.range);
   const title = el("h1", "card-title", icon("chart-column"), el("span", "", labels.history));
-  const card = el("section", "detail-card", el("div", "card-head", title, scope));
-  card.id = "history-card";
   const body = el("div", "history-body");
   body.id = "history-body";
-  body.tabIndex = -1;
-  card.append(body);
-  const timelineBlock = el("section", "detail-card history-timeline-block");
-  const page = el("section", "detail history", card, timelineBlock);
+  const card = el("section", "detail-card", el("div", "card-head", title, scope), ranges, body);
+  card.id = "history-card";
+  const records = el("section", "detail-card history-records");
+  const page = el("section", "detail history", card, records);
   let data: ReturnType<typeof dailyHistory> | undefined;
   scope.onchange = () => {
     if (scope.value === state.goalId || (scope.value !== allGoals && !goals.has(scope.value))) return;
@@ -104,109 +198,120 @@ export function historyPage(board: Board, state: State, language: keyof typeof s
     data = undefined;
     render();
     rise(body);
-    if (!timelineBlock.hidden) rise(timelineBlock);
+  };
+  ranges.onchange = () => {
+    const range = windows.find(n => String(n) === ranges.value);
+    if (range === undefined || range === state.range) return;
+    Object.assign(state, { range, day: "", page: 0 });
+    render();
+    rise(body);
   };
 
-  function rise(node: Element | null) {
-    if (!node || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    node.classList.add("rise");
-    node.addEventListener("animationend", () => node.classList.remove("rise"), { once: true });
-  }
-  function change(patch: Partial<State>, focus: string) {
-    Object.assign(state, patch);
-    render();
-    if (patch.range !== undefined) rise(body.querySelector(".history-plot"));
-    else if (patch.page !== undefined) rise(timelineBlock.querySelector(".history-timeline"));
-    else rise(timelineBlock.querySelector(".history-sources"));
-    const control = document.getElementById(focus) ?? body;
-    focusControl(control);
-    control.scrollIntoView({ block: "nearest" });
-  }
-  function pages(index: number, last: number, sources: boolean, go: (i: number) => void) {
-    const prefix = sources ? "sources" : "history";
-    const prev = ntButton("text", sources ? t.before : t.newer);
-    const next = ntButton("text", sources ? t.after : t.older);
-    prev.id = `${prefix}-prev`;
-    next.id = `${prefix}-next`;
-    prev.onclick = () => { if (index > 0) go(index - 1); };
-    next.onclick = () => { if (index < last) go(index + 1); };
-    prev.toggleAttribute("disabled", index === 0);
-    next.toggleAttribute("disabled", index === last);
-    return el("div", "history-pages", prev, el("span", "basis", `${index + 1} / ${last + 1}`), next);
-  }
-  function timeline({ day, value, sources }: DayPoint) {
-    const id = `history-${day}`, open = state.day === day;
-    const row = button(id, "", () => change({ day: open ? "" : day, sourcePage: 0 }, id));
-    row.className = "history-day";
-    row.setAttribute("aria-expanded", String(open));
-    const when = el("time", "", day);
-    when.setAttribute("datetime", day);
-    const count = t.sources(sources.length);
-    const label = t.count(value);
-    row.append(el("span", "", when, el("span", "basis", count)), el("span", "history-number", label), icon(open ? "chevron-up" : "chevron-down"));
-    const item = el("li", "", row);
-    if (open) {
-      const last = Math.ceil(sources.length / sourceSize) - 1;
-      state.sourcePage = Math.min(last, state.sourcePage);
-      const start = state.sourcePage * sourceSize;
-      const list = el("ol", "history-sources");
-      list.setAttribute("aria-label", t.detail);
-      for (const source of sources.slice(start, start + sourceSize)) {
-        const owner = state.goalId === allGoals ? `${source.goalName} · ` : "";
-        list.append(el("li", "history-source", `${source.time} · ${source.title}`, el("span", "basis", `${owner}ID · ${source.id}`)));
-      }
-      item.append(list);
-      if (last) item.append(pages(state.sourcePage, last, true, sourcePage => change({ sourcePage }, id)));
+  function showRecords(days: DayPoint[]) {
+    const { groups, index, last } = recordPage(days, state.page);
+    state.page = index;
+    const head = el("div", "card-head", el("h2", "card-title", icon("list"), t.records));
+    if (last) {
+      const move = (to: number) => {
+        state.page = to;
+        showRecords(days);
+        const forward = to === 0 || (to > index && to < last);
+        const target = records.querySelector<HTMLElement>(forward ? "#history-next" : "#history-prev")!;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "nearest" });
+      };
+      const prev = tool("history-prev", "chevron-left", t.newer, () => move(index - 1));
+      const next = tool("history-next", "chevron-right", t.older, () => move(index + 1));
+      prev.disabled = index === 0;
+      next.disabled = index === last;
+      const counter = el("span", "", `${index + 1} / ${last + 1}`);
+      counter.setAttribute("role", "status");
+      head.append(el("div", "history-pages", prev, counter, next));
     }
-    return item;
-  }
-  function render() {
-    body.replaceChildren();
-    timelineBlock.replaceChildren();
-    const goal = goals.get(state.goalId);
-    const info = el("div", "history-info");
-    info.id = "history-info";
-    const ranges = el("div", "history-ranges");
-    ranges.setAttribute("role", "group");
-    ranges.setAttribute("aria-label", t.range);
-    for (const range of [7, 30, 90, "all"] as const) {
-      const id = `history-range-${range}`;
-      const option = el("nt-chip", "", range === "all" ? t.all : t.recent(range));
-      option.id = id;
-      option.onclick = () => change({ range, page: 0, day: "" }, id);
-      option.toggleAttribute("selected", range === state.range);
-      ranges.append(option);
-    }
-    body.append(ranges);
-    data ??= dailyHistory(goal ?? board.goals, board);
-    const view = historyWindow(data.points, board.clock.day, state.range);
-    const header = el("div", "history-header", el("strong", "", t.tasks));
-    header.setAttribute("role", "status");
-    body.append(header);
-    if (data.incomplete) body.append(el("p", "basis", t.incomplete));
-    const days = view.visible;
-    timelineBlock.hidden = !days.length;
-    if (days.length) {
-      const amount = days.reduce((total, p) => total + p.value, 0);
-      header.append(el("span", "history-value", el("span", "basis", data.incomplete ? t.subtotal : t.total), t.count(amount)));
-      const { figure, sparse } = graph(view, t);
-      body.append(figure, recentChange(days, t));
-      if (sparse) info.append(el("p", "basis", t.sparse));
-    } else header.append(el("span", "history-empty", t.empty));
-    if (goal?.summary) info.append(el("p", "basis", t.frozen));
-    info.append(el("p", "basis", t.tasksNote, " ", t.basis));
-    body.append(info);
-    if (!days.length) return;
-    const last = Math.ceil(days.length / pageSize) - 1;
-    state.page = Math.min(state.page, last);
-    const end = days.length - state.page * pageSize;
-    const list = el("ol", "history-timeline");
-    for (let i = end - 1; i >= Math.max(0, end - pageSize); i--) list.append(timeline(days[i]));
     const dates = el("div", "history-days");
     dates.id = "history-days";
-    dates.append(list);
-    if (last) dates.append(pages(state.page, last, false, page => change({ page, day: "" }, `history-${days[days.length - page * pageSize - 1].day}`)));
-    timelineBlock.append(el("h2", "card-title", icon("list"), t.timeline), dates);
+    for (const { day, rows, offset, value } of groups) {
+      const time = el("time", "", formatDayLabel(day, language));
+      time.setAttribute("datetime", day);
+      const count = rows.length === value ? t.count(value) : `${offset + 1}–${offset + rows.length} / ${value}`;
+      const heading = el("h3", "history-day", time, el("span", "", count));
+      const list = el("ol", "history-sources");
+      for (const source of rows) {
+        const meta = state.goalId === allGoals ? `${source.time} · ${source.goalName}` : source.time;
+        const copy = el("span", "task-copy", el("span", "task-title", source.title), el("span", "basis", meta));
+        const open = el("button", "task-open", el("span", "history-check", icon("check")), copy, icon("chevron-right"));
+        open.id = `history-task-${source.id}`;
+        open.title = labels.openTask;
+        open.onclick = () => openTask(source.id);
+        list.append(el("li", "history-source", open));
+      }
+      dates.append(heading, list);
+    }
+    records.replaceChildren(head, dates);
+    rise(dates);
+  }
+
+  function render() {
+    body.replaceChildren();
+    records.replaceChildren();
+    const goal = goals.get(state.goalId);
+    page.style.setProperty("--goal-accent", goalAccent(goal));
+    data ??= dailyHistory(goal ?? board.goals, board);
+    const view = historyWindow(data.points, board.clock.day, state.range);
+    const days = view.visible;
+    const selected = days.length > 1 && days.find(p => p.day === state.day);
+    if (state.day && !selected) { state.day = ""; state.page = 0; }
+    records.hidden = !days.length;
+    const scale = days.length ? plot(view) : undefined;
+    if (scale) {
+      const total = days.reduce((sum, p) => sum + p.value, 0);
+      const stats = el("dl", "history-stats", metric(data.incomplete ? t.subtotal : t.total, t.count(total), "history-value"),
+        metric(t.active, t.days(days.length)), metric(t.peak, t.count(scale.high)));
+      stats.setAttribute("aria-live", "polite");
+      body.append(stats);
+    }
+    if (data.incomplete) body.append(el("p", "history-warning", icon("triangle-alert"), t.incomplete));
+    const info = el("div", "history-info");
+    info.id = "history-info";
+    const note = el("div", "history-explanation", el("p", "", t.note), el("p", "", t.basis));
+    note.id = "history-explanation";
+    if (scale && scale.columns.size < days.length) note.append(el("p", "", t.sparse));
+    const toggle = el("button", "history-help", t.info, icon("chevron-down"));
+    toggle.id = "history-help";
+    toggle.setAttribute("aria-controls", note.id);
+    function explain(open: boolean) {
+      state.info = open;
+      toggle.setAttribute("aria-expanded", String(open));
+      note.hidden = !open;
+    }
+    toggle.onclick = () => explain(!state.info);
+    explain(state.info);
+    info.append(el("div", "history-header", el("strong", "", t.tasks), toggle), note);
+    if (goal?.summary) info.append(el("p", "history-frozen", t.frozen));
+    body.append(info);
+    if (scale) {
+      body.append(graph(view, scale, t, state.day, day => {
+        state.day = day;
+        state.page = 0;
+        showRecords(day ? days.filter(p => p.day === day) : days);
+      }));
+      showRecords(selected ? [selected] : days);
+    } else {
+      const empty = el("div", "history-placeholder", el("strong", "history-empty", t.empty));
+      empty.setAttribute("role", "status");
+      if (data.points.length) {
+        const all = el("button", "row-action", t.showAll, icon("chevron-right"));
+        all.id = "history-show-all";
+        all.onclick = () => {
+          ranges.value = "all";
+          ranges.dispatchEvent(new Event("change"));
+          body.tabIndex = -1;
+          body.focus({ preventScroll: true });
+        };
+        empty.append(all);
+      } else if (!data.incomplete) empty.append(el("p", "", t.start));
+      body.append(empty);
+    }
   }
   render();
   return page;

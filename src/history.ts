@@ -57,14 +57,15 @@ export function historyWindow(points: DayPoint[], today: string, range: WindowSi
 }
 
 // At most two observed values per screen column, preserving both extrema.
-// Gaps stay empty. The text timeline below the chart never loses a day.
+// Keep the original day positions for hit testing even when columns merge.
 export function plot(window: ReturnType<typeof historyWindow>) {
   const { from, to, visible } = window;
   const start = ordinal(from), span = ordinal(to) - start;
+  const position = (day: string) => span ? (ordinal(day) - start) * 200 / span : 100;
   let low = visible[0].value, high = low;
   const columns = new Map<number, { min: number; max: number }>();
   for (const { day, value } of visible) {
-    const x = span ? Math.round((ordinal(day) - start) * 200 / span) : 100;
+    const x = Math.round(position(day));
     const column = columns.get(x) ?? { min: value, max: value };
     column.min = Math.min(column.min, value);
     column.max = Math.max(column.max, value);
@@ -72,6 +73,25 @@ export function plot(window: ReturnType<typeof historyWindow>) {
     low = Math.min(low, value);
     high = Math.max(high, value);
   }
-  const y = (value: number) => 76 - 72 * (value / high);
-  return { low, high, columns, y };
+  const height = (value: number) => 100 * value / high;
+  return { low, high, columns, height, span, position };
+}
+
+// One pager across dates, including a day that straddles a page boundary.
+// Slice only the visible tasks, without making another copy of the full log.
+export function recordPage(days: DayPoint[], page: number, size = 8) {
+  const total = days.reduce((sum, day) => sum + day.value, 0);
+  const last = Math.max(0, Math.ceil(total / size) - 1);
+  const index = Math.min(page, last);
+  const groups = [];
+  let skip = index * size, remaining = size;
+  for (let i = days.length - 1; i >= 0 && remaining; i--) {
+    const { day, sources, value } = days[i];
+    if (skip >= value) { skip -= value; continue; }
+    const rows = sources.slice(skip, skip + remaining);
+    groups.push({ day, rows, offset: skip, value });
+    remaining -= rows.length;
+    skip = 0;
+  }
+  return { index, last, total, groups };
 }

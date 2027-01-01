@@ -22,7 +22,9 @@ Open a goal to see a tinted header card in the goal colour with an icon watermar
 
 Choose the chart button to the right of the status switch on the overview to open Trends & history. All goals includes paused, completed and archived goals regardless of the overview filter or search. Select a single goal at the top to see just its history. Use Back to return to your place in the list.
 
-Select 7, 30 or 90 days including today, or All. Switching goals keeps the date range. Only recorded dates are plotted. Gaps are not zeroes. Select a date in the daily timeline to inspect its tasks. In All goals, each task also shows its goal. Both dates and individual records are paginated.
+Select 7, 30 or 90 days including today, or All. Switching goals keeps the date range. The summary shows tasks completed, days with completions and the highest daily count. Bars follow calendar dates. Gaps are not zeroes. Select How it works for counting rules.
+
+Completed tasks appear newest first, with titles and completion times. All goals also shows each task’s goal. Select a task to open it in NextTodo. When several dates have records, select a bar to filter the list, use the arrows to move between active days, or select × to show all dates again. Page through longer lists at the top right of the card.
 
 - One-time tasks need a current counted link, done status and a known completion time. Dates use the current time zone.
 - If a goal has incomplete links or tasks outside your access, the entire goal is omitted. Any remaining records are shown as a verified subtotal.
@@ -66,7 +68,7 @@ A centered host segmented control, the same one the Countdown community plugin u
 
 Cards share the host radius, surface and soft edge shadow. Regular cards show completed and total task counts beside the percentage. The bar tracks overall progress. Completed and archived goals retain their snapshots. The card highlights one key status; open it for the full details.
 
-Pages use the same light motion as the Countdown community plugin: lists slide in from the switch direction, goal details slide in from the right and the list slides back on return; details menus, trend changes, expanded source rows, dialog fields and panel content also fade or lift in briefly. These animations turn off when reduced motion is requested.
+Pages use the same light motion as the Countdown community plugin: lists slide in from the switch direction, goal details slide in from the right and the list slides back on return; details menus, trend changes, completed tasks, dialog fields and panel content also fade or lift in briefly. These animations turn off when reduced motion is requested.
 
 Goal cards and details show a waiting reason when a goal cannot move forward directly, such as prerequisites, a future start time, completion to confirm or no task ready. Only visible prerequisites are named. Completing or undoing a prerequisite updates the message as NextTodo changes task status. NextTodo determines what counts as ready; tasks assigned only to others, read-only, paused or archived do not.
 
