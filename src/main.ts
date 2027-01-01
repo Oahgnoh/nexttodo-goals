@@ -536,8 +536,14 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   }
   const fig = el("div", "detail-hero-fig", el("span", "detail-hero-label", t.tasks), figure);
   if (numeric) fig.append(track(score.percent!));
-  const when = goal.due ?? goal.start;
-  if (when) fig.append(el("div", "detail-hero-extra", icon("calendar"), day(when)));
+  if (goal.start || goal.due) {
+    const dates = el("div", "detail-hero-dates");
+    for (const [label, value] of [[t.start, goal.start], [t.due, goal.due]] as const) {
+      if (!value) continue;
+      dates.append(el("div", "detail-hero-date", el("span", "detail-hero-date-label", label), day(value)));
+    }
+    fig.append(dates);
+  }
   hero.append(watermark, top, fig, more);
   return hero;
 }
@@ -676,13 +682,6 @@ function details(goal: Goal) {
   info.id = "detail-info";
   info.tabIndex = -1;
   if (health) showHealth(healthText, guidance, info, goal, health);
-  if (goal.start || goal.due) {
-    const facts = el("dl", "facts");
-    for (const [label, value] of [[t.start, goal.start], [t.due, goal.due]] as const) {
-      if (value) facts.append(el("div", "fact", el("dt", "muted", label), el("dd", "", day(value))));
-    }
-    info.append(facts);
-  }
   if (goal.description) info.append(el("div", "notes", el("h3", "muted", t.description), el("p", "", goal.description)));
 
   if (guidance.childElementCount) panel.insertBefore(guidance, panel.querySelector(":scope > .primary"));
@@ -787,7 +786,7 @@ function openGoal(goal: Goal, section?: string) {
   // Recovery and access warnings take precedence over a requested section.
   if (!section || main.querySelector(".alert, .recovery")) return;
   if (section === "links") locate("linked-tasks");
-  if (section === "info") locate("detail-info");
+  if (section === "info") locate(document.getElementById("detail-info") ? "detail-info" : "goal-title");
   if (section === "history") locate("history-body");
 }
 

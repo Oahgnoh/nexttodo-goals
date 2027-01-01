@@ -531,6 +531,60 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
 
+test("goal details keep start and due dates inside the hero instead of a separate date card", async t => {
+  const host = await start(t);
+  await host.page.setViewportSize({ width: 320, height: 640 });
+  const dated = createGoal("g", { name: "阅读计划", description: "",
+    start: "2027-01-01", due: "2027-12-31", icon: "book", color: "purple" }, 100);
+  await seed(host.frame, { "goal:g": dated });
+  await host.frame.waitForSelector("#goal-g");
+  await click(host.frame, "goal-g");
+  await host.frame.waitForSelector(".detail-hero-dates");
+  await host.frame.waitForFunction(() => [...document.querySelectorAll(".detail-hero-date time")]
+    .some(node => node.textContent === "2027年12月31日"));
+  const layout = await host.frame.evaluate(() => {
+    const hero = document.querySelector(".detail-hero").getBoundingClientRect();
+    return {
+      dates: [...document.querySelectorAll(".detail-hero-date")].map(node => {
+        const time = node.querySelector("time");
+        return {
+          label: node.querySelector(".detail-hero-date-label").textContent,
+          value: time.textContent,
+          inside: node.getBoundingClientRect().bottom <= hero.bottom && node.getBoundingClientRect().right <= hero.right,
+          oneLine: time.getBoundingClientRect().height < 22,
+        };
+      }),
+      facts: document.querySelectorAll(".facts, .fact").length,
+      info: !!document.querySelector("#detail-info"),
+      overflow: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+  assert.deepEqual(layout.dates, [
+    { label: "开始日期", value: "2027年1月1日", inside: true, oneLine: true },
+    { label: "截止日期", value: "2027年12月31日", inside: true, oneLine: true },
+  ]);
+  assert.equal(layout.facts, 0);
+  assert.equal(layout.info, false);
+  assert.equal(layout.overflow, false);
+
+  // Notes keep their own card below the hero, without repeating the dates.
+  const noted = createGoal("n", { name: "半程马拉松", description: "每周跑三次",
+    start: "2027-02-01", due: "2027-06-30", icon: null, color: null }, 101);
+  await seed(host.frame, { "goal:n": noted });
+  await waitText(host.frame, "#goal-n", "半程马拉松");
+  await click(host.frame, "goal-n");
+  await host.frame.waitForSelector(".detail-hero-dates");
+  assert.equal(await host.frame.locator("#detail-info .notes p").innerText(), "每周跑三次");
+  assert.equal(await host.frame.locator("#detail-info .facts, #detail-info .fact").count(), 0);
+  assert.match(await host.frame.locator("#detail-info").innerText(), /说明/);
+
+  await host.frame.evaluate(() => mockNt.setContext({ language: "en" }));
+  await host.frame.waitForFunction(() => document.querySelector(".detail-hero-date-label")?.textContent === "Start date");
+  assert.deepEqual(await host.frame.evaluate(() => [...document.querySelectorAll(".detail-hero-date")].map(node =>
+    [node.querySelector(".detail-hero-date-label").textContent, node.querySelector("time").textContent])),
+  [["Start date", "Feb 1, 2027"], ["Due date", "Jun 30, 2027"]]);
+});
+
 test("detail floats add task and the community menu and dialogs share the sheet layout", async t => {
   const host = await start(t);
   await host.page.setViewportSize({ width: 390, height: 844 });
