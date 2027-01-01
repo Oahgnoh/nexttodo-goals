@@ -33,7 +33,7 @@
         </button>
       </div>
       <div id="create-fields" class="fields">
-        <div class="field-row is-static">
+        <div class="field-row switch-row" id="goal-dates-row">
           <span class="field-main" id="goal-dates-label">
             <span class="field-icon"><nt-icon name="calendar" size="20" aria-hidden="true"></nt-icon></span>
             <span class="field-label" data-text="useGoalDates"></span>
@@ -57,6 +57,7 @@
           <nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon>
         </button>
       </div>
+      <p id="goal-dates-hint" class="group-note field-hint" data-text="goalDatesUnset" hidden></p>
       <p id="create-help" class="group-note" data-text="nativeHelp"></p>
       <p id="create-error" class="form-error" role="alert" hidden></p>
       <footer class="dialog-actions">

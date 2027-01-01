@@ -23,6 +23,8 @@ const due = document.querySelector<HTMLElement>("#task-due")!;
 const pickStart = document.querySelector<HTMLButtonElement>("#pick-start")!;
 const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
 const goalDatesSwitch = document.querySelector<HTMLElement & { checked: boolean }>("#use-goal-dates")!;
+const goalDatesRow = document.querySelector<HTMLElement>("#goal-dates-row")!;
+const goalDatesHint = document.querySelector<HTMLElement>("#goal-dates-hint")!;
 const submitButton = document.querySelector<HTMLElement>("#create-submit")!;
 const cancelButton = document.querySelector<HTMLElement>("#create-cancel")!;
 const error = document.querySelector<HTMLElement>("#create-error")!;
@@ -92,7 +94,9 @@ function render() {
   folderFields.classList.toggle("has-folder", !atRoot);
   goalDatesSwitch.checked = useGoalDates;
   goalDatesSwitch.setAttribute("aria-label", t.useGoalDates);
-  const usingGoal = useGoalDates && !!destination && goalDatesAvailable();
+  const available = goalDatesAvailable();
+  goalDatesHint.hidden = loading || blocked || available;
+  const usingGoal = useGoalDates && available;
   const shownStart = usingGoal ? destination!.start! : startDay;
   const shownDue = usingGoal ? destination!.due! : dueDay;
   start.textContent = shownStart ? formatDayLabel(shownStart, language) : "";
@@ -107,7 +111,7 @@ function render() {
   submitButton.hidden = saved || loading || blocked;
   const busy = submitting || saved || blocked || loading;
   for (const node of [submitButton, pickFolder, clearFolder, title, goalDatesSwitch]) {
-    node.toggleAttribute("disabled", busy || (node === goalDatesSwitch && !goalDatesAvailable()));
+    node.toggleAttribute("disabled", busy || (node === goalDatesSwitch && !available));
   }
   for (const node of [pickStart, pickDue]) {
     node.toggleAttribute("disabled", busy || locked);
@@ -237,15 +241,20 @@ function chooseDate(which: "start" | "due") {
   });
 }
 
-function toggleGoalDates() {
-  const wanted = goalDatesSwitch.checked;
-  if (wanted === useGoalDates) return;
-  if (wanted && (submitting || saved || blocked || loading || !goalDatesAvailable())) {
+// One path for every way the switch can flip: the host switch's own change,
+// a plain click after it toggled (some hosts may not dispatch change), or a
+// tap anywhere on the row, which is the comfortable target on a phone.
+function setGoalDates(next: boolean) {
+  if (next === useGoalDates) {
+    goalDatesSwitch.checked = useGoalDates;
+    return;
+  }
+  if (next && (submitting || saved || blocked || loading || !goalDatesAvailable())) {
     goalDatesSwitch.checked = useGoalDates;
     return;
   }
   clearIssue();
-  useGoalDates = wanted;
+  useGoalDates = next;
   render();
 }
 
@@ -318,7 +327,12 @@ pickFolder.onclick = () => void chooseFolder();
 clearFolder.onclick = clearFolderChoice;
 pickStart.onclick = () => chooseDate("start");
 pickDue.onclick = () => chooseDate("due");
-goalDatesSwitch.addEventListener("change", toggleGoalDates);
+goalDatesSwitch.addEventListener("change", () => setGoalDates(goalDatesSwitch.checked));
+goalDatesSwitch.addEventListener("click", () => setGoalDates(goalDatesSwitch.checked));
+goalDatesRow.addEventListener("click", event => {
+  if (event.target === goalDatesSwitch || event.composedPath().includes(goalDatesSwitch)) return;
+  setGoalDates(!useGoalDates);
+});
 submitButton.onclick = () => void submit();
 cancelButton.onclick = () => { if (!submitting) void ui.close(saved ? true : null); };
 main.addEventListener("keydown", event => {

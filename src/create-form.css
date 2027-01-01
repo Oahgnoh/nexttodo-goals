@@ -28,3 +28,9 @@
 #folder-fields .field-value { flex: 1 1 auto; min-width: 0; max-width: none; text-align: end; }
 #folder-fields.has-folder .field-value { margin-inline-end: 48px; }
 #create-help { margin-inline: 2px; }
+/* The switch row is a real toggle target as a whole, like a settings row:
+   the label and the empty space beside the host switch both flip it. */
+.field-row.switch-row { cursor: pointer; }
+@media (hover: hover) { .field-row.switch-row:hover::after { opacity: 1; } }
+.field-row.switch-row:has(nt-switch[disabled]) { cursor: default; }
+.field-hint { margin-top: 8px; }
