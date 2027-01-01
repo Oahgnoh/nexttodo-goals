@@ -1,8 +1,8 @@
 import { goalAccent } from "./accent";
 import { formatDayLabel } from "./date-label";
-import { el, icon, type NtSegmented, type NtSelect } from "./dom";
+import { el, icon, type NtSegmented } from "./dom";
 import { dailyHistory, historyWindow, plot, recordPage, type DayPoint, type WindowSize } from "./history";
-import type { Board } from "./host";
+import { errorKey, ui, type Board } from "./host";
 import { category } from "./overview";
 import { shiftDay } from "./periods";
 import { strings } from "./strings";
@@ -173,12 +173,18 @@ export function historyPage(board: Board, state: State, language: Language, open
   const labels = strings[language];
   const goals = new Map(board.goals.map(goal => [goal.id, goal]));
   if (state.goalId !== allGoals && !goals.has(state.goalId)) Object.assign(state, newHistory(allGoals, state.range));
-  const scope = el("nt-select") as NtSelect;
+  const choices = [{ value: allGoals, label: t.allGoals }];
+  for (const goal of goals.values()) choices.push({ value: goal.id, label: `${goal.name} · ${labels[category(goal)]}` });
+  const name = el("bdi", "history-goal-name");
+  const arrow = icon("chevron-down");
+  arrow.setAttribute("size", "16");
+  const scope = el("button", "history-scope", name, arrow) as HTMLButtonElement;
   scope.id = "history-goal";
-  scope.setAttribute("aria-label", t.scope);
-  scope.append(new Option(t.allGoals, allGoals));
-  for (const goal of goals.values()) scope.append(new Option(`${goal.name} · ${labels[category(goal)]}`, goal.id));
-  scope.value = state.goalId;
+  scope.setAttribute("aria-haspopup", "menu");
+  scope.setAttribute("aria-expanded", "false");
+  const scopeError = el("p", "alert");
+  scopeError.setAttribute("role", "alert");
+  scopeError.hidden = true;
   const ranges = el("nt-segmented", "history-ranges") as NtSegmented;
   ranges.id = "history-range";
   ranges.setAttribute("aria-label", t.range);
@@ -187,14 +193,28 @@ export function historyPage(board: Board, state: State, language: Language, open
   const title = el("h1", "card-title", icon("chart-column"), el("span", "", labels.history));
   const body = el("div", "history-body");
   body.id = "history-body";
-  const card = el("section", "detail-card", el("div", "card-head", title, scope), ranges, body);
+  const card = el("section", "detail-card", el("div", "card-head history-head", title, scope), scopeError, ranges, body);
   card.id = "history-card";
   const records = el("section", "detail-card history-records");
   const page = el("section", "detail history", card, records);
   let data: ReturnType<typeof dailyHistory> | undefined;
-  scope.onchange = () => {
-    if (scope.value === state.goalId || (scope.value !== allGoals && !goals.has(scope.value))) return;
-    Object.assign(state, newHistory(scope.value, state.range));
+  scope.onclick = async () => {
+    if (scope.getAttribute("aria-expanded") === "true") return;
+    scope.setAttribute("aria-expanded", "true");
+    scopeError.hidden = true;
+    let picked: string | null;
+    try {
+      picked = await ui.choose(choices, { at: scope, value: state.goalId });
+    } catch (error) {
+      scopeError.textContent = labels[errorKey(error)];
+      scopeError.hidden = false;
+      return;
+    } finally {
+      scope.setAttribute("aria-expanded", "false");
+    }
+    // A data refresh or Back may have replaced this view while the menu was open.
+    if (!scope.isConnected || !picked || picked === state.goalId || (picked !== allGoals && !goals.has(picked))) return;
+    Object.assign(state, newHistory(picked, state.range));
     data = undefined;
     render();
     rise(body);
@@ -255,6 +275,11 @@ export function historyPage(board: Board, state: State, language: Language, open
     body.replaceChildren();
     records.replaceChildren();
     const goal = goals.get(state.goalId);
+    scope.value = state.goalId;
+    name.textContent = goal?.name ?? t.allGoals;
+    scope.title = goal ? `${goal.name} · ${labels[category(goal)]}` : t.allGoals;
+    scope.setAttribute("aria-label", `${t.scope} · ${scope.title}`);
+    scope.classList.toggle("filtered", !!goal);
     page.style.setProperty("--goal-accent", goalAccent(goal));
     data ??= dailyHistory(goal ?? board.goals, board);
     const view = historyWindow(data.points, board.clock.day, state.range);

@@ -4,8 +4,28 @@
   min-width: 0; font-variant-numeric: tabular-nums;
 }
 .history .card-head { gap: var(--space-3); justify-content: space-between; }
-.history h1.card-title { font-size: var(--value-size); }
-.history #history-goal { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
+.history .history-head { flex-wrap: nowrap; gap: var(--space-2); }
+.history h1.card-title { flex: none; white-space: nowrap; font-size: var(--value-size); }
+.history .history-scope {
+  position: relative; flex: 0 1 auto; min-width: var(--control); max-width: min(48%, 11rem);
+  min-height: 32px; padding-inline: var(--space-3) var(--space-2); gap: var(--space-1);
+  border-radius: var(--radius-pill); background: var(--tint); color: var(--nt-primary);
+  font-size: var(--aux-size); font-weight: 500; line-height: 1.3;
+}
+/* Keep the visible pill small without reducing its 44px touch target. */
+.history-scope::after { content: ""; position: absolute; inset: -6px 0; border-radius: inherit; }
+.history-goal-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history .history-scope.filtered { background: var(--chart-wash); color: var(--nt-text); }
+.history-scope.filtered::before {
+  content: ""; flex: none; width: 6px; height: 6px; margin-inline-end: 2px;
+  border-radius: 50%; background: var(--chart-ink);
+}
+.history-scope[aria-expanded="true"] nt-icon { transform: rotate(180deg); }
+.history .history-scope:is(:active, [aria-expanded="true"]) { background: var(--nt-press); }
+@media (hover: hover) { .history .history-scope:hover { background: var(--nt-press); } }
+@media (max-width: 22rem) {
+  .history .history-scope { padding-inline: 8px 6px; font-size: var(--caption-size); }
+}
 .history .history-ranges { width: 100%; min-width: 0; }
 .history-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 @media (max-width: 22rem) {

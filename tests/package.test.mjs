@@ -82,6 +82,14 @@ async function localDays(frame) {
 const dayText = async (frame, id) => ((await frame.locator(`#${id}`).textContent()) ?? "").trim();
 const dayLabel = (value, language = "zh") => formatDayLabel(value, language);
 const historyRange = (frame, value) => frame.locator(`#history-range button[data-value="${value}"]`);
+async function chooseGoal(frame, value) {
+  const calls = await frame.evaluate(async () => (await mockNt.choiceCalls()).length);
+  await frame.evaluate(value => mockNt.choose(value), value);
+  await click(frame, "history-goal");
+  await frame.waitForFunction(async count => (await mockNt.choiceCalls()).length > count, calls);
+  await frame.waitForFunction(() => document.querySelector("#history-goal")?.getAttribute("aria-expanded") === "false");
+  if (value !== null) await frame.waitForFunction(value => document.querySelector("#history-goal")?.value === value, value);
+}
 async function chooseDate(frame, id, value) {
   const [year, month, day] = value.split("-").map(Number);
   await frame.locator(`#${id}`).click();
@@ -397,8 +405,8 @@ test("task history deduplicates same-day completion points and paginates dense s
   await seed(host.frame, records);
   await native(host.frame, rows);
   await click(host.frame, "open-history");
-  await host.frame.locator("#history-goal select").selectOption("g");
   const { frame } = host;
+  await chooseGoal(frame, "g");
   await historyRange(frame, "all").click();
   assert.equal(await frame.locator(".history-bar").count(), 20);
   assert.deepEqual(await frame.locator(".history-stats dd").allInnerTexts(), ["200 项", "20 天", "10 项"]);
@@ -418,7 +426,7 @@ test("task history deduplicates same-day completion points and paginates dense s
   assert.equal(await frame.locator(".history-source").count(), 2);
   assert.equal(await frame.innerText(".history-day span"), "9–10 / 10");
   assert.equal(await focus(frame), "history-prev");
-  await frame.locator("#history-goal select").selectOption({ label: "全部目标" });
+  await chooseGoal(frame, ":all");
   assert.equal(await frame.locator(".history-source").count(), 8);
   assert.equal(await frame.innerText(".history-pages"), "1 / 25");
   assert.equal(await frame.locator(".history-day time").first().innerText(), dayLabel("2028-02-29"));
@@ -1093,17 +1101,62 @@ test("history button fits beside search, respects motion and restores the filter
     });
     assert.equal(enter, reduce ? "none" : "detail-in");
     assert.equal(await frame.innerText(".history h1"), title);
-    assert.equal(await frame.locator("#history-goal select option").count(), 17);
-    const changed = await frame.locator("#history-goal").evaluate(control => {
-      control.value = "g0";
-      control.dispatchEvent(new Event("change", { bubbles: true }));
-      return getComputedStyle(document.querySelector(".history-body")).animationName;
+    const compact = await frame.evaluate(() => {
+      const el = document.querySelector("#history-goal"), head = el.closest(".history-head");
+      const heading = head.querySelector("h1"), card = head.closest(".detail-card");
+      const b = el.getBoundingClientRect(), t = heading.getBoundingClientRect(), c = card.getBoundingClientRect();
+      const css = getComputedStyle(el), hit = getComputedStyle(el, "::after");
+      return {
+        tag: el.tagName, height: Math.round(b.height), width: b.width, font: css.fontSize, weight: css.fontWeight,
+        radius: css.borderRadius, sameRow: Math.abs((b.top + b.bottom) / 2 - (t.top + t.bottom) / 2) <= 1,
+        ordered: t.right <= b.left && b.right <= c.right, fits: head.scrollWidth <= head.clientWidth + 1 &&
+          card.scrollWidth <= card.clientWidth + 1, clipped: el.scrollWidth > el.clientWidth + 1,
+        hitHeight: parseFloat(hit.height),
+      };
     });
-    assert.equal(changed, reduce ? "none" : "history-rise");
-    assert.ok(await frame.evaluate(() => {
-      const el = document.querySelector("#history-goal");
-      return el.getBoundingClientRect().right <= innerWidth && el.closest(".detail-card").scrollWidth <= el.closest(".detail-card").clientWidth;
-    }));
+    assert.equal(compact.tag, "BUTTON");
+    assert.equal(compact.height, 32);
+    assert.ok(compact.width >= 44 && compact.width < 180, `${compact.width}`);
+    assert.equal(compact.font, width <= 352 ? "13px" : "14px");
+    assert.equal(compact.weight, "500");
+    assert.equal(compact.radius, "999px");
+    assert.deepEqual({ sameRow: compact.sameRow, ordered: compact.ordered, fits: compact.fits, clipped: compact.clipped },
+      { sameRow: true, ordered: true, fits: true, clipped: false }, `${width} ${language}`);
+    assert.ok(compact.hitHeight >= 44, `${compact.hitHeight}`);
+    const menuIndex = await frame.evaluate(async () => (await mockNt.choiceCalls()).length);
+    const changed = await frame.evaluate(async () => {
+      const control = document.querySelector("#history-goal");
+      mockNt.choose("g0");
+      control.click();
+      const deadline = performance.now() + 2000;
+      while (control.value !== "g0" && performance.now() < deadline) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      return { value: control.value, animation: getComputedStyle(document.querySelector(".history-body")).animationName };
+    });
+    assert.equal(changed.value, "g0");
+    assert.equal(changed.animation, reduce ? "none" : "history-rise");
+    assert.equal(await frame.getAttribute("#history-goal", "aria-expanded"), "false");
+    const menu = await frame.evaluate(async index => (await mockNt.choiceCalls())[index], menuIndex);
+    assert.equal(menu.at, "history-goal");
+    assert.equal(menu.value, ":all");
+    assert.equal(menu.options.length, 17);
+    assert.deepEqual(menu.options[0], { value: ":all", label: language === "zh" ? "全部目标" : "All goals" });
+    assert.equal(menu.options[1].label, `${longName} · ${language === "zh" ? "进行中" : "Active"}`);
+    assert.equal(await frame.innerText("#history-goal .history-goal-name"), longName);
+    assert.ok((await frame.getAttribute("#history-goal", "title")).startsWith(longName));
+    assert.ok((await frame.getAttribute("#history-goal", "aria-label")).includes(longName));
+    const filtered = await frame.evaluate(() => {
+      const el = document.querySelector("#history-goal"), label = el.querySelector(".history-goal-name");
+      const b = el.getBoundingClientRect(), name = label.getBoundingClientRect();
+      return { height: Math.round(b.height), styles: getComputedStyle(label).textOverflow,
+        clipped: label.scrollWidth > label.clientWidth + 1, singleLine: name.height <= parseFloat(getComputedStyle(label).lineHeight) + 1,
+        fits: el.scrollWidth <= el.clientWidth + 1 && el.closest(".detail-card").scrollWidth <= el.closest(".detail-card").clientWidth + 1 };
+    });
+    assert.equal(filtered.height, 32);
+    assert.equal(filtered.styles, "ellipsis");
+    assert.equal(filtered.clipped, true);
+    assert.deepEqual({ singleLine: filtered.singleLine, fits: filtered.fits }, { singleLine: true, fits: true });
     assert.equal(await frame.locator(".history-empty").innerText(), language === "zh" ? "无可用记录" : "No records available");
     assert.equal(await frame.evaluate(() => {
       mockNt.back();
@@ -1229,9 +1282,17 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   await native(frame, rows);
   await frame.locator('#goal-filter button[data-value="paused"]').click();
   await click(frame, "open-history");
-  const select = frame.locator("#history-goal select");
-  assert.equal(await select.locator("option:checked").innerText(), "全部目标");
-  assert.equal(await select.locator("option").count(), 5);
+  const picker = frame.locator("#history-goal");
+  const picked = () => picker.evaluate(node => node.value);
+  assert.equal(await picker.locator(".history-goal-name").innerText(), "全部目标");
+  await chooseGoal(frame, null);
+  assert.equal(await picked(), ":all");
+  const menu = await frame.evaluate(async () => (await mockNt.choiceCalls()).at(-1));
+  assert.deepEqual(menu, { at: "history-goal", value: ":all", options: [
+    { value: ":all", label: "全部目标" }, { value: "c", label: "旅行 · 已完成" },
+    { value: "g", label: "阅读计划 · 进行中" }, { value: "p", label: "练琴 · 已暂停" },
+    { value: "r", label: "跑步 · 已归档" },
+  ] });
   await waitText(frame, ".history-value", "3 项");
   await historyRange(frame, 7).click();
   assert.match(await frame.innerText(".history-value"), /2 项/);
@@ -1239,12 +1300,12 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   const time = new Date(rows[0].done_at).toTimeString().slice(0, 5);
   assert.deepEqual(await frame.locator(".history-source .basis").allInnerTexts(), [`${time} · 阅读计划`, `${time} · 练琴`]);
   assert.deepEqual(await frame.locator(".history-source button").evaluateAll(nodes => nodes.map(n => n.id)), ["history-task-g", "history-task-p"]);
-  await select.selectOption("p");
+  await chooseGoal(frame, "p");
   assert.equal(await frame.locator(".history-source").count(), 1);
   assert.match(await frame.innerText(".history-value"), /1 项/);
   assert.equal(await frame.innerText(".history-source .basis"), time);
   assert.doesNotMatch(await frame.innerText(".history-sources"), /原生-g/);
-  await select.selectOption("r");
+  await chooseGoal(frame, "r");
   assert.equal(await historyRange(frame, 7).getAttribute("aria-pressed"), "true");
   assert.ok(await frame.locator(".history-records").evaluate(n => n.hidden && !n.childElementCount));
   assert.equal(await frame.innerText(".history-empty"), "无可用记录");
@@ -1252,7 +1313,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.equal(await historyRange(frame, "all").getAttribute("aria-pressed"), "true");
   assert.match(await frame.innerText(".history-value"), /1 项/);
   assert.match(await frame.innerText("#history-info"), /冻结/);
-  await select.selectOption({ label: "全部目标" });
+  await chooseGoal(frame, ":all");
   assert.match(await frame.innerText(".history-value"), /4 项/);
   await frame.locator(".history-bar").last().click();
   assert.equal(await frame.locator(".history-day time").getAttribute("datetime"), "2028-02-28");
@@ -1265,10 +1326,10 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.equal(await frame.evaluate(() => mockNt.back()), true);
   assert.equal(await frame.locator("#goal-filter").getAttribute("value"), "paused");
   await frame.evaluate(() => mockNt.setContext({ item: "c:history" }));
-  await frame.waitForSelector('#history-goal[value="c"]');
+  await frame.waitForFunction(() => document.querySelector("#history-goal")?.value === "c");
   assert.equal(await frame.locator(".history-day time").innerText(), dayLabel("2028-02-20"));
   await frame.evaluate(() => mockNt.setContext({ language: "en", layout: "wide", theme: { dark: true } }));
-  assert.equal(await select.inputValue(), "c");
+  assert.equal(await picked(), "c");
   assert.equal(await frame.innerText(".history h1"), "Trends & history");
   assert.match(await frame.innerText(".history-value"), /1 task$/);
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
@@ -1276,7 +1337,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   delete records["link:c"];
   await seed(frame, records);
   await waitText(frame, ".history-value", "2 tasks");
-  assert.equal(await select.locator("option:checked").innerText(), "All goals");
+  assert.equal(await picker.locator(".history-goal-name").innerText(), "All goals");
   assert.equal(await frame.evaluate(() => mockNt.back()), true);
   assert.equal(await focus(frame), "open-history");
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
