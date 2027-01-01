@@ -14,7 +14,7 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 
 Enter dates and notes and choose whether to compare against the timeline when creating or editing a goal. Pick dates with the wheel or enter YYYY-MM-DD. The due date cannot be earlier than the start date. Open More at the top-right of the goal details header card to edit, pause, reopen, archive or delete. New goals default to starting today and ending three months later. Use arrow keys to navigate and Escape or Back to dismiss the menu. If data is missing or creation was interrupted, follow the recovery prompt first.
 
-The floating More menu, the create/edit goal, create task and link task dialogs and the date picker follow the Countdown community plugin’s style: the menu sits beside its trigger button, and dialogs use a top icon and name, grouped field cards and a bottom action bar. Pace check uses a two-option segmented switch.
+The floating More menu and the create/edit goal, create task and link task dialogs follow the Countdown community plugin’s style: the menu sits beside its trigger button, and dialogs use a top icon and name, grouped field cards and a bottom action bar. Pace check uses a two-option segmented switch. The date picker is a full-page opaque dialog that slides up from the bottom, keeping the year, month and day wheels, opens on the currently selected date, and puts Cancel and Confirm at the bottom.
 
 Open a goal to see a tinted header card in the goal colour with an icon watermark, status and large progress figure. Cards below stay open: the main action and waiting reason, dates and notes (including time calculations), linked tasks, and trends and history. Use the system Back action to return to the overview.
 

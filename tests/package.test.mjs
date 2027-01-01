@@ -668,7 +668,28 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
     node.dispatchEvent(new Event("change", { bubbles: true }));
   }, value);
   await click(form, "pick-start");
-  await form.waitForSelector(".date-picker-sheet");
+  await form.waitForSelector(".date-picker-viewport:not(.measuring)");
+  const sheet = await form.evaluate(() => {
+    const overlay = document.querySelector(".date-picker-overlay");
+    const node = document.querySelector(".date-picker-sheet");
+    const rect = node.getBoundingClientRect();
+    const css = getComputedStyle(node);
+    return {
+      overlayBg: getComputedStyle(overlay).backgroundColor,
+      bg: css.backgroundColor, radius: css.borderTopLeftRadius,
+      width: Math.round(rect.width), height: Math.round(rect.height),
+      viewport: innerWidth, viewportHeight: innerHeight,
+      wheels: document.querySelectorAll(".date-picker-wheel").length,
+      focused: node === document.activeElement,
+    };
+  });
+  assert.equal(sheet.overlayBg, "rgba(0, 0, 0, 0)");
+  assert.notEqual(sheet.bg, "rgba(0, 0, 0, 0)");
+  assert.equal(sheet.radius, "0px");
+  assert.equal(sheet.width, sheet.viewport);
+  assert.equal(sheet.height, sheet.viewportHeight);
+  assert.equal(sheet.wheels, 3);
+  assert.equal(sheet.focused, true);
   assert.equal(await form.locator(".date-picker-wheel").count(), 3);
   await setWheel(0, "2028");
   await setWheel(1, "2");
