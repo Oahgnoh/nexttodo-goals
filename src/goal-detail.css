@@ -78,24 +78,19 @@
   --signal: currentColor; --nt-primary: currentColor; --nt-text: currentColor;
   --nt-press: color-mix(in srgb, currentColor 26%, transparent);
 }
-/* Start and due dates live inside the coloured hero, so no separate date card is needed. */
-.detail-hero-dates {
-  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px;
+.detail-hero-extra {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 10px;
+  font-size: var(--caption-size); font-weight: 500;
+  color: color-mix(in srgb, currentColor 90%, transparent);
 }
-.detail-hero-date {
-  flex: 1 1 7.5rem; min-width: 0; display: flex; flex-direction: column; gap: 2px;
-  padding: 8px 10px; border-radius: 12px;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 22%, transparent);
+.detail-hero-extra nt-icon { flex: none; }
+.detail-hero-left {
+  font-weight: 700; font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, currentColor 98%, transparent);
 }
-.detail-hero-date-label {
-  font-size: var(--caption-size); font-weight: 600; line-height: 1.2;
-  color: color-mix(in srgb, currentColor 84%, transparent);
-}
-.detail-hero-date time {
-  font-size: clamp(13px, 3.6vw, var(--aux-size)); font-weight: 700; line-height: 1.3;
-  font-variant-numeric: tabular-nums; overflow-wrap: break-word;
+.detail-hero-left::before {
+  content: "·"; margin-inline-end: 6px; font-weight: 500;
+  color: color-mix(in srgb, currentColor 72%, transparent);
 }
 
 /* Cards below the hero: always open, no folding. */

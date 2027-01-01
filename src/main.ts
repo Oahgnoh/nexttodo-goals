@@ -536,13 +536,15 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   }
   const fig = el("div", "detail-hero-fig", el("span", "detail-hero-label", t.tasks), figure);
   if (numeric) fig.append(track(score.percent!));
-  if (goal.start || goal.due) {
-    const dates = el("div", "detail-hero-dates");
-    for (const [label, value] of [[t.start, goal.start], [t.due, goal.due]] as const) {
-      if (!value) continue;
-      dates.append(el("div", "detail-hero-date", el("span", "detail-hero-date-label", label), day(value)));
+  if (goal.due) {
+    const extra = el("div", "detail-hero-extra", icon("calendar"), day(goal.due));
+    const stillHeading = !goal.summary && goal.status !== "completed" && goal.archivedAt === null;
+    if (stillHeading) {
+      const left = Math.round((Date.parse(goal.due + "T00:00Z") - Date.parse(board.clock.day + "T00:00Z")) / 86_400_000);
+      const note = left > 0 ? t.daysLeft(left) : left === 0 ? t.todayDue : t.overdueBy(-left);
+      extra.append(el("span", "detail-hero-left", note));
     }
-    fig.append(dates);
+    fig.append(extra);
   }
   hero.append(watermark, top, fig, more);
   return hero;

@@ -531,58 +531,89 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
 
-test("goal details keep start and due dates inside the hero instead of a separate date card", async t => {
+test("goal details show the due date and days left in the hero without the start date", async t => {
   const host = await start(t);
+  const { frame } = host;
   await host.page.setViewportSize({ width: 320, height: 640 });
-  const dated = createGoal("g", { name: "阅读计划", description: "",
-    start: "2027-01-01", due: "2027-12-31", icon: "book", color: "purple" }, 100);
-  await seed(host.frame, { "goal:g": dated });
-  await host.frame.waitForSelector("#goal-g");
-  await click(host.frame, "goal-g");
-  await host.frame.waitForSelector(".detail-hero-dates");
-  await host.frame.waitForFunction(() => [...document.querySelectorAll(".detail-hero-date time")]
-    .some(node => node.textContent === "2027年12月31日"));
-  const layout = await host.frame.evaluate(() => {
-    const hero = document.querySelector(".detail-hero").getBoundingClientRect();
+  const days = await frame.evaluate(() => {
+    const pad = value => String(value).padStart(2, "0");
+    const key = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const base = new Date();
+    base.setHours(12, 0, 0, 0);
+    const add = offset => { const date = new Date(base); date.setDate(date.getDate() + offset); return key(date); };
+    return { start: add(-10), soon: add(30), today: add(0), past: add(-2) };
+  });
+  const make = (id, name, description, due) => createGoal(id, { name, description,
+    start: days.start, due, icon: "book", color: "purple" }, 100);
+  await seed(frame, {
+    "goal:soon": make("soon", "阅读计划", "", days.soon),
+    "goal:today": make("today", "今日截止", "", days.today),
+    "goal:past": make("past", "已逾期目标", "", days.past),
+    "goal:note": make("note", "半程马拉松", "每周跑三次", days.soon),
+  });
+  await frame.waitForSelector(".overview #goal-soon");
+  const openGoal = async (id, due) => {
+    await click(frame, "goal-" + id);
+    await frame.waitForSelector(".detail-hero-extra");
+    await frame.waitForFunction(expected => {
+      const time = document.querySelector(".detail-hero-extra time");
+      return time?.getAttribute("datetime") === expected && time.textContent !== expected;
+    }, due);
+  };
+  const extra = () => frame.evaluate(() => {
+    const node = document.querySelector(".detail-hero-extra");
+    const time = node.querySelector("time");
     return {
-      dates: [...document.querySelectorAll(".detail-hero-date")].map(node => {
-        const time = node.querySelector("time");
-        return {
-          label: node.querySelector(".detail-hero-date-label").textContent,
-          value: time.textContent,
-          inside: node.getBoundingClientRect().bottom <= hero.bottom && node.getBoundingClientRect().right <= hero.right,
-          oneLine: time.getBoundingClientRect().height < 22,
-        };
-      }),
-      facts: document.querySelectorAll(".facts, .fact").length,
-      info: !!document.querySelector("#detail-info"),
+      icon: node.querySelector("nt-icon")?.getAttribute("name"),
+      due: time.title,
+      label: time.textContent,
+      left: node.querySelector(".detail-hero-left")?.textContent ?? null,
+      oneLine: node.getBoundingClientRect().height < 30,
+      startShown: (document.querySelector(".detail")?.innerText ?? "").includes("开始日期"),
+      facts: document.querySelectorAll(".facts, .fact, .detail-hero-dates").length,
       overflow: document.documentElement.scrollWidth > innerWidth,
     };
   });
-  assert.deepEqual(layout.dates, [
-    { label: "开始日期", value: "2027年1月1日", inside: true, oneLine: true },
-    { label: "截止日期", value: "2027年12月31日", inside: true, oneLine: true },
-  ]);
-  assert.equal(layout.facts, 0);
-  assert.equal(layout.info, false);
-  assert.equal(layout.overflow, false);
+  const back = async () => {
+    assert.equal(await frame.evaluate(() => mockNt.back()), true);
+    await frame.waitForSelector(".overview");
+  };
 
-  // Notes keep their own card below the hero, without repeating the dates.
-  const noted = createGoal("n", { name: "半程马拉松", description: "每周跑三次",
-    start: "2027-02-01", due: "2027-06-30", icon: null, color: null }, 101);
-  await seed(host.frame, { "goal:n": noted });
-  await waitText(host.frame, "#goal-n", "半程马拉松");
-  await click(host.frame, "goal-n");
-  await host.frame.waitForSelector(".detail-hero-dates");
-  assert.equal(await host.frame.locator("#detail-info .notes p").innerText(), "每周跑三次");
-  assert.equal(await host.frame.locator("#detail-info .facts, #detail-info .fact").count(), 0);
-  assert.match(await host.frame.locator("#detail-info").innerText(), /说明/);
+  await openGoal("soon", days.soon);
+  let view = await extra();
+  assert.equal(view.icon, "calendar");
+  assert.equal(view.due, days.soon);
+  assert.match(view.label, /^\d{4}年\d{1,2}月\d{1,2}日$/);
+  assert.equal(view.left, "还剩 30 天");
+  assert.equal(view.oneLine, true);
+  assert.equal(view.startShown, false);
+  assert.equal(view.facts, 0);
+  assert.equal(view.overflow, false);
+  assert.equal(await frame.locator("#detail-info").count(), 0);
+  await back();
 
-  await host.frame.evaluate(() => mockNt.setContext({ language: "en" }));
-  await host.frame.waitForFunction(() => document.querySelector(".detail-hero-date-label")?.textContent === "Start date");
-  assert.deepEqual(await host.frame.evaluate(() => [...document.querySelectorAll(".detail-hero-date")].map(node =>
-    [node.querySelector(".detail-hero-date-label").textContent, node.querySelector("time").textContent])),
-  [["Start date", "Feb 1, 2027"], ["Due date", "Jun 30, 2027"]]);
+  await openGoal("today", days.today);
+  assert.equal((await extra()).left, "今天截止");
+  await back();
+
+  await openGoal("past", days.past);
+  assert.equal((await extra()).left, "已逾期 2 天");
+  await back();
+
+  // Notes keep their own card below the hero, and the hero still counts down.
+  await openGoal("note", days.soon);
+  assert.equal((await extra()).left, "还剩 30 天");
+  assert.equal(await frame.locator("#detail-info .notes p").innerText(), "每周跑三次");
+  assert.equal(await frame.locator("#detail-info .facts, #detail-info .fact").count(), 0);
+  assert.match(await frame.locator("#detail-info").innerText(), /说明/);
+
+  await frame.evaluate(() => mockNt.setContext({ language: "en" }));
+  await frame.waitForFunction(() => document.querySelector(".detail-hero-left")?.textContent === "30 days left");
+  view = await extra();
+  assert.equal(view.label, new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" })
+    .format(new Date(days.soon + "T00:00Z")));
+  assert.equal(view.left, "30 days left");
+  assert.equal(view.startShown, false);
 });
 
 test("detail floats add task and the community menu and dialogs share the sheet layout", async t => {
@@ -724,7 +755,9 @@ test("details drop the remaining card and dialogs use the host segmented pace co
   await click(host.frame, "goal-g");
   await waitScore(host.frame, "50%");
   assert.equal(await host.frame.locator(".detail-action").count(), 0);
-  assert.doesNotMatch(await host.frame.innerText(".detail"), /还剩|均分/);
+  assert.doesNotMatch(await host.frame.innerText(".detail"), /均分/);
+  assert.match(await host.frame.innerText(".detail-hero-extra"), /还剩 \d+ 天/);
+  assert.equal(await host.frame.locator(".detail .remaining").count(), 0);
 
   await host.frame.locator("#more").click();
   await host.frame.locator("#edit").click();
