@@ -567,6 +567,10 @@ test("goal details show the due date and days left in the hero without the start
       icon: node.querySelector("nt-icon")?.getAttribute("name"),
       due: time.title,
       label: time.textContent,
+      tag: node.querySelector(".detail-hero-due")?.textContent ?? null,
+      sequence: [...node.children].map(child => child.matches("nt-icon") ? "icon" :
+        child.matches("time") ? "date" : child.matches(".detail-hero-due") ? "tag" :
+        child.matches(".detail-hero-left") ? "left" : child.tagName.toLowerCase()),
       left: node.querySelector(".detail-hero-left")?.textContent ?? null,
       oneLine: node.getBoundingClientRect().height < 30,
       startShown: (document.querySelector(".detail")?.innerText ?? "").includes("开始日期"),
@@ -584,6 +588,8 @@ test("goal details show the due date and days left in the hero without the start
   assert.equal(view.icon, "calendar");
   assert.equal(view.due, days.soon);
   assert.match(view.label, /^\d{4}年\d{1,2}月\d{1,2}日$/);
+  assert.equal(view.tag, "截止");
+  assert.deepEqual(view.sequence, ["icon", "date", "tag", "left"]);
   assert.equal(view.left, "还剩 30 天");
   assert.equal(view.oneLine, true);
   assert.equal(view.startShown, false);
@@ -612,6 +618,8 @@ test("goal details show the due date and days left in the hero without the start
   view = await extra();
   assert.equal(view.label, new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" })
     .format(new Date(days.soon + "T00:00Z")));
+  assert.equal(view.tag, "Due");
+  assert.deepEqual(view.sequence, ["icon", "tag", "date", "left"]);
   assert.equal(view.left, "30 days left");
   assert.equal(view.startShown, false);
 });
@@ -710,6 +718,11 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   const editForm = await host.openEditor();
   await editForm.waitForSelector("#fields:not([hidden])");
   await editForm.waitForSelector("#save", { state: "visible" });
+  // Wait for the sheet's entrance and font swap to settle so button heights are final.
+  await editForm.waitForFunction(() => {
+    const height = selector => document.querySelector(selector).getBoundingClientRect().height;
+    return height("#cancel") >= 44 && height("#save") >= 44;
+  });
   const editor = await editForm.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const css = selector => getComputedStyle(document.querySelector(selector));

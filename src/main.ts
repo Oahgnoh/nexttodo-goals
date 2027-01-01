@@ -537,7 +537,13 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   const fig = el("div", "detail-hero-fig", el("span", "detail-hero-label", t.tasks), figure);
   if (numeric) fig.append(track(score.percent!));
   if (goal.due) {
-    const extra = el("div", "detail-hero-extra", icon("calendar"), day(goal.due));
+    // Say which date this is: a lone date reads as either start or due.
+    // Chinese puts the tag after the date, English reads naturally before it.
+    const extra = el("div", "detail-hero-extra", icon("calendar"));
+    const dueTag = el("span", "detail-hero-due", t.dueTag);
+    const dueDay = day(goal.due);
+    if (nt.context.language === "en") extra.append(dueTag, dueDay);
+    else extra.append(dueDay, dueTag);
     const stillHeading = !goal.summary && goal.status !== "completed" && goal.archivedAt === null;
     if (stillHeading) {
       const left = Math.round((Date.parse(goal.due + "T00:00Z") - Date.parse(board.clock.day + "T00:00Z")) / 86_400_000);

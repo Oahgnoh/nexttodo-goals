@@ -84,6 +84,10 @@
   color: color-mix(in srgb, currentColor 90%, transparent);
 }
 .detail-hero-extra nt-icon { flex: none; }
+.detail-hero-due {
+  font-weight: 600; letter-spacing: .02em;
+  color: color-mix(in srgb, currentColor 88%, transparent);
+}
 .detail-hero-left {
   font-weight: 700; font-variant-numeric: tabular-nums;
   color: color-mix(in srgb, currentColor 98%, transparent);
