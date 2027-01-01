@@ -114,19 +114,19 @@
 /* Action card */
 .detail-action { gap: var(--space-3); }
 .detail-action:empty { display: none; }
-.detail .action-guidance {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-2);
-  padding: var(--space-3); background: var(--wash); border-radius: var(--radius-small); font-size: var(--aux-size);
+.detail-action:has(> .action-guidance:only-child) { padding-block: var(--space-3); }
+.action-guidance {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3);
+  font-size: var(--caption-size); line-height: 1.5;
 }
-.detail .action-guidance .remaining { background: none; padding: 0; font-weight: 500; color: var(--nt-text); }
-.detail .action-guidance .health { display: flex; flex-wrap: wrap; gap: 2px var(--space-2); }
-.detail .action-guidance :is(.remaining, .health, .pace-status, .health-flag) { margin: 0; min-width: 0; }
-.detail .action-guidance :is(.pace-status, .health-flag) {
-  font-size: var(--caption-size); display: flex; align-items: baseline; gap: 6px; font-weight: 600;
+.action-guidance :is(.pace-status, .health-flag) {
+  color: var(--signal-text); font-weight: 600;
 }
-.detail .action-guidance :is(.pace-status, .health-flag)::before {
-  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--signal); flex: none;
+.action-guidance :is(.pace-status, .health-flag)::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px;
+  vertical-align: .1em; border-radius: 50%; background: var(--signal);
 }
+.pace-time { color: var(--nt-text-variant); font-weight: 400; }
 .detail .primary {
   width: 100%; margin-block-start: var(--space-2); min-height: var(--primary-control);
   border-radius: var(--radius-button); font-size: var(--body-size); font-weight: 600; box-shadow: none;
@@ -144,25 +144,12 @@
 .detail .snapshot { margin-top: 0; }
 .detail :is(.snapshot, .linked-tasks, .detail-info, .history-body):focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
 .detail :is(.snapshot, .linked-tasks, .detail-info, .history-body) { scroll-margin-block: var(--space-4); }
-.detail .remaining { background: var(--wash); border-radius: var(--radius-small); }
-.detail .detail-action .pace-status { font-variant-numeric: tabular-nums; }
 .detail .detail-action .pair strong { font-size: var(--value-size); }
 
 /* Info card */
 .detail-info { font-size: var(--aux-size); font-variant-numeric: tabular-nums; }
-.detail-info:empty { display: none; }
-.detail-info > * + * {
-  margin-top: 0; padding-top: var(--space-3); border-top: 1px solid var(--rule);
-}
-.detail .notes { border-top: 0; margin-top: 0; padding-top: 0; }
 .notes h3 { margin: 0; font-size: var(--caption-size); font-weight: 600; }
 .notes p { white-space: pre-wrap; margin-top: var(--space-2); line-height: 1.6; color: var(--nt-text); }
-.detail-info .pair { gap: var(--space-2); }
-.detail-info .track { --nt-primary: var(--nt-text-variant); }
-.detail-info .time-percent { font-size: var(--body-size); color: var(--nt-text); }
-.detail-info .health .pace-status { margin-top: var(--space-1); }
-.detail-info .pace-detail { margin-top: var(--space-2); }
-.detail-info .health-flag { margin-top: var(--space-2); }
 
 /* Linked tasks card */
 .linked-tasks .task-list { min-width: 0; }

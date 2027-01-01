@@ -7,7 +7,7 @@ import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
 import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
-import { healthStrings, healthSummary, progressTone, scoreText, showHealth } from "./health-view";
+import { healthGuidance, healthStrings, healthSummary, progressTone, scoreText } from "./health-view";
 import { historyCard, newHistory } from "./history-view";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { taskList, type TaskFilter } from "./task-list";
@@ -599,7 +599,6 @@ function details(goal: Goal) {
   page.dataset.tone = suppress ? "error" : progressTone(goal, score, health && healthSummary(healthText, health)?.tone);
   page.append(detailHero(goal, status, score, suppress, more));
   const panel = el("section", "detail-card detail-action");
-  const guidance = el("div", "action-guidance");
 
   function change(key: Transition, symbol: string, menu = true) {
     return (menu ? command : action)(key, symbol, () => void run(async () => {
@@ -688,15 +687,16 @@ function details(goal: Goal) {
     }
   }
 
-  const info = el("section", "detail-card detail-info");
-  info.id = "detail-info";
-  info.tabIndex = -1;
-  if (health) showHealth(healthText, guidance, info, goal, health);
-  if (goal.description) info.append(el("div", "notes", el("h3", "muted", t.description), el("p", "", goal.description)));
-
-  if (guidance.childElementCount) panel.insertBefore(guidance, panel.querySelector(":scope > .primary"));
+  const guidance = health && healthGuidance(healthText, goal, health);
+  if (guidance) panel.insertBefore(guidance, panel.querySelector(":scope > .primary"));
   if (panel.childElementCount) page.append(panel);
-  if (info.childElementCount) page.append(info);
+  if (goal.description) {
+    const info = el("section", "detail-card detail-info",
+      el("div", "notes", el("h3", "muted", t.description), el("p", "", goal.description)));
+    info.id = "detail-info";
+    info.tabIndex = -1;
+    page.append(info);
+  }
 
   const commands: HTMLElement[] = [];
   if (!goal.summary) commands.push(command("edit", "pencil", () => void run(() => edit(goal))));

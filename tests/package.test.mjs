@@ -720,6 +720,68 @@ test("goal details show the due date and days left in the hero without the start
   assert.equal(view.startShown, false);
 });
 
+test("pace check shares one compact row with the deadline and never creates a notes card", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  const { today, next } = await localDays(frame);
+  const startDay = new Date(Date.parse(today) - 8 * 86_400_000).toISOString().slice(0, 10);
+  const goal = { ...normal, start: startDay, due: next, description: "", evenPace: false };
+  await seed(frame, { "goal:g": goal, "link:a": link("a"), "link:b": link("b") });
+  await native(frame, [task("a", "done"), task("b")]);
+  await click(frame, "goal-g");
+  await waitScore(frame, "50%");
+  const guide = frame.locator(".detail-action .action-guidance");
+  assert.equal(await guide.innerText(), "临近截止");
+  const form = await open(host, "edit");
+  await form.locator('#pace button[data-value="even"]').click();
+  await saveForm(host, form);
+  await waitText(frame, ".pace-time", "80%");
+  for (const [width, language, dark] of [[320, "zh", false], [390, "en", true], [1200, "zh", true]]) {
+    await host.page.setViewportSize({ width, height: 720 });
+    const layout = width >= 800 ? "wide" : "narrow";
+    await frame.evaluate(context => mockNt.setContext(context), { language, layout, theme: { dark } });
+    const labels = language === "zh" ? ["临近截止", "进度落后 · 时间已过 80%"] : ["Due soon", "Behind schedule · 80% elapsed"];
+    await waitText(frame, `#goals[data-layout="${layout}"] .pace-status`, labels[1]);
+    assert.deepEqual(await guide.locator("p").allTextContents(), labels);
+    assert.equal(await frame.locator("#detail-info, .detail-action .track, .pace-detail").count(), 0);
+    assert.equal(await frame.locator(".detail-hero .track").count(), 1);
+    assert.ok(await guide.evaluate(row => row.clientHeight < 26 && row.scrollWidth <= row.clientWidth), `one line at ${width}`);
+    assert.ok((await frame.locator(".detail-action").boundingBox()).height <= 50, `compact card at ${width}`);
+  }
+  const edit = await open(host, "edit");
+  await edit.locator('#pace button[data-value="deadlines"]').click();
+  await saveForm(host, edit);
+  await frame.waitForSelector(".pace-time", { state: "detached" });
+  assert.equal(await guide.innerText(), "临近截止");
+  assert.equal(await frame.locator("#detail-info").count(), 0);
+});
+
+test("pace check keeps notes separate and only judges active multi-day goals", async t => {
+  const { frame } = await start(t);
+  const { today } = await localDays(frame);
+  const day = offset => new Date(Date.parse(today) + offset * 86_400_000).toISOString().slice(0, 10);
+  const dates = (start, due) => seed(frame, {
+    "goal:g": { ...normal, start, due, evenPace: true }, "link:a": link("a"), "link:b": link("b"),
+  });
+  await dates(day(-5), day(4));
+  await native(frame, [task("a", "done"), task("b")]);
+  await click(frame, "goal-g");
+  await waitText(frame, ".detail-action .pace-status", "进度正常 · 时间已过 50%");
+  assert.equal(await frame.locator("#detail-info > *").count(), 1);
+  assert.equal(await frame.innerText("#detail-info .notes p"), normal.description);
+  await dates(today, day(9));
+  await waitText(frame, ".detail-action .pace-status", "进度领先 · 时间已过 0%");
+  for (const [start, due, label] of [[today, today, "同日目标不比较进度"], [null, day(9), "补全起止日期后可对照进度"],
+    [day(1), day(5), "尚未开始"], [day(-5), day(-1), "已逾期"]]) {
+    await dates(start, due);
+    await waitText(frame, ".action-guidance", label);
+    assert.equal(await frame.locator(".pace-time").count(), 0);
+    assert.doesNotMatch(await frame.innerText(".detail-action"), /进度领先|进度落后|进度正常/);
+    assert.equal(await frame.innerText("#detail-info .notes p"), normal.description);
+  }
+  assert.equal(await writes(frame), 0);
+});
+
 test("detail floats add task and the community menu and dialogs share the sheet layout", async t => {
   const host = await start(t);
   await host.page.setViewportSize({ width: 390, height: 844 });

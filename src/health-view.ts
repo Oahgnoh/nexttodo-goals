@@ -1,47 +1,28 @@
-import { el, progressBar } from "./dom.ts";
+import { el } from "./dom.ts";
 import type { Goal } from "./goals";
 import type { Health } from "./health.ts";
 import type { Score } from "./progress";
 
 const zh = {
-  time: (n: number, total: number) => `时间进度 · 已过 ${n} / ${total} 天`,
-  rule: "对照时间线：起止日都算在内，只计已过整天。实际进度与时间进度相差不超过 10 个百分点为正常。",
-  dates: "对照时间线需要开始和截止日期，暂不判断快慢。", sameDay: "同日目标不判断快慢。",
+  time: (percent: number) => `时间已过 ${percent}%`,
+  dates: "补全起止日期后可对照进度", sameDay: "同日目标不比较进度",
   upcoming: "尚未开始", overdue: "已逾期", near: "临近截止", stalled: "停滞",
-  ahead: "领先", behind: "落后", onTrack: "正常", points: "个百分点",
   pace: { ahead: "进度领先", behind: "进度落后", onTrack: "进度正常" },
-  days: (n: number) => `含今天还剩 ${n} 天`,
   today: "今天截止",
-  idle: (date: string, n: number) => `最近进展 ${date}，已连续 ${n} 个完整自然日无进展。`,
+  idle: (n: number) => `已 ${n} 天无进展`,
   tasks: (_n: number) => "项", remaining: "还剩",
 };
 const en: typeof zh = {
-  time: (n, total) => `Time elapsed · ${n} / ${total} days`,
-  rule: "Compare with timeline: count full days elapsed and include both dates in the total. A gap of up to 10 percentage points either way is on track.",
-  dates: "Set a start and a due date to compare with the timeline and judge pace.", sameDay: "No pace judgment for a single-day goal.",
+  time: percent => `${percent}% elapsed`,
+  dates: "Set both dates to check pace", sameDay: "No pace check for one-day goals",
   upcoming: "Not started", overdue: "Overdue", near: "Due soon", stalled: "Stalled",
-  ahead: "Ahead", behind: "Behind", onTrack: "On track", points: "percentage points",
   pace: { ahead: "Ahead of schedule", behind: "Behind schedule", onTrack: "On track" },
-  days: n => `${n} day${n === 1 ? "" : "s"} left including today`,
   today: "Due today",
-  idle: (date, n) => `Last progress: ${date}. No progress for ${n} full calendar days.`,
+  idle: n => `No progress for ${n} days`,
   tasks: n => n === 1 ? "task" : "tasks", remaining: "Remaining:",
 };
 export const healthStrings = { zh, en };
 type Labels = typeof zh;
-
-function verdict(t: Labels, health: Health) {
-  const { phase, comparison } = health;
-  if (phase !== "active") return t[phase];
-  if (!comparison) return;
-  const { status, points } = comparison;
-  const amount = Math.abs(points);
-  const rounded = Number(amount.toFixed(2));
-  // Don't render a just-outside gap as an apparently inclusive boundary.
-  const value = status !== "onTrack" && rounded === 10 ? ">10" : rounded;
-  if (status === "onTrack") return `${t.onTrack} (${rounded && points > 0 ? "+" : ""}${Number(points.toFixed(2))} ${t.points})`;
-  return `${t[status]} ${value} ${t.points}`;
-}
 
 export function scoreText(t: { incomplete: string; unset: string }, score: Score) {
   if (score.state === "incomplete") return t.incomplete;
@@ -56,8 +37,7 @@ export function progressTone(goal: Goal, score: Score, schedule = "normal") {
   return score.achieved ? "success" : schedule;
 }
 
-// The overview shows one reason. Details reuse its tone for the overall bar
-// while retaining each individual flag and calculation.
+// The overview shows one reason. Details reuse its tone and keep all flags.
 export function healthSummary(t: Labels, health: Health) {
   if (health.phase === "overdue") return { tone: "error", symbol: "clock", text: t.overdue };
   if (health.phase === "upcoming") return { tone: "muted", symbol: "clock", text: t.upcoming };
@@ -66,24 +46,22 @@ export function healthSummary(t: Labels, health: Health) {
   if (health.stalled) return { tone: "warn", symbol: "clock", text: t.stalled };
 }
 
-export function showHealth(t: Labels, panel: HTMLElement, info: HTMLElement, goal: Goal, health: Health) {
-  const { time, comparison, near, stalled } = health;
-  const section = el("div", "health");
-  if (time) {
-    info.append(el("div", "pair", el("span", "", t.time(time.elapsed, time.total)),
-      el("strong", "time-percent", `${time.percent}%`)), progressBar(time.percent));
-  } else if (goal.evenPace) info.append(el("p", "basis", goal.start && goal.due ? t.sameDay : t.dates));
-  const status = comparison ? t.pace[comparison.status] : verdict(t, health);
-  const paceTone = health.phase === "overdue" ? "error" : health.phase === "upcoming" ? "muted" :
-    comparison?.status === "behind" ? "warn" : "normal";
-  function pace(cls: string, text: string) {
-    const line = el("p", cls, text);
-    line.dataset.tone = paceTone;
-    return line;
+export function healthGuidance(t: Labels, goal: Goal, health: Health) {
+  const { phase, time, comparison, near, stalled } = health;
+  const row = el("div", "action-guidance health");
+  // The hero already shows the countdown and actual completion percentage.
+  if (near) row.append(el("p", "health-flag", near === 1 ? t.today : t.near));
+  if (phase !== "active") {
+    const status = el("p", "pace-status", t[phase]);
+    status.dataset.tone = phase === "overdue" ? "error" : "muted";
+    row.append(status);
+  } else if (comparison && time) {
+    const pace = el("p", "pace-status", t.pace[comparison.status], el("span", "pace-time", ` · ${t.time(time.percent)}`));
+    pace.dataset.tone = comparison.status === "behind" ? "warn" : "normal";
+    row.append(pace);
+  } else if (goal.evenPace) {
+    row.append(el("p", "muted", goal.start && goal.due ? t.sameDay : t.dates));
   }
-  if (status) section.append(pace("pace-status", status));
-  if (comparison) info.append(pace("pace-detail", verdict(t, health)!), el("p", "basis", t.rule));
-  if (near) section.append(el("p", "health-flag", near === 1 ? t.today : `${t.near} · ${t.days(near)}`));
-  if (stalled) section.append(el("p", "health-flag", `${t.stalled} · ${t.idle(stalled.since, stalled.days)}`));
-  if (section.childElementCount) panel.append(section);
+  if (stalled) row.append(el("p", "health-flag", t.idle(stalled.days)));
+  if (row.childElementCount) return row;
 }

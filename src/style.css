@@ -178,14 +178,10 @@ dt { font-size: var(--body-size); font-weight: 500; }
 }
 .pair > * { min-width: 0; }
 .pair .percentage { max-width: 100%; margin-inline-start: auto; }
-.health-summary, .health, .health-flag, .remaining {
-  display: block; margin-top: var(--space-2); line-height: 1.5; font-size: var(--aux-size); font-variant-numeric: tabular-nums;
+.health-summary {
+  display: block; margin-top: var(--space-2); line-height: 1.5; font-size: var(--caption-size);
+  color: var(--signal-text); font-weight: 500; font-variant-numeric: tabular-nums;
 }
-.health-summary, .health-flag { color: var(--signal-text); font-weight: 500; }
-.health-summary { font-size: var(--caption-size); }
-.pace-status, .pace-detail { margin-top: var(--space-2); font-weight: 600; color: var(--signal-text); }
-.remaining { padding: var(--space-2) var(--space-3); background: var(--nt-surface-container); border-radius: var(--radius-small); }
-.daily { display: block; margin-top: var(--space-1); font-weight: 500; font-size: var(--caption-size); color: var(--nt-text-variant); }
 .basis, .snapshot { font-size: var(--aux-size); color: var(--nt-text-variant); line-height: 1.5; }
 .basis, .met { margin-top: var(--space-2); }
 .met { color: var(--signal-text); display: block; font-size: var(--aux-size); }
