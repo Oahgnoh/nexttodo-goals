@@ -9,8 +9,9 @@ import { attachMenu, closeDetailMenu } from "./detail-menu";
 import { healthOf } from "./health";
 import { healthGuidance, healthStrings, healthSummary, progressTone, scoreText } from "./health-view";
 import { historyPage, newHistory } from "./history-view";
-import { inputsFor, samePosition, type PendingCreate } from "./links";
-import { taskFilters, taskList, type TaskFilter } from "./task-list";
+import { inputsFor, samePosition, type Link, type PendingCreate, type TaskView } from "./links";
+import { taskFilters, taskList, taskFeedback, type TaskFilter } from "./task-list";
+import { canCheck, taskUpdate } from "./task-check";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
 import { narrowEnglishStatus, strings, type TextKey } from "./strings";
@@ -42,7 +43,7 @@ let notice: { goalId: string; neighbor?: string } | undefined;
 let pageMotion: "detail" | "overview" | null = null;
 let taskListMotion: "next" | "prev" | null = null;
 let fabEntered = false;
-let detailFabEntered = false;
+let checking: { taskId: string; filter: TaskFilter } | undefined;
 
 function accentStyle<T extends HTMLElement>(node: T, goal?: Goal): T {
   const accent = goal ? goalAccent(goal) : "";
@@ -529,6 +530,46 @@ async function openTask(id: string) {
   }
 }
 
+// A refresh can arrive before apply resolves. Keep the row in its current filter
+// just long enough to show feedback, never a cached title or a guessed score.
+async function checkTask(link: Link, task: TaskView, button: HTMLElement) {
+  const { taskId, goalId } = link;
+  const fresh = await loadBoard();
+  if (!button.isConnected || selected !== goalId) return;
+  const goal = fresh.goals.find(g => g.id === goalId);
+  const current = fresh.tasks.get(taskId);
+  if (!goal || goal.summary || goal.archivedAt !== null || goal.status !== "active" || !current ||
+      !same(fresh.links.get(taskId), link) || !same(current, task) || !canCheck(current)) {
+    await refresh();
+    await ui.toast(t.taskChanged);
+    return;
+  }
+  const filter = taskFilter;
+  checking = { taskId, filter };
+  try {
+    try { await nt.apply([taskUpdate(current, fresh.clock.day)]); }
+    finally { await refresh(); }
+  } catch (error) {
+    const key = errorKey(error);
+    checking = undefined;
+    // The refresh in `finally` may have rendered the row from the old filter
+    // while feedback was held. Reconcile it with the current authorized data.
+    if (selected === goalId && !loadIssue) draw();
+    await ui.toast(key === "forbidden" ? t.taskDenied : key === "slowDown" ? t.slowDown : t.taskChanged);
+    return;
+  } finally {
+    checking = undefined;
+  }
+  if (selected !== goalId || loadIssue || taskFilter !== filter) return;
+  const after = board.tasks.get(taskId);
+  const completed = task.status !== "done" && after && (after.status === "done" ||
+    (task.repeating && (after.completions ?? 0) > (task.completions ?? 0)));
+  if (completed) void ui.sound("done").catch(() => {});
+  const check = document.getElementById(`check-${taskId}`);
+  const nextOccurrence = !!completed && task.repeating && after?.status !== "done";
+  if (check && after) taskFeedback(check, !!completed, nextOccurrence, draw);
+}
+
 function command(key: TextKey, symbol: string, click?: () => void, id: string = key) {
   const button = el("button", "row-action", icon(symbol), t[key]);
   button.id = id;
@@ -687,19 +728,7 @@ function details(goal: Goal) {
         focusControl(document.getElementById("viewSummary"));
       })));
       break;
-    case "addTask": {
-      const plus = icon("plus");
-      plus.setAttribute("size", "22");
-      const trigger = el("button", "fab detail-fab", plus, el("span", "", t.addTask)) as HTMLButtonElement;
-      trigger.id = "addTask";
-      trigger.type = "button";
-      if (!detailFabEntered) { trigger.classList.add("surface-enter"); detailFabEntered = true; }
-      page.append(trigger);
-      const items = [command("linkTask", "link", link)];
-      if (create) items.unshift(command("createTask", "plus", create));
-      attachMenu(page, trigger, items);
-      break;
-    }
+    case "addTask": break; // Both actions live on the linked tasks card.
   }
   if (goal.summary) {
     const summary = el("div", "snapshot");
@@ -754,6 +783,9 @@ function details(goal: Goal) {
   if (!goal.summary || links.length) {
     page.append(taskList(nt.context.language, board, links, taskFilter, {
       create, link: goal.summary ? undefined : link,
+      checking: checking?.filter === taskFilter ? checking.taskId : undefined,
+      check: goal.summary || archived || goal.status !== "active" ? undefined :
+        (link, task, button) => void run(() => checkTask(link, task, button)),
       filter: (key, focusId) => {
         if (key === taskFilter) return;
         taskListMotion = taskFilters.indexOf(key) > taskFilters.indexOf(taskFilter) ? "next" : "prev";
@@ -862,10 +894,6 @@ function draw() {
   const priorScroll = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop;
   main.replaceChildren(body);
   if (onOverview) fitStatusFilter();
-  // The add-task FAB floats at the viewport corner; keep it outside the detail
-  // container so the sliding entrance does not become its containing block.
-  const detailFab = main.querySelector<HTMLElement>(".detail > .detail-fab");
-  if (detailFab) main.append(detailFab);
   const nextScroll = main.querySelector<HTMLElement>(".overview-scroll");
   if (nextScroll && priorScroll !== undefined) nextScroll.scrollTop = priorScroll;
   if (pageMotion) {
@@ -897,6 +925,7 @@ function draw() {
   if (focusId && focusId !== main.id) {
     let target = document.getElementById(focusId);
     if (focusId.startsWith("goal-filter") && !target) target = selectedFilter();
+    if (focusId.startsWith("check-") && !target) target = main.querySelector(".task-filter[aria-pressed=true]");
     focusControl(target ?? main);
   }
 }

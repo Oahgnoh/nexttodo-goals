@@ -37,6 +37,7 @@ export type TaskView = {
   status: Status;
   doneAt?: number;
   repeating: boolean;
+  completions?: number;
   due: string | null;
   dueTime?: string;
   start: string | null;
@@ -70,6 +71,7 @@ export function linkState(task?: TaskView) {
 
 export function taskView(task: Data["tasks"][number]): TaskView {
   return { id: task.id, folderId: task.folder_id, title: task.title, status: task.status, repeating: !!task.due?.repeat,
+    ...(task.due?.repeat ? { completions: task.completions?.count ?? 0 } : {}),
     ...(task.status === "done" && task.done_at != null ? { doneAt: task.done_at } : {}),
     due: task.due?.date ?? null, dueTime: task.due?.time, start: task.start ?? null, startTime: task.start_time };
 }

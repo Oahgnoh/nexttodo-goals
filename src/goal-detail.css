@@ -154,8 +154,10 @@
 .linked-tasks {
   container-type: inline-size; gap: var(--space-2);
   --task-ink: color-mix(in srgb, var(--hero-color) 30%, var(--nt-text));
-  --task-wash: color-mix(in srgb, var(--hero-color) 10%, transparent);
+  --check-inset: 10px;
 }
+.linked-tasks[data-controls=plain] { --check-inset: 10px; }
+.linked-tasks[data-controls=paper] { --check-inset: 11px; }
 .linked-tasks .card-head { justify-content: space-between; }
 .linked-tasks .card-head:has(.task-tools) { margin-block: -6px var(--space-1); }
 .linked-tasks .card-title nt-icon { color: var(--task-ink); }
@@ -166,7 +168,7 @@
 }
 .task-tool::after { content: ""; position: absolute; inset: -6px 0; border-radius: inherit; }
 .task-tool .tool-short { display: none; }
-#linked-link { background: var(--tint); }
+#linked-link { background: var(--accent-wash); color: var(--nt-on-primary-container); border-radius: var(--radius-pill); }
 .task-row .task-tool { color: var(--nt-text-variant); font-size: var(--caption-size); }
 .task-tool:active, #linked-link:active { color: var(--nt-primary); background: var(--nt-press); }
 @media (hover: hover) {
@@ -198,25 +200,45 @@
 .task-empty .task-tools { margin-top: var(--space-2); gap: var(--space-2); }
 .task-empty .task-tool { min-height: var(--control); padding-inline: var(--space-3); }
 .task-empty .task-tool::after { content: none; }
-.task-empty #linked-create { color: var(--nt-on-primary-container); background: var(--accent-wash); }
-.task-empty #linked-create:is(:active, :hover) { box-shadow: inset 0 0 0 48px var(--nt-press); }
 
 .task-group { list-style: none; margin: var(--space-1) 0 -8px; padding: 0; }
-.task-row { display: flex; position: relative; align-items: center; gap: var(--space-1); padding-block: var(--space-1); }
+.task-row { display: flex; position: relative; align-items: center; gap: var(--space-1); padding-block: var(--space-1); margin-inline-start: -8px; }
 .task-row + .task-row::before {
-  content: ""; position: absolute; inset: 0 0 auto 44px; border-top: 1px solid var(--rule);
+  content: ""; position: absolute; inset: 0 0 auto 52px; border-top: 1px solid var(--rule);
 }
 .task-row .task-open { padding: var(--space-2) var(--space-1); gap: 10px; }
-.task-row div.task-open { background: none; }
-.task-mark {
-  display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
-  color: color-mix(in srgb, var(--signal) 72%, var(--nt-text));
-  background: color-mix(in srgb, var(--signal) 11%, transparent);
+.task-row div.task-open { background: none; margin-inline-start: 48px; }
+.task-row .task-due nt-icon { color: inherit; }
+.task-check {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+  border-radius: 50%; color: var(--nt-primary); background: transparent;
 }
-.task-row[data-tone=normal] .task-mark {
-  color: color-mix(in srgb, var(--hero-color) 60%, var(--nt-text)); background: var(--task-wash);
+.task-check:disabled { opacity: .65; cursor: default; }
+.task-check:enabled:active { background: var(--nt-press); }
+@media (hover: hover) { .task-check:enabled:hover { background: var(--tint); } }
+/* The first item in nt-task is the host check. Isolate it in a 44px window;
+   push the native title and dates out of view, regardless of their length. */
+.task-check nt-task {
+  display: flex; align-items: center; flex: none; box-sizing: border-box; width: 44px; height: 44px; min-height: 0;
+  padding: 0 0 0 var(--check-inset); gap: 44px; overflow: hidden; pointer-events: none;
 }
-.task-row .task-mark nt-icon, .task-row .task-due nt-icon { color: inherit; }
+.task-check:has(> nt-icon) nt-task { display: none; }
+.task-check > nt-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--nt-on-primary); background: var(--nt-primary); }
+.task-row:is([data-status=done], [data-status=dropped]) .task-title {
+  color: var(--nt-text-variant); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 60%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-row[data-effect=pop] .task-check > * { animation: task-pop 350ms var(--ease); }
+  .task-row[data-effect=ink] .task-check > * { animation: task-ink 300ms ease-out; }
+  .task-row[data-effect] .task-open .task-title { text-decoration: none; }
+  .task-row[data-effect] .task-title > span {
+    background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 100% 1px;
+    animation: task-strike 300ms ease-out 120ms both;
+  }
+}
+@keyframes task-pop { 40% { transform: scale(1.22); } }
+@keyframes task-ink { from { clip-path: inset(0 90% 0 0); } to { clip-path: inset(0); } }
+@keyframes task-strike { from { background-size: 0 1px; } }
 .task-row .task-title {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   line-height: 1.4; font-weight: 600;
@@ -239,7 +261,7 @@
   .task-row .task-tool { padding-inline: var(--space-2); color: var(--nt-primary); background-color: var(--tint); }
   .task-row .task-tool:is(:active, :hover) { background-color: var(--nt-press); }
   .task-row .task-open { gap: var(--space-2); padding-inline: 0; }
-  .task-row + .task-row::before { inset-inline-start: 38px; }
+  .task-row + .task-row::before { inset-inline-start: 48px; }
   .task-filter { font-size: var(--caption-size); padding-inline: 2px; }
 }
 @container (max-width: 19rem) {

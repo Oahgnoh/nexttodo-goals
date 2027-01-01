@@ -1,6 +1,7 @@
 import { el, icon } from "./dom";
 import { errorKey, ui } from "./host";
 import { reasonText, waitingFor } from "./task-state";
+import { canCheck } from "./task-check";
 import type { Link, References, TaskView } from "./links";
 import { strings } from "./strings";
 
@@ -13,6 +14,8 @@ type Clock = { day: string; time: string };
 type Actions = {
   create?: () => void;
   link?: () => void;
+  checking?: string;
+  check?: (link: Link, task: TaskView, button: HTMLElement) => void;
   filter: (key: TaskFilter, focusId: string) => void;
   open: (id: string) => void;
   manage: (id: string) => void;
@@ -120,6 +123,61 @@ function taskInfo(t: Text, task: TaskView, clock: Clock, format: (day: string) =
   return meta;
 }
 
+function checkControl(t: Text, link: Link, task: TaskView, title: string, actions: Actions) {
+  // nt-task paints the host's actual themed check. The row itself opens a task,
+  // so it is decorative here: only our separate, labelled button handles input.
+  const face = el("nt-task");
+  face.setAttribute("task", task.id);
+  face.inert = true;
+  face.setAttribute("aria-hidden", "true");
+  const button = el("button", "task-check", face) as HTMLButtonElement;
+  button.type = "button";
+  button.id = `check-${task.id}`;
+  button.setAttribute("role", "checkbox");
+  button.setAttribute("aria-checked", String(task.status === "done"));
+  button.disabled = !actions.check || !canCheck(task);
+  const label = task.status === "done" ? t.uncheckTask : task.repeating ? t.checkOnce : t.checkTask;
+  button.title = button.disabled ? title : `${label} · ${title}`;
+  button.setAttribute("aria-label", button.title);
+  button.onclick = () => {
+    if (button.isConnected && !button.disabled && !button.hasAttribute("aria-busy")) actions.check?.(link, task, button);
+  };
+  return button;
+}
+
+// The plugin API exposes the controls family, not a theme's separate `done`
+// override. Match NextTodo's family defaults; never replay on unrelated redraws.
+export function taskFeedback(button: HTMLElement, completed: boolean, nextOccurrence: boolean, redraw: () => void) {
+  const row = button.closest<HTMLElement>(".task-row")!;
+  const theme = nt.context.theme;
+  const controls = theme.controls ?? theme.base;
+  const leaving = row.hasAttribute("data-leaving");
+  const motion = completed && controls !== "plain" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!motion) {
+    if (leaving) redraw();
+    return;
+  }
+  row.dataset.effect = controls === "paper" ? "ink" : "pop";
+  let overlay: HTMLElement | undefined;
+  if (nextOccurrence) {
+    // NextTodo has already advanced the native face to the next occurrence.
+    overlay = icon("check");
+    button.append(overlay);
+    button.setAttribute("aria-checked", "true");
+  }
+  button.setAttribute("aria-busy", "true");
+  window.setTimeout(() => {
+    if (!button.isConnected) return;
+    if (leaving) return redraw();
+    delete row.dataset.effect;
+    button.removeAttribute("aria-busy");
+    if (nextOccurrence) {
+      overlay?.remove();
+      button.setAttribute("aria-checked", "false");
+    }
+  }, 450);
+}
+
 export function taskList(language: keyof typeof strings, refs: References & { clock: Clock }, links: Link[],
   selection: TaskFilter, actions: Actions) {
   const t = strings[language];
@@ -153,16 +211,17 @@ export function taskList(language: keyof typeof strings, refs: References & { cl
     if (!Number.isFinite(date.getTime())) return day;
     return (day.slice(0, 4) === refs.clock.day.slice(0, 4) ? short : full).format(date);
   };
-  const symbols = { ready: "zap", waiting: "clock", paused: "pause", done: "check", dropped: "x" };
-  for (const { taskId } of links) {
+  card.dataset.controls = nt.context.theme.controls ?? nt.context.theme.base;
+  for (const link of links) {
+    const { taskId } = link;
     const task = refs.tasks.get(taskId);
-    if (!matches(selection, task)) continue;
+    const leaving = !matches(selection, task);
+    if (leaving && (!task || actions.checking !== taskId)) continue;
     const deleted = refs.deleted.has(taskId);
     const title = task ? task.title.trim() || t.untitledTask : deleted ? t.deletedTask : t.hiddenTask;
     const restricted = task && !ended(task) && task.restricted;
-    const mark = el("span", "task-mark", icon(!task ? "triangle-alert" : restricted ? "lock" : symbols[task.status]));
-    const copy = el("span", "task-copy", el("span", "task-title", title));
-    const open = el(task ? "button" : "div", "task-open", mark, copy);
+    const copy = el("span", "task-copy", el("span", "task-title", el("span", "", title)));
+    const open = el(task ? "button" : "div", "task-open", copy);
     if (task) {
       copy.append(taskInfo(t, task, refs.clock, format));
       open.id = `open-${taskId}`;
@@ -174,6 +233,11 @@ export function taskList(language: keyof typeof strings, refs: References & { cl
     const manage = tool(`manage-link-${taskId}`, t.manageLink, t.manageShort, "link", () => actions.manage(taskId));
     manage.setAttribute("aria-label", `${t.manageLink} · ${title}`);
     const row = el("li", "task-row", open, manage);
+    if (task) {
+      row.dataset.status = task.status;
+      row.prepend(checkControl(t, link, task, title, actions));
+    }
+    if (leaving) row.dataset.leaving = "";
     row.dataset.tone = !task ? "warn" : restricted ? "muted" : task.status === "ready" ? "normal" :
       task.status === "done" ? "success" : task.status === "waiting" ? "warn" : "muted";
     group.append(row);

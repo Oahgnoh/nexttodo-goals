@@ -1,8 +1,11 @@
 import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, TaskId } from "@nexttodo/plugin";
 
-type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
+type Appearance = Pick<Context, "language" | "layout"> & {
+  theme: Pick<Context["theme"], "base" | "dark"> & Partial<Pick<Context["theme"], "controls" | "motion">>;
+};
 type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "folder" | "user" | "item">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "pickFolder" | "choose" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "pickFolder" | "choose" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">
+  & { sound(name: string): Promise<void> };
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
 type FailureSite = keyof Nt["storage"] | "exitAfterApply";
@@ -21,6 +24,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   const signals = new Map<string, Set<() => void>>();
   const backs: Array<() => void> = [];
   const toasts: string[] = [];
+  const sounds: string[] = [];
   let confirmed = false;
 
   let sequence = 0;
@@ -70,6 +74,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   };
   const ui: MockUi = {
     async toast(text) { toasts.push(text); },
+    async sound(name) { sounds.push(name); },
     async confirm() { const answer = confirmed; confirmed = false; return answer; },
     async pickDate() { return null; },
     async pickLook() { return null; },
@@ -137,6 +142,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   };
   const mockNt = {
     toasts,
+    sounds: () => [...sounds],
     get writes() { return writes; },
     get listeners() { return { context: contexts.size, data: changes.size, back: backs.length }; },
     confirm(answer: boolean) { confirmed = answer; },
@@ -173,8 +179,14 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     const { base, dark } = context.theme;
     const shade = { default: 24, plain: 0, paper: 48, glass: 32 }[base];
     const tone = dark ? 255 - shade : shade;
+    const controls = context.theme.controls ?? base;
     root.dataset.ntTheme = base;
+    root.dataset.ntControls = controls;
     root.dataset.ntScheme = root.style.colorScheme = dark ? "dark" : "light";
+    root.style.setProperty("--mock-check-size", `${controls === "plain" ? 22 : controls === "paper" ? 17 : 24}px`);
+    root.style.setProperty("--mock-check-radius", controls === "plain" ? "4px" : controls === "paper" ? "2.5px" : "50%");
+    root.style.setProperty("--mock-check-margin", controls === "plain" ? "0 1px" : controls === "paper" ? "0 2px 0 3px" : "0");
+    root.style.setProperty("--mock-check-border", controls === "plain" ? "1.5px" : controls === "paper" ? "1.3px" : "2px");
     root.style.setProperty("--nt-text", `rgb(${tone}, ${tone}, ${tone})`);
     root.style.setProperty("--nt-text-variant", dark ? "rgb(204, 204, 204)" : "rgb(80, 80, 80)");
   }
@@ -446,4 +458,52 @@ export function installMockNt(initial: FrameContext, writes = 0) {
       icon.style.width = icon.style.height = `${Number(host.getAttribute("size")) || 20}px`;
     });
   }
+  customElements.define("nt-task", class extends HTMLElement {
+    static observedAttributes = ["task"];
+    cleanup: (() => void) | undefined;
+    token = 0;
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>
+        :host { display:flex; align-items:center; gap:12px; box-sizing:border-box; min-height:48px; padding:8px var(--nt-space);
+          color:var(--nt-text); background:var(--nt-group); font:var(--nt-font-weight) var(--nt-font-size)/var(--nt-line-height) var(--nt-font) }
+        .check { display:grid; place-items:center; flex:none; box-sizing:border-box; width:var(--mock-check-size,24px); height:var(--mock-check-size,24px);
+          margin:var(--mock-check-margin,0); border:var(--mock-check-border,2px) solid var(--nt-outline); border-radius:var(--mock-check-radius,50%);
+          color:var(--nt-on-primary); background:var(--nt-group); font-size:14px; font-weight:700; line-height:1 }
+        .check.ready { border-color:var(--nt-primary) }
+        .check.waiting { border-style:dashed }
+        .check.paused { border-radius:4px; color:var(--nt-text-variant) }
+        .check.done { color:var(--nt-on-primary); border-color:var(--nt-primary); background:var(--nt-primary) }
+        .check.dropped { color:var(--nt-text-variant); background:transparent }
+        .title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+        .due { flex:none; font-size:14px; color:var(--nt-text-variant) }
+      </style><span class="check"></span><span class="title"></span><span class="due"></span>`;
+      this.addEventListener("click", () => {
+        const id = this.getAttribute("task");
+        if (id && !this.inert) void nt.ui.open(id);
+      });
+    }
+    connectedCallback() {
+      this.cleanup = nt.on("data", () => void this.draw());
+      void this.draw();
+    }
+    disconnectedCallback() { this.cleanup?.(); this.cleanup = undefined; }
+    attributeChangedCallback(name: string) { if (name === "task" && this.isConnected) void this.draw(); }
+    async draw() {
+      const id = this.getAttribute("task");
+      const token = ++this.token;
+      if (!id) return;
+      let tasks: Data["tasks"];
+      try { tasks = (await nt.data()).tasks; } catch { return; }
+      if (token !== this.token || !this.isConnected) return;
+      const task = tasks.find(row => row.id === id);
+      if (!task) return;
+      const root = this.shadowRoot!;
+      const check = root.querySelector<HTMLElement>(".check")!;
+      check.className = `check ${task.status}`;
+      check.textContent = task.status === "done" ? "✓" : task.status === "dropped" ? "×" : task.paused ? "Ⅱ" : "";
+      root.querySelector(".title")!.textContent = task.title;
+      root.querySelector(".due")!.textContent = task.due?.date ?? "";
+    }
+  });
 }

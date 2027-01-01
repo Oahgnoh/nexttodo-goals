@@ -9,8 +9,8 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
   theme: Pick<Context["theme"], "base" | "dark">;
 };
 
-// Only the creation dialog needs the native writer. Board recovery uses storage only.
-export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "choose" | "open"> = nt.ui;
+// Native writes are explicit actions in creation and linked tasks, never board recovery.
+export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "choose" | "open" | "sound" | "toast"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
 export const createDialog = () => taskCreation(nt, store);
 export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>

@@ -7,7 +7,7 @@ Track goals by the share of NextTodo tasks completed. Confirm completion to keep
 **Quick start**
 
 1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select the floating New goal button at the bottom right, enter “Prepare to move” and save. Every goal uses Complete tasks, so a name is all you need.
-2. **Make progress.** In goal details, choose the floating Add task button at the bottom right and create or link two one-time tasks, “Pack boxes” and “Book movers”. Complete one to see 1 / 2 (50%).
+2. **Make progress.** On the Linked tasks card in goal details, choose New or Link and add two one-time tasks, “Pack boxes” and “Book movers”. Select the checkbox beside one task to complete it and see 1 / 2 (50%).
 3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot.
 
 **Tracking and optional settings**
@@ -20,9 +20,13 @@ Open a goal to see a tinted header card in the goal colour with an icon watermar
 
 **Linked tasks**
 
-Create a task or link an existing one directly from the card. Select a title to open the task in NextTodo, or use Manage link (Manage on small screens) to move or remove the link.
+Choose New or Link at the top right of the card, or use either button in the empty state. Select a title to open the task in NextTodo, or select the checkbox at the left to complete it; the two controls are independent. Use Manage link (Manage on small screens) to move or remove the link.
 
 All, Ready and Ended show their respective counts. Choose More for Waiting, Paused or Unscheduled. Unscheduled can overlap other filters, and Ended includes both completed and dropped tasks. These counts describe links, not just the tasks that count toward progress.
+
+Active goals let you complete or restore a one-time task directly. Waiting tasks can also be checked under NextTodo's rules; paused, dropped and restricted tasks cannot. Repeating tasks say Complete this occurrence and advance to the next occurrence with their rules preserved; they do not count toward goal progress. Paused, completed and archived goals are read-only here: resume the goal first or change tasks in NextTodo. Each write checks the current task, link, permissions and recurring occurrence. If it fails, the displayed state stays unchanged and asks you to check.
+
+The checkbox uses NextTodo's native task-row control, following the current theme's controls family (default, glass, paper or plain) for its shape, colour and press feedback. Completion motion matches the built-in families: default and glass pop, paper draws a handwritten tick and strikes the title, and plain plays none. Reduced-motion settings turn these effects off. The plugin API currently exposes only the controls family, not a theme's separate done-effect setting; a custom theme that overrides that effect on its own may look different in the main list.
 
 **Trends & history**
 
@@ -46,7 +50,7 @@ Goals checks for changes about once a minute while NextTodo is open and on retur
 
 **Creating tasks**
 
-Choose the floating Add task button at the bottom right of goal details, then New task. Enter a title. The folder defaults to Root; tapping the folder row still opens the host’s folder picker to choose another folder, and cancelling or leaving it unpicked keeps the current selection. Once a folder is chosen, a clear button appears at the end of the row and returns the selection to Root. Then choose a start date and due date with the wheel dialog. The start date defaults to today and the due date to tomorrow; when the goal is also due today, the due date defaults to today. Only the Use goal dates switch itself is tapped: turning it on sets both dates to the goal’s start and due dates and locks them, and turning it off restores the dates you entered earlier; the row’s label and empty space stay inert, as with a normal switch. Create task adds one task to the chosen folder or Root and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
+Choose New on the Linked tasks card in goal details. Enter a title. The folder defaults to Root; tapping the folder row still opens the host’s folder picker to choose another folder, and cancelling or leaving it unpicked keeps the current selection. Once a folder is chosen, a clear button appears at the end of the row and returns the selection to Root. Then choose a start date and due date with the wheel dialog. The start date defaults to today and the due date to tomorrow; when the goal is also due today, the due date defaults to today. Only the Use goal dates switch itself is tapped: turning it on sets both dates to the goal’s start and due dates and locks them, and turning it off restores the dates you entered earlier; the row’s label and empty space stay inert, as with a normal switch. Create task adds one task to the chosen folder or Root and links it here. Select its title to manage reminders, repeats and dependencies in NextTodo.
 
 If interrupted, return to Goals or goal details and choose Finish linking or Finish cleanup instead of creating another task. Recovery checks the original ID, never the title, and never creates or deletes a task. If missing, check sync and folder access. If you undid creation or no longer want the link, Dismiss recovery removes only the recovery record.
 
@@ -96,6 +100,6 @@ NextTodo stores your goals in plugin storage (1 MB total). If saving fails, keep
 
 Read tasks, folders and sharing: verify selections and folder access, calculate progress and explain waits. Links and temporary recovery records store identifiers, role, time and step, never task text.
 
-Modify tasks and folders: only to add one task to the chosen folder or Root when you submit. Existing tasks and folders are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
+Modify tasks and folders: only to add one task to the chosen folder or Root when you submit, or to update the completion status of the task you check in goal details, restore it as incomplete, or complete a repeating task's current occurrence. Titles, dates, folders, repetition rules, dependencies and other tasks are not edited. You can limit access to specific folders. Goals never recreates or deletes tasks on undo, unlinking or deleting a goal.
 
 If a task is missing without proof of deletion, its link is kept and the affected total is hidden. Restore folder access to recalculate, or unlink an obsolete reference manually.

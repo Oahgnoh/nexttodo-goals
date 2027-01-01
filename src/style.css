@@ -11,6 +11,7 @@
   --card-pad: var(--space-4);
 }
 #goals:has(.welcome) { padding-bottom: var(--space-4); }
+#goals:has(> .detail:not(.history)) { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
 /* Overview fills the frame: the top bar stays fixed and transparent over the host
    canvas while the list below scrolls on its own, as the community plugin does. */

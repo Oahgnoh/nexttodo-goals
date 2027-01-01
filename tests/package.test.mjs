@@ -280,7 +280,7 @@ test("link and task creation forms always count and the task menu reads the save
   await native(host.frame, [task("a")]);
   await click(host.frame, "goal-g");
   await host.frame.evaluate(() => mockNt.pickTask("a"));
-  await click(host.frame, "linkTask");
+  await click(host.frame, "linked-link");
   const linkForm = await host.openLink();
   await linkForm.waitForSelector("#link-save");
   assert.equal(await linkForm.locator("#link-goal").evaluate(node => node.tagName), "BUTTON");
@@ -301,7 +301,7 @@ test("link and task creation forms always count and the task menu reads the save
   assert.equal(await menu.locator("#link-role").count(), 0);
   await click(menu, "link-cancel");
   await host.page.waitForFunction(() => !window.mockHost.editor);
-  await click(host.frame, "createTask");
+  await click(host.frame, "linked-create");
   const create = await host.openCreate();
   assert.deepEqual(await create.evaluate(() => nt.context.args), { goalId: "g" });
   assert.equal(await create.locator("#task-role,#link-result").count(), 0);
@@ -432,13 +432,241 @@ test("linked task filters keep counts, timing, permissions and focus through nar
   assert.equal(await writes(frame), 0);
 });
 
+test("linked task checks complete, undo, recur and fail without opening or rewriting goals", async t => {
+  const { frame, page } = await start(t);
+  await page.clock.setFixedTime(new Date("2028-02-15T12:00:00"));
+  const { today } = await localDays(frame);
+  const rows = [
+    task("a"), task("w", "waiting"), task("p", "paused"), task("z", "dropped"), task("d", "done"),
+    { ...task("r", "ready", { date: today, repeat: {} }), completions: { count: 2, last: "2028-01-15" } },
+  ];
+  await native(frame, rows);
+  await seed(frame, {
+    "goal:g": normal,
+    ...Object.fromEntries(rows.map((row, index) => [`link:${row.id}`, link(row.id, index)])),
+  });
+  await click(frame, "goal-g");
+  await frame.waitForSelector("#check-a");
+  await waitScore(frame, "25%");
+
+  const controls = await frame.locator("#linked-tasks .task-row").evaluateAll(items => items.map(row => {
+    const button = row.querySelector(".task-check");
+    const face = button.querySelector("nt-task");
+    const box = button.getBoundingClientRect();
+    return {
+      id: button.id, role: button.getAttribute("role"), checked: button.getAttribute("aria-checked"),
+      disabled: button.disabled, label: button.getAttribute("aria-label"), title: button.title,
+      tag: face.tagName, task: face.getAttribute("task"), ariaHidden: face.getAttribute("aria-hidden"),
+      inert: face.inert, size: [Math.round(box.width), Math.round(box.height)], marks: row.querySelectorAll(".task-mark").length,
+    };
+  }));
+  const control = id => controls.find(row => row.id === `check-${id}`);
+  assert.deepEqual(control("a"), {
+    id: "check-a", role: "checkbox", checked: "false", disabled: false,
+    label: "完成事项 · 原生-a", title: "完成事项 · 原生-a", tag: "NT-TASK", task: "a",
+    ariaHidden: "true", inert: true, size: [44, 44], marks: 0,
+  });
+  assert.equal(control("w").disabled, false);
+  assert.equal(control("w").label, "完成事项 · 原生-w");
+  assert.equal(control("p").disabled, true);
+  assert.equal(control("z").disabled, true);
+  assert.equal(control("d").checked, "true");
+  assert.equal(control("d").disabled, false);
+  assert.equal(control("d").label, "撤销完成 · 原生-d");
+  assert.equal(control("r").disabled, false);
+  assert.equal(control("r").label, "完成本次 · 原生-r");
+  assert.ok(controls.every(row => row.tag === "NT-TASK" && row.inert && row.ariaHidden === "true" && row.marks === 0));
+
+  await page.evaluate(() => {
+    window.openCalls = [];
+    window.addEventListener("message", ({ data }) => {
+      if (data.method === "open") window.openCalls.push(data.args[0]);
+    });
+  });
+  await click(frame, "open-a");
+  assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+  assert.deepEqual(await frame.evaluate(() => mockNt.sounds()), []);
+
+  await frame.locator("#check-a").click();
+  await frame.waitForSelector('#check-a[aria-checked="true"]:not([aria-busy])');
+  await idle(frame);
+  await waitScore(frame, "50%");
+  assert.equal(await focus(frame), "check-a");
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [[{ op: "task.update", id: "a", done: true, today }]]);
+  assert.deepEqual(await frame.evaluate(() => mockNt.sounds()), ["done"]);
+  assert.equal(await writes(frame), 0);
+  assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
+
+  await frame.locator("#check-a").click();
+  await frame.waitForSelector('#check-a[aria-checked="false"]:not([aria-busy])');
+  await idle(frame);
+  await waitScore(frame, "25%");
+  assert.equal(await focus(frame), "check-a");
+  assert.deepEqual((await frame.evaluate(() => mockNt.applied())).at(-1), [{ op: "task.update", id: "a", done: false }]);
+  assert.deepEqual(await frame.evaluate(() => mockNt.sounds()), ["done"]);
+
+  await frame.evaluate(() => mockNt.failNext("apply", "forbidden"));
+  await frame.locator("#check-a").click();
+  await frame.waitForFunction(() => mockNt.toasts.includes("无法修改此事项，请检查文件夹和插件权限。"));
+  await idle(frame);
+  assert.equal(await frame.locator("#check-a").getAttribute("aria-checked"), "false");
+  assert.equal(await frame.locator("#check-a").getAttribute("aria-busy"), null);
+  assert.deepEqual(await frame.evaluate(() => mockNt.sounds()), ["done"]);
+  await waitScore(frame, "25%");
+
+  await frame.locator("#check-r").click();
+  await frame.waitForSelector('#check-r[aria-busy="true"][aria-checked="true"]');
+  await frame.waitForFunction(async () => (await nt.data()).tasks.find(task => task.id === "r")?.completions?.count === 3);
+  await idle(frame);
+  assert.deepEqual((await frame.evaluate(() => mockNt.applied())).at(-1), [{
+    op: "task.update", id: "r", done: true, today, occurrence: { due: today, completions: 2 },
+  }]);
+  assert.deepEqual(await frame.evaluate(() => mockNt.sounds()), ["done", "done"]);
+  assert.equal(await frame.locator("#check-r > nt-icon").count(), 1);
+  await frame.waitForSelector('#check-r[aria-checked="false"]:not([aria-busy])');
+  assert.equal(await frame.locator("#check-r > nt-icon").count(), 0);
+  assert.match(await frame.innerText("#open-r"), /重复 · 不计入进度/);
+  await waitScore(frame, "25%");
+  assert.equal(await writes(frame), 0);
+});
+
+test("linked task checks preserve native theme shapes, compact layout, touch targets and motion families", async t => {
+  const { frame, page } = await start(t);
+  await frame.evaluate(() => mockNt.folders([
+    { id: "library", name: "Library", parent_id: null },
+    { id: "viewonly", name: "View only", parent_id: null, plugin: { access: "view" } },
+  ]));
+  const rows = [
+    { ...task("a"), title: longName }, task("b"), task("c", "waiting"), task("d", "paused"),
+    task("e", "done"), task("f", "dropped"), { ...task("ro"), folder_id: "viewonly" },
+  ];
+  await native(frame, rows);
+  await seed(frame, {
+    "goal:g": normal,
+    ...Object.fromEntries(rows.map((row, index) => [`link:${row.id}`, link(row.id, index)])),
+  });
+  await click(frame, "goal-g");
+  await frame.waitForSelector("#check-ro");
+
+  for (const [width, language, dark, controls, radius] of [
+    [390, "zh", false, "default", "50%"], [320, "en", true, "plain", "4px"],
+    [390, "zh", false, "paper", "2.5px"], [1024, "en", true, "glass", "50%"],
+  ]) {
+    await page.setViewportSize({ width, height: 820 });
+    await frame.evaluate(({ language, width, dark, controls }) => mockNt.setContext({
+      language, layout: width > 600 ? "wide" : "narrow", theme: { base: controls === "plain" ? "default" : controls, controls, dark },
+    }), { language, width, dark, controls });
+    await frame.waitForSelector(`#linked-tasks[data-controls="${controls}"]`);
+    const layout = await frame.locator("#linked-tasks").evaluate(card => {
+      const rect = node => node.getBoundingClientRect();
+      const round = value => Math.round(value);
+      const box = rect(card);
+      const items = [...card.querySelectorAll(".task-row")].map(row => {
+        const button = row.querySelector(".task-check"), face = button.querySelector("nt-task");
+        const check = rect(button), open = rect(row.querySelector(".task-open")), manage = rect(row.querySelector(".task-tool"));
+        const slots = [check, open, manage];
+        return {
+          id: button.id, left: row.scrollWidth <= row.clientWidth + 1,
+          slots: slots.every(slot => slot.left >= box.left - 1 && slot.right <= box.right + 1 && slot.width >= 44),
+          separated: check.right <= open.left + 1 && open.right <= manage.left + 1,
+          size: [check.width, check.height],
+          face: [round(rect(face).left - check.left), round(rect(face).top - check.top)],
+          clipped: face.scrollWidth > face.clientWidth && rect(face).right <= check.right + 1,
+          radius: getComputedStyle(face.shadowRoot.querySelector(".check")).borderRadius,
+          inert: face.inert && face.getAttribute("aria-hidden") === "true",
+          disabled: button.disabled,
+        };
+      });
+      return { width: document.documentElement.scrollWidth <= innerWidth, items, controls: card.dataset.controls };
+    });
+    assert.equal(layout.width, true, `${width} ${language} ${controls}`);
+    assert.equal(layout.controls, controls);
+    assert.ok(layout.items.every(item => item.left && item.slots && item.separated &&
+      item.size.every(value => Math.round(value) === 44) && item.face.every(value => value >= 0) &&
+      item.clipped && item.inert && item.radius === (item.id === "check-d" ? "4px" : radius)),
+      `${width} ${language} ${controls} expected=${JSON.stringify(radius)} ${JSON.stringify(layout.items)}`);
+    const state = Object.fromEntries(layout.items.map(item => [item.id, item.disabled]));
+    assert.deepEqual(state, {
+      "check-a": false, "check-b": false, "check-c": false, "check-d": true,
+      "check-e": false, "check-f": true, "check-ro": true,
+    });
+  }
+
+  // The first complete also exercises leaving the filtered list; its transient
+  // done state must be visible before the row is removed.
+  await page.setViewportSize({ width: 390, height: 820 });
+  await frame.evaluate(() => mockNt.setContext({
+    language: "zh", layout: "narrow", theme: { base: "default", controls: "default", dark: false },
+  }));
+  await frame.waitForSelector('#linked-tasks[data-controls="default"]');
+  await click(frame, "tasks-doable");
+  await frame.locator("#check-a").click();
+  await frame.waitForSelector('.task-row[data-effect="pop"] #check-a[aria-busy="true"]');
+  await frame.waitForFunction(() => !document.querySelector("#open-a"));
+  assert.equal(await frame.innerText("#tasks-ended .filter-count"), "3");
+  assert.deepEqual(await frame.evaluate(() => mockNt.sounds()), ["done"]);
+  await click(frame, "tasks-ended");
+  await frame.locator("#check-a").click();
+  await frame.waitForFunction(() => !document.querySelector("#open-a"));
+  assert.equal(await frame.innerText("#tasks-ended .filter-count"), "2");
+  await click(frame, "tasks-allTasks");
+  await frame.waitForSelector("#check-a");
+  await frame.waitForFunction(async () => (await nt.data()).tasks.find(task => task.id === "a")?.status === "ready");
+
+  for (const [controls, effect] of [["default", "pop"], ["glass", "pop"], ["paper", "ink"]]) {
+    await frame.evaluate(controls => mockNt.setContext({
+      theme: { base: controls, controls, dark: controls === "glass" },
+    }), controls);
+    await frame.waitForSelector(`#linked-tasks[data-controls="${controls}"]`);
+    await frame.locator("#check-a").click();
+    await frame.waitForSelector(`.task-row[data-effect="${effect}"] #check-a[aria-busy="true"]`);
+    const motion = await frame.locator("#check-a").evaluate(button => {
+      const row = button.closest(".task-row");
+      const child = button.querySelector(":scope > :not(nt-icon)");
+      return {
+        face: getComputedStyle(child).animationName,
+        title: getComputedStyle(row.querySelector(".task-title > span")).animationName,
+        overlay: button.querySelectorAll(":scope > nt-icon").length,
+      };
+    });
+    assert.equal(motion.face, effect === "ink" ? "task-ink" : "task-pop", controls);
+    assert.equal(motion.title, "task-strike", controls);
+    assert.equal(motion.overlay, 0, controls);
+    await frame.waitForSelector('#check-a[aria-checked="true"]:not([aria-busy])');
+    assert.equal(await frame.locator('.task-row[data-effect]').count(), 0);
+    await frame.locator("#check-a").click();
+    await frame.waitForSelector('#check-a[aria-checked="false"]:not([aria-busy])');
+  }
+
+  await frame.evaluate(() => mockNt.setContext({
+    theme: { base: "default", controls: "plain", dark: false },
+  }));
+  await frame.waitForSelector('#linked-tasks[data-controls="plain"]');
+  await frame.locator("#check-a").click();
+  await frame.waitForSelector('#check-a[aria-checked="true"]:not([aria-busy])');
+  assert.equal(await frame.locator('.task-row[data-effect]').count(), 0);
+  await frame.locator("#check-a").click();
+  await frame.waitForSelector('#check-a[aria-checked="false"]:not([aria-busy])');
+
+  await frame.evaluate(() => mockNt.setContext({
+    theme: { base: "default", controls: "default", dark: false },
+  }));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await frame.waitForSelector('#linked-tasks[data-controls="default"]');
+  await frame.locator("#check-a").click();
+  await frame.waitForSelector('#check-a[aria-checked="true"]:not([aria-busy])');
+  assert.equal(await frame.locator('.task-row[data-effect]').count(), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+});
+
 test("interrupted task creation resumes with one direct link and no second native task", async t => {
   const host = await start(t);
   const { frame } = host;
   await seed(frame, { "goal:g": normal });
   await frame.evaluate(() => mockNt.folders([{ id: "library", name: "图书馆", parent_id: null }]));
   await click(frame, "goal-g");
-  await click(frame, "createTask");
+  await click(frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   await form.fill("#task-title", "读完第一章");
@@ -945,37 +1173,32 @@ test("pace check keeps notes separate and only judges active multi-day goals", a
   assert.equal(await writes(frame), 0);
 });
 
-test("detail floats add task and the community menu and dialogs share the sheet layout", async t => {
+test("detail actions live on the linked tasks card and dialogs share the sheet layout", async t => {
   const host = await start(t);
   await host.page.setViewportSize({ width: 390, height: 844 });
   await seed(host.frame, { "goal:g": normal });
   await host.frame.waitForSelector(".overview #goal-g");
   await click(host.frame, "goal-g");
-  await host.frame.waitForSelector("#addTask.fab");
-  const fab = host.frame.locator("#addTask.fab");
-  assert.ok(await fab.isVisible());
-  assert.equal(await fab.innerText(), "添加事项");
-  assert.equal(await fab.evaluate(node => getComputedStyle(node).position), "fixed");
-  const fabBox = await fab.boundingBox();
-  assert.ok(fabBox && Math.round(fabBox.height) === 56 && 390 - (fabBox.x + fabBox.width) <= 24 &&
-    844 - (fabBox.y + fabBox.height) <= 24);
-  await fab.click();
-  await host.frame.waitForSelector("#addTask-menu:not([hidden])");
-  const menu = await host.frame.locator("#addTask-menu").evaluate(node => {
-    for (const animation of node.getAnimations()) animation.finish();
-    const rect = node.getBoundingClientRect();
-    const css = getComputedStyle(node);
-    return { x: rect.x, y: rect.y, w: rect.width, h: rect.height, position: css.position,
-      padding: css.padding, minWidth: css.minWidth,
-      items: [...node.querySelectorAll("button")].map(b => b.textContent) };
+  await host.frame.waitForSelector("#linked-tasks #linked-create");
+  assert.equal(await host.frame.locator("#addTask, .detail-fab").count(), 0);
+  const cardActions = await host.frame.locator("#linked-tasks").evaluate(card => {
+    const create = card.querySelector("#linked-create"), link = card.querySelector("#linked-link");
+    const rect = node => node.getBoundingClientRect();
+    const box = rect(card), empty = rect(card.querySelector(".task-empty"));
+    const a = rect(create), b = rect(link);
+    return {
+      emptyStateOnly: !!create.closest(".task-empty") && !!link.closest(".task-empty") &&
+        !card.querySelector(".card-head #linked-create, .card-head #linked-link"),
+      labels: [create.innerText, link.innerText],
+      inside: [a, b].every(r => r.left >= box.left && r.right <= box.right && r.width >= 44 && r.height >= 44),
+      row: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) <= 2 && a.right < b.left,
+      centered: Math.abs((a.left + b.right) / 2 - (empty.left + empty.right) / 2) <= 4,
+    };
   });
-  assert.deepEqual(menu.items, ["新建事项", "关联已有事项"]);
-  assert.equal(menu.position, "fixed");
-  assert.equal(menu.padding, "6px");
-  assert.equal(menu.minWidth, "152px");
-  assert.ok(menu.x >= 0 && menu.x + menu.w <= 390 && menu.y >= 0 && menu.y + menu.h <= 844);
-  assert.ok(menu.y + menu.h <= fabBox.y);
-  await host.frame.locator("#createTask").click();
+  assert.deepEqual(cardActions, {
+    emptyStateOnly: true, labels: ["新建", "关联已有"], inside: true, row: true, centered: true,
+  });
+  await click(host.frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   const create = await form.evaluate(() => {
@@ -1571,7 +1794,7 @@ test("date dialog Back closes only the picker in goal and task dialogs", async t
 
   await seed(host.frame, { "goal:g": normal });
   await click(host.frame, "goal-g");
-  await click(host.frame, "createTask");
+  await click(host.frame, "linked-create");
   const create = await host.openCreate();
   await create.waitForSelector("#create-submit");
   assert.equal(await create.locator("#task-start").evaluate(node => node.tagName), "SPAN");
@@ -1591,7 +1814,7 @@ test("new task dialog drops its duplicate title and picks the due date with the 
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal });
   await click(host.frame, "goal-g");
-  await click(host.frame, "createTask");
+  await click(host.frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   assert.equal(await form.locator("h1").count(), 0);
@@ -1721,7 +1944,7 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   await seed(host.frame, { "goal:same": sameDay });
   await host.frame.waitForSelector("#goal-same");
   await click(host.frame, "goal-same");
-  await click(host.frame, "createTask");
+  await click(host.frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   assert.equal(await dayText(form, "task-start"), dayLabel(today));
@@ -1732,7 +1955,7 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   await seed(host.frame, { "goal:g": normal });
   await host.frame.waitForSelector("#goal-g");
   await click(host.frame, "goal-g");
-  await click(host.frame, "createTask");
+  await click(host.frame, "linked-create");
   const plain = await host.openCreate();
   await plain.waitForSelector("#create-submit");
   assert.equal(await dayText(plain, "task-start"), dayLabel(today));
@@ -1747,7 +1970,7 @@ test("new task starts in the root folder and submits without a folder_id", async
   const { frame } = host;
   await seed(frame, { "goal:g": normal });
   await click(frame, "goal-g");
-  await click(frame, "createTask");
+  await click(frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   assert.equal((await form.locator("#task-folder").textContent()).trim(), "根目录");
@@ -1795,7 +2018,7 @@ test("a chosen folder shows a clear button that restores the root default", asyn
   await seed(frame, { "goal:g": normal });
   await frame.evaluate(() => mockNt.folders([{ id: "library", name: "图书馆", parent_id: null }]));
   await click(frame, "goal-g");
-  await click(frame, "createTask");
+  await click(frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   await form.fill("#task-title", "图书馆事项");
@@ -1887,7 +2110,7 @@ test("the use goal dates switch fills and locks both dates, then restores the dr
   await seed(host.frame, { "goal:d": dated });
   await host.frame.waitForSelector("#goal-d");
   await click(host.frame, "goal-d");
-  await click(host.frame, "createTask");
+  await click(host.frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), false);
@@ -1924,7 +2147,7 @@ test("a goal missing a date leaves the switch disabled without extra copy", asyn
   await seed(host.frame, { "goal:u": undated });
   await host.frame.waitForSelector("#goal-u");
   await click(host.frame, "goal-u");
-  await click(host.frame, "createTask");
+  await click(host.frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);

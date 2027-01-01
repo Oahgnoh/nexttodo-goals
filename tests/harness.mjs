@@ -72,6 +72,42 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
       description: "", start: op.start ?? null, done_at: null, dropped: false, assignees: [], created_by: context.user });
     notify();
   }
+  function updateTask(ops, allowed) {
+    if (!allowed || !Array.isArray(ops) || ops.length !== 1) return "forbidden";
+    const op = ops[0];
+    if (!op || op.op !== "task.update") return "forbidden";
+    const keys = Object.keys(op);
+    if (!keys.includes("id") || !keys.includes("done") ||
+        keys.some(key => !["op", "id", "done", "today", "occurrence"].includes(key)) ||
+        typeof op.id !== "string" || !op.id.trim() || typeof op.done !== "boolean") return "invalid";
+    const task = tasks.find(row => row.id === op.id);
+    if (!task) return "not_found";
+    if (denied) return "forbidden";
+    if (task.paused || task.status === "dropped") return "invalid";
+    if (!op.done) {
+      if ("today" in op || "occurrence" in op) return "invalid";
+      if (task.status === "done") { task.status = "ready"; task.done_at = null; notify(); }
+      return;
+    }
+    if (task.status === "done") return;
+    if (task.due?.repeat) {
+      if (typeof op.today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(op.today) ||
+          !Number.isFinite(Date.parse(op.today)) || new Date(op.today).toISOString().slice(0, 10) !== op.today ||
+          !op.occurrence || typeof op.occurrence !== "object" ||
+          Object.keys(op.occurrence).some(key => !["due", "completions"].includes(key))) return "invalid";
+      if (op.occurrence.due !== task.due.date || op.occurrence.completions !== (task.completions?.count ?? 0)) return;
+      task.completions = { ...(task.completions ?? {}), count: (task.completions?.count ?? 0) + 1, last: op.today };
+    } else {
+      if ("occurrence" in op) return "invalid";
+      // The SDK accepts the device day on any completion; one-off tasks may use
+      // it to evaluate due-after dates. The fixture does not model those dates.
+      if ("today" in op && (typeof op.today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(op.today) ||
+          !Number.isFinite(Date.parse(op.today)) || new Date(op.today).toISOString().slice(0, 10) !== op.today)) return "invalid";
+      task.status = "done";
+      task.done_at = Date.now();
+    }
+    notify();
+  }
   window.addEventListener("message", ({ source, data }) => {
     const fromMain = source === main.frame.contentWindow;
     const fromDialog = source === editor?.frame.contentWindow;
@@ -109,7 +145,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, shares,
         prefs: {}, dependencies: [], completions: [], people: [], attachments: [] });
       case "apply": {
-        const error = createTask(first);
+        const error = first?.[0]?.op === "task.update" ? updateTask(first, fromMain) : createTask(first);
         if (error) return reply(undefined, error);
         if (fromDialog && editor.frame.name === "create-task" && failures.delete("exitAfterApply")) return closeEditor();
         break;
