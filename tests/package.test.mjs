@@ -15,7 +15,6 @@ const editorHtml = dialog("editor");
 const linkHtml = strFromU8(files[manifest.menus[0].file]);
 const createHtml = dialog("create-task");
 const detailHtml = panel("task-goal");
-const folderHtml = panel("folder-goals");
 const backgroundHtml = strFromU8(files[manifest.background]);
 
 const normal = createGoal("g", { name: "阅读计划", description: "周末留一小时", start: null,
@@ -42,7 +41,7 @@ async function click(frame, id) {
   await target.click();
 }
 async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml);
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
@@ -70,6 +69,14 @@ async function act(frame, id, confirm = false) {
   await click(frame, id);
   await idle(frame);
 }
+async function localDays(frame) {
+  return frame.evaluate(() => {
+    const pad = value => String(value).padStart(2, "0");
+    const day = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const today = new Date();
+    return { today: day(today), next: day(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)) };
+  });
+}
 async function editorContract(form, language = "zh") {
   assert.equal(await form.innerText("#mode"), language === "zh" ? "完成事项" : "Complete tasks");
   assert.equal(await form.locator("h1").count(), 0);
@@ -78,6 +85,10 @@ async function editorContract(form, language = "zh") {
   for (const id of ["name", "start", "due", "description", "pace", "save", "cancel"]) assert.ok(await form.locator(`#${id}`).count(), id);
   assert.equal(await form.locator("#pace").evaluate(node => node.tagName), "NT-SEGMENTED");
   assert.deepEqual(await form.locator("#pace button").allInnerTexts(), language === "zh" ? ["关闭", "开启"] : ["Off", "On"]);
+  assert.equal(await form.locator("#pace-help").isVisible(), true);
+  assert.equal(await form.locator("#pace-help").evaluate(node => node.previousElementSibling?.matches(".fields")), true);
+  assert.equal(await form.locator(".field-label").evaluateAll(nodes => nodes.some(node => /选填|optional/i.test(node.textContent))), false);
+  assert.equal(await form.locator("#clear-start,#clear-due").count(), 0);
 }
 
 test("ZIP manifest and packaged pages exclude retired features", () => {
@@ -88,7 +99,8 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
   assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task"]);
-  assert.deepEqual(manifest.panels.map(row => row.id), ["task-goal", "folder-goals"]);
+  assert.deepEqual(manifest.panels.map(row => row.id), ["task-goal"]);
+  assert.equal(files["folder.html"], undefined);
   assert.equal(manifest.background, "background.html");
   assert.equal(manifest.cards, undefined);
   assert.equal(manifest.badges, undefined);
@@ -98,13 +110,13 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
     assert.ok(form.includes(selector) && form.includes("[hidden]"), selector);
     assert.ok(!form.includes(".overview"), selector);
   }
-  for (const entry of [editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
+  for (const entry of [editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml]) {
     assert.ok(!entry.includes("Search and sort"));
   }
   for (const path of ["entry.html", "weights.html", "review.html", "done.html", "template.html"]) {
     assert.equal(files[path], undefined, path);
   }
-  for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
+  for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml]) {
     assert.doesNotMatch(text, /累计数量|更新数值|重复打卡|拆分子目标|稍后设置|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/);
   }
   for (const [path, bytes] of Object.entries(files)) {
@@ -219,8 +231,13 @@ test("link and task creation forms always count and the task menu reads the save
   await click(host.frame, "linkTask");
   const linkForm = await host.openLink();
   await linkForm.waitForSelector("#link-save");
-  assert.equal(await linkForm.locator("#link-goal").evaluate(node => node.value), "g");
+  assert.equal(await linkForm.locator("#link-goal").evaluate(node => node.tagName), "BUTTON");
+  assert.equal(await linkForm.innerText("#link-goal-name"), "阅读计划");
   assert.equal(await linkForm.locator("#link-result,#link-role").count(), 0);
+  await linkForm.evaluate(() => mockNt.choose("g"));
+  await click(linkForm, "link-goal");
+  assert.deepEqual(await linkForm.evaluate(() => mockNt.choiceCalls()), [{
+    options: [{ value: "g", label: "阅读计划" }], at: "link-goal", value: "g" }]);
   assert.deepEqual(await linkForm.evaluate(() => nt.context.args), { goalId: "g", taskId: "a" });
   await click(linkForm, "link-save");
   await host.page.waitForFunction(() => !window.mockHost.editor);
@@ -251,8 +268,11 @@ test("interrupted task creation resumes with one direct link and no second nativ
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   await form.fill("#task-title", "读完第一章");
-  await form.evaluate(() => mockNt.pickFolder("library"));
+  const startDay = await form.inputValue("#task-start"), dueDay = await form.inputValue("#task-due");
   await click(form, "pick-folder");
+  await form.waitForSelector(".folder-picker-sheet");
+  await form.locator('.folder-choice[data-folder="library"]').click();
+  await form.waitForSelector(".folder-picker-overlay", { state: "detached" });
   await waitText(form, "#task-folder", "图书馆");
   await form.evaluate(() => mockNt.failNext("exitAfterApply"));
   await click(form, "create-submit");
@@ -260,7 +280,8 @@ test("interrupted task creation resumes with one direct link and no second nativ
   const records = await snapshot(frame);
   const pending = Object.values(records).find(row => row.operationId);
   const [[op]] = await frame.evaluate(() => mockNt.applied());
-  assert.deepEqual(op, { op: "task.create", id: pending.link.taskId, title: "读完第一章", folder_id: "library" });
+  assert.deepEqual(op, { op: "task.create", id: pending.link.taskId, title: "读完第一章", start: startDay,
+    folder_id: "library", due: { date: dueDay } });
   const position = link(op.id, pending.link.linkedAt);
   assert.deepEqual(records, { "goal:g": normal, [`create:${pending.operationId}`]: {
     version: 1, operationId: pending.operationId, folderId: "library", step: "verify", link: position,
@@ -343,15 +364,11 @@ test("task history deduplicates same-day completion points and paginates dense s
   assert.match(await host.frame.locator(".history-value").innerText(), /200 项/);
 });
 
-test("details and folder panels expose only task links and preserve stale-click protection", async t => {
+test("detail panel exposes only task links and preserves stale-click protection", async t => {
   const host = await start(t);
   const records = { "goal:g": normal, "link:a": link("a"), "link:b": link("b") };
   await seed(host.frame, records);
   await native(host.frame, [task("a"), task("b", "done")]);
-  const folder = await host.openFolder("library");
-  await waitText(folder, "#folder-goal-g .folder-name", normal.name);
-  assert.equal(await folder.innerText(".folder-info strong"), "整体进度 50%");
-  await host.closeEditor();
   const detail = await host.openDetail("a");
   await waitText(detail, ".detail-goal", normal.name);
   assert.equal(await detail.innerText(".detail-value"), "50%");
@@ -517,7 +534,7 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   assert.equal(Math.round(create.tile.height), 56);
   assert.equal(create.title, "22px");
   assert.ok(parseFloat(create.titleBorder) >= 1);
-  assert.equal(create.rows.length, 2);
+  assert.equal(create.rows.length, 4);
   assert.ok(create.rows.every(h => h >= 52));
   assert.equal(create.folderTag, "BUTTON");
   assert.equal(create.folderRadius, "16px");
@@ -583,7 +600,9 @@ test("details drop the remaining card and dialogs use the host segmented pace co
   assert.ok(paced.width >= 120 && paced.width <= 150);
   assert.equal(paced.value, "deadlines");
   assert.deepEqual(await form.locator("#pace button").allInnerTexts(), ["关闭", "开启"]);
-  assert.equal(await form.locator("#pace-help").isVisible(), false);
+  assert.equal(await form.locator("#pace-help").isVisible(), true);
+  assert.equal(await form.locator("#pace-help").evaluate(node => node.previousElementSibling?.matches(".fields")), true);
+  assert.match(await form.innerText("#pace-help"), /开始日期和截止日期.*时间进度/);
   await form.locator('#pace button[data-value="even"]').click();
   assert.equal(await form.locator("#pace").evaluate(node => node.value), "even");
   assert.equal(await form.locator("#pace-help").isVisible(), true);
@@ -737,7 +756,7 @@ test("new task dialog drops its duplicate title and picks the due date with the 
   await form.locator(".date-picker-confirm").click();
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
   assert.equal(await form.inputValue("#task-due"), "2027-12-31");
-  assert.equal(await form.locator("#clear-due").isVisible(), true);
+  assert.equal(await form.locator("#clear-due,#clear-start").count(), 0);
 });
 
 test("short editor supports direct date validation, bilingual labels and Enter save", async t => {
@@ -763,6 +782,172 @@ test("short editor supports direct date validation, bilingual labels and Enter s
   const [saved] = Object.values(await snapshot(host.frame));
   assert.deepEqual([saved.version, saved.name, saved.start, saved.due], [3, "短屏目标", "2027-01-01", "2027-01-06"]);
   assert.equal(await host.frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test("goal start and due dates are required on create and edit", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await editorContract(form);
+  await form.fill("#name", "必填日期");
+  await form.fill("#start", "");
+  await form.fill("#due", "");
+  await click(form, "save");
+  assert.equal(await focus(form), "start");
+  assert.equal(await form.innerText("#error"), "请选择开始日期。");
+  await form.fill("#start", "2027-01-10");
+  await click(form, "save");
+  assert.equal(await focus(form), "due");
+  assert.equal(await form.innerText("#error"), "请选择截止日期。");
+  await form.fill("#due", "2027-01-09");
+  await click(form, "save");
+  assert.equal(await focus(form), "due");
+  assert.equal(await form.innerText("#error"), "截止日期不能早于开始日期。");
+  await form.fill("#due", "2027-01-11");
+  await saveForm(host, form);
+  const [created] = Object.values(await snapshot(host.frame));
+  assert.deepEqual([created.start, created.due], ["2027-01-10", "2027-01-11"]);
+
+  await seed(host.frame, { "goal:g": normal });
+  await host.frame.waitForSelector("#goal-g");
+  await click(host.frame, "goal-g");
+  const edit = await open(host, "edit");
+  assert.equal(await edit.inputValue("#start"), "");
+  await click(edit, "save");
+  assert.equal(await focus(edit), "start");
+  assert.equal(await edit.innerText("#error"), "请选择开始日期。");
+});
+
+test("task date arrows share the row press instead of a separate highlight", async t => {
+  const host = await start(t);
+  await host.page.setViewportSize({ width: 390, height: 844 });
+  const form = await open(host);
+  const box = await form.locator("#pick-start").boundingBox();
+  assert.ok(box);
+  await host.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await host.page.mouse.down();
+  await form.waitForFunction(() => {
+    const row = document.querySelector("#pick-start")?.closest(".field-row");
+    return row && getComputedStyle(row, "::after").opacity === "1";
+  }, null, { timeout: 2000 });
+  const pressed = await form.evaluate(() => {
+    const button = document.querySelector("#pick-start");
+    const row = button.closest(".field-row");
+    return { button: getComputedStyle(button).backgroundColor, press: getComputedStyle(row, "::after").opacity };
+  });
+  await host.page.mouse.up();
+  await form.waitForSelector(".date-picker-overlay");
+  assert.equal(pressed.button, "rgba(0, 0, 0, 0)");
+  assert.equal(pressed.press, "1");
+  await form.locator(".date-picker-cancel").click();
+  await form.waitForSelector(".date-picker-overlay", { state: "detached" });
+});
+
+test("new task dates default to today and tomorrow; goal due today stays today", async t => {
+  const host = await start(t);
+  const { today, next } = await localDays(host.frame);
+  const sameDay = createGoal("same", { name: "当天目标", description: "", start: today, due: today, icon: null, color: null }, 101);
+  await seed(host.frame, { "goal:same": sameDay });
+  await host.frame.waitForSelector("#goal-same");
+  await click(host.frame, "goal-same");
+  await click(host.frame, "createTask");
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  assert.equal(await form.inputValue("#task-start"), today);
+  assert.equal(await form.inputValue("#task-due"), today);
+  await click(form, "create-cancel");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+
+  await seed(host.frame, { "goal:g": normal });
+  await host.frame.waitForSelector("#goal-g");
+  await click(host.frame, "goal-g");
+  await click(host.frame, "createTask");
+  const plain = await host.openCreate();
+  await plain.waitForSelector("#create-submit");
+  assert.equal(await plain.inputValue("#task-start"), today);
+  assert.equal(await plain.inputValue("#task-due"), next);
+  assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.tagName), "NT-SWITCH");
+  assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);
+});
+
+test("the use goal dates switch fills and locks both dates, then restores the draft", async t => {
+  const host = await start(t);
+  const dated = createGoal("d", { name: "阶段目标", description: "", start: "2032-01-01", due: "2032-02-29", icon: null, color: null }, 102);
+  await seed(host.frame, { "goal:d": dated });
+  await host.frame.waitForSelector("#goal-d");
+  await click(host.frame, "goal-d");
+  await click(host.frame, "createTask");
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  assert.equal(await form.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), false);
+  await form.fill("#task-start", "2029-05-05");
+  await form.fill("#task-due", "2029-05-10");
+  await form.locator("#use-goal-dates").click();
+  assert.equal(await form.inputValue("#task-start"), "2032-01-01");
+  assert.equal(await form.inputValue("#task-due"), "2032-02-29");
+  assert.equal(await form.locator("#task-start").isDisabled(), true);
+  assert.equal(await form.locator("#task-due").isDisabled(), true);
+  assert.equal(await form.locator("#pick-start").isDisabled(), true);
+  assert.equal(await form.locator("#pick-due").isDisabled(), true);
+  assert.equal(await form.locator(".field-row.is-locked").count(), 2);
+  await form.locator("#use-goal-dates").click();
+  assert.equal(await form.inputValue("#task-start"), "2029-05-05");
+  assert.equal(await form.inputValue("#task-due"), "2029-05-10");
+  assert.equal(await form.locator("#task-start").isDisabled(), false);
+  assert.equal(await form.locator(".field-row.is-locked").count(), 0);
+});
+
+test("new task creation can choose the root folder and sends the drafted dates", async t => {
+  const host = await start(t);
+  const { today, next } = await localDays(host.frame);
+  await seed(host.frame, { "goal:g": normal });
+  await click(host.frame, "goal-g");
+  await click(host.frame, "createTask");
+  const form = await host.openCreate();
+  await form.waitForSelector("#create-submit");
+  await form.fill("#task-title", "根目录事项");
+  await click(form, "pick-folder");
+  await form.waitForSelector(".folder-picker-sheet");
+  assert.equal(await form.locator(".folder-choice").first().evaluate(node => node.hasAttribute("data-root")), true);
+  assert.equal(await form.locator(".folder-choice").count(), 1);
+  assert.equal(await form.locator(".folder-picker-empty").isVisible(), true);
+  await form.locator('.folder-choice[data-root]').click();
+  await form.waitForSelector(".folder-picker-overlay", { state: "detached" });
+  await waitText(form, "#task-folder", "根目录");
+  await click(form, "create-submit");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
+  const [[op]] = await host.frame.evaluate(() => mockNt.applied());
+  assert.deepEqual(op, { op: "task.create", id: op.id, title: "根目录事项", start: today, due: { date: next } });
+  assert.equal("folder_id" in op, false);
+});
+
+test("link dialog picks a goal with the shared row and host menu, including error recovery", async t => {
+  const host = await start(t);
+  const second = createGoal("h", { name: "第二个目标", description: "", start: "2027-01-01", due: "2027-02-01", icon: null, color: null }, 103);
+  await seed(host.frame, { "goal:g": normal, "goal:h": second });
+  await native(host.frame, [task("a")]);
+  const form = await host.openMenu("a");
+  await form.waitForSelector("#link-goal");
+  assert.equal(await form.locator("#link-goal").evaluate(node => node.tagName), "BUTTON");
+  assert.equal(await form.locator("#link-goal.field-row").count(), 1);
+  assert.equal(await form.locator("#link-goal nt-icon[name=chevron-right]").count(), 1);
+  assert.equal(await form.innerText("#link-goal-name"), "选择目标");
+  await form.evaluate(() => mockNt.failNext("choose", "forbidden"));
+  await click(form, "link-goal");
+  await waitText(form, "#link-error", "无法访问插件数据");
+  await form.evaluate(() => mockNt.choose("h"));
+  await click(form, "link-goal");
+  await waitText(form, "#link-goal-name", "第二个目标");
+  await waitText(form, "#next-link", "第二个目标");
+  assert.equal(await form.locator("#link-preview").isVisible(), true);
+  const expected = [{ value: "g", label: "阅读计划" }, { value: "h", label: "第二个目标" }];
+  assert.deepEqual(await form.evaluate(() => mockNt.choiceCalls()), [{ options: expected, at: "link-goal" }]);
+  await click(form, "link-save");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await host.frame.waitForSelector("#goal-h");
+  await click(host.frame, "goal-h");
+  await waitScore(host.frame, "0%");
+  assert.equal((await snapshot(host.frame))["link:a"].goalId, "h");
 });
 
 test("background deadline marks remain read-only for task goals", async t => {

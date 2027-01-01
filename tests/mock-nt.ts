@@ -2,7 +2,7 @@ import type { Context, Data, ErrorCode, Events, FolderId, Json, Nt, PluginOp, Ta
 
 type Appearance = Pick<Context, "language" | "layout"> & { theme: Pick<Context["theme"], "base" | "dark"> };
 type FrameContext = Appearance & Pick<Context, "place" | "id" | "args" | "task" | "folder" | "user" | "item">;
-type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "pickFolder" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
+type MockUi = Pick<Nt["ui"], "confirm" | "pickDate" | "pickLook" | "pickTask" | "pickFolder" | "choose" | "open" | "toast" | "onBack" | "dialog" | "close" | "go">;
 type FixtureTask = Pick<Data["tasks"][number], "id" | "title" | "status"> & Record<string, unknown>;
 type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data["folders"][number]>;
 type FailureSite = keyof Nt["storage"] | "exitAfterApply";
@@ -74,6 +74,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     async pickLook() { return null; },
     pickTask: () => call<TaskId | null>("pickTask"),
     pickFolder: () => call<FolderId | null>("pickFolder"),
+    choose: (options, how) => call<string | null>("choose", options, { at: how.at?.id ?? "", value: how.value }),
     open: id => call("open", id),
     go(...to) { return call("go", ...to); },
     onBack(back) {
@@ -140,6 +141,8 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     confirm(answer: boolean) { confirmed = answer; },
     pickTask: (id: TaskId | null) => call("chooseTask", id),
     pickFolder: (id: FolderId | null) => call("chooseFolder", id),
+    choose: (value: string | null) => call("chooseValue", value),
+    choiceCalls: () => call<{ options: { value: string; label: string }[]; at: string; value?: string }[]>("chooseCalls"),
     folders: (folders: FixtureFolder[], shares: Data["shares"] = []) => call("folders", folders, shares),
     applied: () => call<PluginOp[][]>("applied"),
     native: (tasks: FixtureTask[], denied = false) => call("native", tasks, denied),
@@ -398,6 +401,41 @@ export function installMockNt(initial: FrameContext, writes = 0) {
         button.setAttribute("aria-pressed", String(on));
       }
       if (at >= 0) this.col.scrollTop = at * 40;
+    }
+  });
+  // Host switch contract: checked attribute/property, disabled, change on user toggle.
+  customElements.define("nt-switch", class extends HTMLElement {
+    static observedAttributes = ["checked", "disabled", "aria-label"];
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>
+        :host { display:inline-flex; align-items:center; flex:0 0 auto }
+        button { position:relative; width:48px; height:28px; min-height:0; padding:0; border:0; border-radius:999px;
+          background:var(--nt-outline-variant); cursor:pointer; transition:background .18s }
+        button::after { content:""; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%;
+          background:var(--nt-group); box-shadow:0 1px 2px rgb(0 0 0 / .25); transition:transform .18s }
+        :host([checked]) button { background:var(--nt-primary) }
+        :host([checked]) button::after { transform:translateX(20px) }
+        :host([disabled]) button { opacity:.45; cursor:default }
+        button:focus-visible { outline:2px solid var(--nt-primary); outline-offset:2px }
+        @media (prefers-reduced-motion:reduce) { button, button::after { transition:none } }
+      </style><button type="button" role="switch"></button>`;
+      const button = this.shadowRoot!.querySelector("button")!;
+      button.onclick = () => {
+        if (this.hasAttribute("disabled")) return;
+        this.checked = !this.checked;
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+    }
+    get checked() { return this.hasAttribute("checked"); }
+    set checked(value: boolean) { this.toggleAttribute("checked", !!value); }
+    connectedCallback() { this.attributeChangedCallback(); }
+    attributeChangedCallback() {
+      const button = this.shadowRoot!.querySelector("button")!;
+      button.disabled = this.hasAttribute("disabled");
+      button.setAttribute("aria-checked", String(this.checked));
+      const label = this.getAttribute("aria-label");
+      if (label) button.setAttribute("aria-label", label); else button.removeAttribute("aria-label");
     }
   });
   for (const name of ["nt-icon", "nt-glyph"]) {

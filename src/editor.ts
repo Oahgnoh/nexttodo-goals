@@ -1,4 +1,4 @@
-import { createGoal, editGoal, validate, type Goal, type GoalFields } from "./goals";
+import { createGoal, editGoal, validDay, type Goal, type GoalFields } from "./goals";
 import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
 import { validId } from "./links";
 import { editorStrings, type EditorKey } from "./editor-strings";
@@ -55,9 +55,9 @@ function requestFor(): { goalId: string; create: boolean } | null {
 const request = requestFor();
 main.classList.toggle("new-goal", !!request?.create);
 
-function actionLabel(action: "pick" | "clear", key: "start" | "due") {
-  const name = t[key];
-  return t[action] + (language === "en" ? name.charAt(0).toLowerCase() + name.slice(1) : name);
+function pickLabel(key: "start" | "due") {
+  const label = t[key];
+  return t.pick + (language === "en" ? label.charAt(0).toLowerCase() + label.slice(1) : label);
 }
 
 function labels() {
@@ -67,7 +67,6 @@ function labels() {
   }
   name.placeholder = t.placeholder;
   description.placeholder = t.optional;
-  document.getElementById("pace-help")!.hidden = pace.value !== "even";
   look.setAttribute("aria-label", t.look);
   const glyph = look.querySelector("nt-glyph")!;
   glyph.setAttribute("icon", appearance.icon ?? "target");
@@ -76,11 +75,8 @@ function labels() {
   if (accent) look.style.setProperty("--goal-accent", accent);
   else look.style.removeProperty("--goal-accent");
   for (const key of ["start", "due"] as const) {
-    for (const action of ["pick", "clear"] as const) {
-      document.getElementById(`${action}-${key}`)!.setAttribute("aria-label", actionLabel(action, key));
-    }
+    document.getElementById(`pick-${key}`)!.setAttribute("aria-label", pickLabel(key));
   }
-  syncDates();
   error.hidden = !issue;
   error.textContent = issue ? t[issue] : "";
   save.textContent = fields.hidden ? t.retry : pending ? t.saving : request?.create ? t.createAction : t.saveAction;
@@ -157,13 +153,17 @@ async function submit() {
   if (loading || pending || saved) return;
   resetIssue();
   if (fields.hidden || !request) return load();
-  const values: GoalFields = { name: name.value.trim(), description: description.value,
-    start: start.value.trim() || null, due: due.value.trim() || null, ...appearance,
-    evenPace: pace.value === "even" };
-  const problem = validate(values);
-  if (problem === "name") return invalid("required", name);
-  if (problem === "range") return invalid("range", due);
-  if (problem) return invalid("badDate", problem === "start" ? start : due);
+  const goalName = name.value.trim();
+  const startDay = start.value.trim();
+  const dueDay = due.value.trim();
+  if (!goalName) return invalid("required", name);
+  if (!startDay) return invalid("startRequired", start);
+  if (!validDay(startDay)) return invalid("badDate", start);
+  if (!dueDay) return invalid("dueRequired", due);
+  if (!validDay(dueDay)) return invalid("badDate", due);
+  if (startDay > dueDay) return invalid("range", due);
+  const values: GoalFields = { name: goalName, description: description.value,
+    start: startDay, due: dueDay, ...appearance, evenPace: pace.value === "even" };
 
   pending = true;
   labels();
@@ -209,11 +209,7 @@ look.onclick = async () => {
     labels();
   }
 };
-function syncDates() {
-  for (const control of [start, due]) document.getElementById(`clear-${control.id}`)!.hidden = !control.value.trim();
-}
 for (const control of [start, due]) {
-  control.oninput = syncDates;
   const picker = document.getElementById(`pick-${control.id}`)!;
   const row = control.closest<HTMLElement>(".field-row")!;
   function openPicker() {
@@ -226,7 +222,7 @@ for (const control of [start, due]) {
       layout,
       trigger: picker,
       text: {
-        title: actionLabel("pick", key),
+        title: pickLabel(key),
         year: t.yearCol,
         month: t.monthCol,
         day: t.dayCol,
@@ -237,7 +233,6 @@ for (const control of [start, due]) {
       if (!date) return;
       resetIssue();
       control.value = date;
-      syncDates();
       control.focus();
     });
   }
@@ -249,12 +244,6 @@ for (const control of [start, due]) {
     event.preventDefault();
     openPicker();
   });
-  document.getElementById(`clear-${control.id}`)!.onclick = () => {
-    resetIssue();
-    control.value = "";
-    syncDates();
-    control.focus();
-  };
 }
 cancel.onclick = async () => {
   if (pending) return;

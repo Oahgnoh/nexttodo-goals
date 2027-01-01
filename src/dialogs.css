@@ -98,10 +98,13 @@ button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
   flex: none; width: 36px; min-width: 36px; height: 44px; min-height: 44px; padding: 0;
   display: grid; place-items: center; border-radius: 50%; background: none; color: var(--nt-text-variant);
 }
-.row-end button:active { background-color: var(--nt-press); color: var(--nt-text); }
-@media (hover: hover) {
-  .row-end button:hover { background-color: var(--nt-press); color: var(--nt-text); }
-}
+/* The row owns the press feedback (like a folder row); the arrow must not
+   paint a separate circle behind itself. */
+.row-end button:is(:hover, :active) { background: none; color: var(--nt-text-variant); }
+.row-end button:focus-visible { outline: var(--ring); outline-offset: -4px; }
+.field-row nt-switch { flex: 0 0 auto; margin-inline-start: auto; }
+.field-row.is-locked { opacity: .55; }
+.field-row.is-locked .row-end, .field-row.is-locked .field-main { pointer-events: none; }
 @media (max-width: 360px) {
   main { padding: 4px 16px 8px; }
   .hero { gap: 12px; }

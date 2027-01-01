@@ -29,14 +29,30 @@
           <nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon>
         </button>
         <div class="field-row">
-          <label class="field-main" for="task-due">
+          <span class="field-main" id="goal-dates-label">
             <span class="field-icon"><nt-icon name="calendar" size="20" aria-hidden="true"></nt-icon></span>
-            <span class="field-label" data-text="due"></span><span class="sr-only" data-text="optionalTag"></span>
+            <span class="field-label" data-text="useGoalDates"></span>
+          </span>
+          <nt-switch id="use-goal-dates"></nt-switch>
+        </div>
+        <div class="field-row">
+          <label class="field-main" for="task-start">
+            <span class="field-icon"><nt-icon name="calendar" size="20" aria-hidden="true"></nt-icon></span>
+            <span class="field-label" data-text="start"></span>
           </label>
           <div class="row-end">
-            <input id="task-due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
-            <button id="clear-due" type="button" aria-label="Clear due date"><nt-icon name="x" size="18" aria-hidden="true"></nt-icon></button>
-            <button id="pick-due" type="button" aria-label="Choose due date"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
+            <input id="task-start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" required />
+            <button id="pick-start" type="button"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
+          </div>
+        </div>
+        <div class="field-row">
+          <label class="field-main" for="task-due">
+            <span class="field-icon"><nt-icon name="flag" size="20" aria-hidden="true"></nt-icon></span>
+            <span class="field-label" data-text="due"></span>
+          </label>
+          <div class="row-end">
+            <input id="task-due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" required />
+            <button id="pick-due" type="button"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
           </div>
         </div>
       </div>

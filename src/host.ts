@@ -10,7 +10,7 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 };
 
 // Only the creation dialog needs the native writer. Board recovery uses storage only.
-export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "open"> = nt.ui;
+export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "choose" | "open"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
 export const createDialog = () => taskCreation(nt, store);
 export const recoverCreate = (item: PendingCreate, action: "link" | "cleanup" | "dismiss") =>

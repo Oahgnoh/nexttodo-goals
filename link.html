@@ -20,13 +20,14 @@
         <p id="link-frozen" class="note-sub muted" data-text="frozen" hidden></p>
       </section>
       <div id="link-fields" class="fields" hidden>
-        <div class="field-row">
-          <label class="field-main" for="link-goal">
+        <button id="link-goal" type="button" class="field-row">
+          <span class="field-main">
             <span class="field-icon"><nt-icon name="target" size="20" aria-hidden="true"></nt-icon></span>
             <span class="field-label" data-text="goal"></span>
-          </label>
-          <nt-select id="link-goal"></nt-select>
-        </div>
+          </span>
+          <span id="link-goal-name" class="field-value muted"></span>
+          <nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon>
+        </button>
       </div>
       <p id="link-help" class="group-note" hidden></p>
       <section id="link-preview" class="note-card" hidden>

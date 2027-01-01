@@ -15,7 +15,8 @@ export type Link = {
 export type PendingCreate = {
   version: 1;
   operationId: string;
-  folderId: string;
+  /** `null` when the task is created in the root (no folder). */
+  folderId: string | null;
   step: "verify" | "link";
   link: Link;
 };
@@ -24,7 +25,8 @@ export const createPrefix = "create:";
 export function isPending(value: unknown, operationId: string): value is PendingCreate {
   if (!value || typeof value !== "object" || Object.keys(value).length !== 5) return false;
   const item = value as PendingCreate;
-  return item.version === 1 && validId(operationId) && item.operationId === operationId && validId(item.folderId) &&
+  return item.version === 1 && validId(operationId) && item.operationId === operationId &&
+    (item.folderId === null || validId(item.folderId)) &&
     (item.step === "verify" || item.step === "link") && isLink(item.link, item.link?.taskId);
 }
 

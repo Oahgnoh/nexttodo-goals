@@ -23,22 +23,20 @@
           <div class="field-row">
             <label class="field-main" for="start">
               <span class="field-icon"><nt-icon name="calendar" size="20" aria-hidden="true"></nt-icon></span>
-              <span class="field-label" data-text="optionalStart"></span><span class="sr-only" data-text="optionalTag"></span>
+              <span class="field-label" data-text="start"></span>
             </label>
             <div class="row-end">
-              <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
-              <button id="clear-start" type="button" hidden><nt-icon name="x" size="18" aria-hidden="true"></nt-icon></button>
+              <input id="start" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" required />
               <button id="pick-start" type="button"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
             </div>
           </div>
           <div class="field-row">
             <label class="field-main" for="due">
               <span class="field-icon"><nt-icon name="flag" size="20" aria-hidden="true"></nt-icon></span>
-              <span class="field-label" data-text="optionalDue"></span><span class="sr-only" data-text="optionalTag"></span>
+              <span class="field-label" data-text="due"></span>
             </label>
             <div class="row-end">
-              <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" />
-              <button id="clear-due" type="button" hidden><nt-icon name="x" size="18" aria-hidden="true"></nt-icon></button>
+              <input id="due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" enterkeyhint="done" required />
               <button id="pick-due" type="button"><nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon></button>
             </div>
           </div>
@@ -53,6 +51,7 @@
             </nt-segmented>
           </div>
         </div>
+        <p id="pace-help" class="group-note" data-text="paceHelp"></p>
         <div class="note-card">
           <label class="note-head" for="description">
             <nt-icon name="file-text" size="16" aria-hidden="true"></nt-icon>
@@ -60,7 +59,6 @@
           </label>
           <textarea id="description" rows="2"></textarea>
         </div>
-        <p id="pace-help" class="group-note" data-text="paceHelp" hidden></p>
       </div>
       <p id="error" class="form-error" role="alert" hidden></p>
       <footer class="dialog-actions">

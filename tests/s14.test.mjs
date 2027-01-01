@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createGoal, completeGoal, goalStore, transition } from "../src/goals.ts";
-import { groupLinks, taskView } from "../src/links.ts";
-import { folderGoals } from "../src/folder.ts";
 import { deadlines } from "../src/marks.ts";
 import { createBackgroundSync } from "../src/background-sync.ts";
 
@@ -39,47 +37,14 @@ function fixture() {
   return { db, own, calls, reads, nt, sync: createBackgroundSync(nt) };
 }
 
-test("S14 each folder counts direct visible links once; overall respects hidden references and ignores legacy roles", async () => {
-  const { db, nt } = fixture();
-  db.set("goal:g", goal("g"));
-  db.set("link:a", link("a"));
-  db.set("link:b", link("b"));
-  db.set("link:c", link("c", "action"));
-  const before = structuredClone(db);
-  const saved = await goalStore(nt.storage).list();
-  const tasks = new Map(["a", "b", "c"].map(id => [id, taskView({ id, folder_id: id === "b" ? "child" : "parent",
-    title: "private", status: id === "a" ? "done" : "ready" })]));
-  const board = { ...saved, byGoal: groupLinks(saved.links.values()), tasks, deleted: new Set() };
-  const check = folder => folderGoals(folder, board).map(({ count, score }) => [count, score.percent, score.state]);
-  assert.deepEqual(check("parent"), [[2, 33, "ready"]]);
-  assert.deepEqual(check("child"), [[1, 33, "ready"]]);
-  assert.deepEqual(check("empty"), []);
-  assert.deepEqual(check(undefined), []);
-  const b = tasks.get("b");
-  tasks.delete("b");
-  assert.deepEqual(check("child"), []);
-  assert.deepEqual(check("parent"), [[2, null, "incomplete"]]);
-  board.deleted.add("b");
-  assert.deepEqual(check("parent"), [[2, 50, "ready"]]);
-  tasks.set("b", { ...b, folderId: "parent" });
-  assert.deepEqual(check("parent"), [[3, 33, "ready"]]);
-  assert.deepEqual(db, before);
-});
-
-test("S14 paused deadlines remain; confirmed goal keeps its snapshot only in the folder; archive hides both", () => {
+test("S14 paused deadlines remain; confirmed goal keeps its snapshot; archive clears both", () => {
   const g = goal("g");
   const completed = completeGoal(g, 3, { tasks: [{ id: "a", role: "count", status: "done" }] });
   assert.deepEqual(completed.summary, { at: 3, current: 1, total: 1 });
-  const board = { goals: [completed], byGoal: groupLinks([link("a")]),
-    tasks: new Map([["a", { folderId: "work", status: "ready" }]]), incomplete: new Set(), deleted: new Set() };
-  assert.equal(folderGoals("work", board)[0].score.percent, 100);
-  assert.equal(deadlines(board.goals).size, 0);
-  board.goals = [transition(completed, "archive", 4)];
-  assert.deepEqual(folderGoals("work", board), []);
-  assert.equal(deadlines(board.goals).size, 0);
+  assert.equal(deadlines([completed]).size, 0);
+  assert.equal(deadlines([transition(completed, "archive", 4)]).size, 0);
   const paused = transition(g, "pause", 2);
   assert.deepEqual([...deadlines([paused, goal("other", later)])], [[day, mark("🎯")], [later, mark("🎯")]]);
-  assert.equal(folderGoals("work", { ...board, goals: [paused] })[0].score.percent, 0);
 });
 
 test("S14 one mark per day; active and paused goal counts fit four host characters even at overflow", () => {

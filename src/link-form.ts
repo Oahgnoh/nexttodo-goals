@@ -2,14 +2,14 @@ import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type B
 import type { Link } from "./links";
 import { same } from "./goals";
 import { linkStrings, type LinkText } from "./link-strings";
-import type { NtSelect } from "./dom";
 import "./dialogs.css";
 import "./link-form.css";
 
 type Destination = Pick<Link, "goalId">;
 const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
-const goal = document.querySelector<NtSelect>("#link-goal")!;
+const goal = document.querySelector<HTMLButtonElement>("#link-goal")!;
+const goalName = document.querySelector<HTMLElement>("#link-goal-name")!;
 const save = node("link-save"), remove = node("unlink"), cancel = node("link-cancel"), retry = node("link-retry");
 const request = linkRequest();
 let t = linkStrings.zh;
@@ -19,8 +19,9 @@ let goalId: string | undefined;
 let destination: Destination | undefined;
 let loadError: LinkText | undefined;
 let issue: LinkText | undefined;
-let reading = false, dirty = false, pending = false, saved = false;
+let reading = false, dirty = false, pending = false, saved = false, choosing = false;
 let lastControl: HTMLElement = goal;
+let goalChoices: { value: string; label: string }[] = [];
 
 function changed(current?: Link) {
   return !same(original, current);
@@ -50,6 +51,9 @@ function render() {
   save.textContent = pending ? t.saving : t.save;
   destination = undefined;
   node("link-current").hidden = node("link-fields").hidden = save.hidden = remove.hidden = retry.hidden = true;
+  goalName.textContent = "";
+  goal.disabled = true;
+  goalChoices = [];
   text("link-task");
   text("link-notice");
   text("link-error");
@@ -88,10 +92,11 @@ function render() {
 
   node("link-fields").hidden = false;
   const owner = choices.find(g => g.id === goalId);
-  goal.replaceChildren(new Option(t.choose, ""), ...choices.map(g =>
-    new Option(g.status === "paused" ? `${g.name} · ${t.paused}` : g.name, g.id)));
-  goal.value = owner ? goalId : "";
-  goal.toggleAttribute("disabled", pending);
+  goalChoices = choices.map(g => ({ value: g.id, label: g.status === "paused" ? `${g.name} · ${t.paused}` : g.name }));
+  goalName.textContent = owner ? describe(data, { goalId: owner.id }) : t.choose;
+  goalName.classList.toggle("muted", !owner);
+  goal.setAttribute("aria-label", owner ? `${t.goal}: ${describe(data, { goalId: owner.id })}` : t.choose);
+  goal.disabled = pending || reading;
   node("link-preview").hidden = !owner;
   text("link-help");
   if (!owner) {
@@ -178,16 +183,24 @@ async function submit(unlinking: boolean) {
   }
 }
 
-for (const control of [goal]) {
-  control.onfocus = () => { lastControl = control; };
-  control.onchange = () => {
-    if (pending || saved || goalId === undefined) return;
-    lastControl = control;
-    if (control === goal) goalId = goal.value;
+goal.onfocus = () => { lastControl = goal; };
+goal.onclick = async () => {
+  if (pending || saved || reading || choosing || !goalChoices.length) return;
+  choosing = true;
+  lastControl = goal;
+  try {
+    const picked = await ui.choose(goalChoices, { at: goal, ...(goalId ? { value: goalId } : {}) });
+    if (!picked || picked === goalId || saved || pending) return;
+    goalId = picked;
     issue = undefined;
     render();
-  };
-}
+  } catch (error) {
+    issue = errorKey(error);
+    render();
+  } finally {
+    choosing = false;
+  }
+};
 save.onclick = () => void submit(false);
 remove.onclick = () => void submit(true);
 retry.onclick = () => {
