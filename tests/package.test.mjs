@@ -688,6 +688,7 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
   }, value);
   await click(form, "pick-start");
   await form.waitForSelector(".date-picker-viewport:not(.measuring)");
+  await form.locator(".date-picker-sheet").evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)));
   const sheet = await form.evaluate(() => {
     const overlay = document.querySelector(".date-picker-overlay");
     const node = document.querySelector(".date-picker-sheet");
@@ -696,17 +697,19 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
     return {
       overlayBg: getComputedStyle(overlay).backgroundColor,
       bg: css.backgroundColor, radius: css.borderTopLeftRadius,
-      width: Math.round(rect.width), height: Math.round(rect.height),
+      width: Math.round(rect.width), bottom: Math.round(rect.bottom),
       viewport: innerWidth, viewportHeight: innerHeight,
+      layout: overlay.dataset.layout,
       wheels: document.querySelectorAll(".date-picker-wheel").length,
       focused: node === document.activeElement,
     };
   });
-  assert.equal(sheet.overlayBg, "rgba(0, 0, 0, 0)");
+  assert.notEqual(sheet.overlayBg, "rgba(0, 0, 0, 0)");
   assert.notEqual(sheet.bg, "rgba(0, 0, 0, 0)");
-  assert.equal(sheet.radius, "0px");
+  assert.notEqual(sheet.radius, "0px");
+  assert.equal(sheet.layout, "narrow");
   assert.equal(sheet.width, sheet.viewport);
-  assert.equal(sheet.height, sheet.viewportHeight);
+  assert.equal(sheet.bottom, sheet.viewportHeight);
   assert.equal(sheet.wheels, 3);
   assert.equal(sheet.focused, true);
   assert.equal(await form.locator(".date-picker-wheel").count(), 3);

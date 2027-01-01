@@ -1,20 +1,29 @@
-/* Date wheel picker: a full opaque dialog sheet that slides up over the form,
-   like NextTodo's own pickers. Keeps the year / month / day wheels. */
+/* Date wheel picker: a bottom sheet on narrow screens, a small dialog on wide ones. */
 .date-picker-overlay {
   position: fixed; inset: 0; z-index: 70; overflow: hidden; overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--nt-text) 32%, transparent);
+  animation: date-picker-fade 180ms ease;
+}
+.date-picker-overlay[data-scheme="dark"] {
+  background: color-mix(in srgb, var(--nt-surface) 55%, transparent);
+  -webkit-backdrop-filter: brightness(.6); backdrop-filter: brightness(.6);
 }
 .date-picker-viewport {
-  position: absolute; inset: 0; display: flex; flex-direction: column;
-  overflow: hidden; overscroll-behavior: contain;
+  position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center;
+  padding-top: var(--space-2); overflow: hidden; overscroll-behavior: contain;
 }
 .date-picker-viewport.measuring { visibility: hidden; }
 .date-picker-viewport.measuring .date-picker-sheet { animation: none; }
 .date-picker-sheet {
-  flex: 1 1 auto; width: 100%; max-height: 100%; min-width: 0; min-height: 0;
-  display: flex; flex-direction: column;
-  background: var(--nt-surface, var(--nt-surface-high, var(--nt-group)));
-  overflow: hidden;
-  animation: date-picker-rise 280ms cubic-bezier(.2, .9, .25, 1);
+  width: 100%; max-height: 100%; min-width: 0; display: flex; flex-direction: column;
+  background:
+    linear-gradient(var(--nt-surface-high, var(--nt-surface)), var(--nt-surface-high, var(--nt-surface))),
+    var(--nt-surface, var(--nt-group));
+  border-radius: calc(var(--radius) + 14px) calc(var(--radius) + 14px) 0 0;
+  box-shadow: 0 -1px 0 var(--nt-outline-variant), 0 -18px 44px color-mix(in srgb, var(--nt-outline) 34%, transparent);
+  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
+  overflow: hidden; padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: date-picker-rise 260ms cubic-bezier(.2, .9, .25, 1);
 }
 .date-picker-sheet:focus, .date-picker-sheet:focus-visible { outline: none; }
 .date-picker-head {
@@ -29,19 +38,14 @@
   display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--nt-text-variant);
 }
-.date-picker-close:active { background: var(--nt-press); color: var(--nt-text); }
-@media (hover: hover) {
-  .date-picker-close:hover { background: var(--nt-press); color: var(--nt-text); }
-}
+.date-picker-close:is(:hover, :active) { background: var(--nt-press); color: var(--nt-text); }
 .date-picker-close:focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
 .date-picker-body {
-  flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center;
-  overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--space-2) var(--space-5);
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-3) var(--space-2);
 }
 .date-picker-wheels {
   display: flex; align-items: stretch; justify-content: space-between;
-  width: 100%; max-width: 360px; margin-inline: auto;
   gap: var(--space-1); overflow: hidden;
 }
 .date-picker-wheel, .date-picker-select {
@@ -54,14 +58,26 @@
 }
 .date-picker-actions {
   flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2);
-  padding: var(--space-2) var(--space-5) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-1) var(--space-4) var(--space-3);
 }
 .date-picker-cancel { margin-inline-end: auto; }
 .date-picker-actions nt-button { min-height: var(--control); }
+.date-picker-overlay[data-layout="wide"] .date-picker-viewport {
+  align-items: center; padding: var(--space-3);
+}
+.date-picker-overlay[data-layout="wide"] .date-picker-sheet {
+  max-width: 380px; border-radius: var(--radius); padding-bottom: 0;
+  box-shadow: 0 0 0 1px var(--nt-outline-variant), 0 10px 32px color-mix(in srgb, var(--nt-outline) 24%, transparent);
+  animation: date-picker-fade 180ms ease;
+}
+@keyframes date-picker-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 @keyframes date-picker-rise {
-  from { transform: translateY(100%); }
-  to { transform: none; }
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: none; opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .date-picker-sheet { animation: none; }
+  .date-picker-overlay, .date-picker-sheet { animation: none; }
 }
