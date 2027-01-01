@@ -43,13 +43,21 @@ main .name-input[aria-invalid],
 main .name-input[aria-invalid="true"] { border-bottom-color: var(--nt-error, var(--error-mark)); }
 main .name-input:read-only { color: var(--nt-text-variant); }
 
-/* Grouped field rows: host group surface, 52px rows, inset hairlines. */
-.fields { display: flex; flex-direction: column; }
+/* Grouped field rows share one card surface (same radius and edge as the note
+   card): only the card has outer corners, every row inside stays square so
+   connected buttons read as one piece, with inset hairlines between them. */
+.fields {
+  display: flex; flex-direction: column; min-width: 0;
+  border-radius: var(--nt-radius);
+  background-color: var(--nt-group);
+  box-shadow: var(--nt-card-edge, var(--card-edge));
+  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
+  overflow: clip;
+}
 .field-row {
   position: relative; isolation: isolate; display: flex; align-items: center; gap: 8px; min-width: 0;
   min-height: 52px; padding: 2px var(--nt-space);
-  background-color: var(--nt-group);
-  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
+  border-radius: 0; background: transparent;
 }
 .field-row::after {
   content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit;
@@ -61,17 +69,16 @@ main .name-input:read-only { color: var(--nt-text-variant); }
 .field-row:not(.is-static):active::after,
 .field-row:not(.is-static):has(:active)::after { opacity: 1; }
 @media (hover: hover) { button.field-row:hover::after { opacity: 1; } }
-.field-row:first-child { border-start-start-radius: var(--nt-radius); border-start-end-radius: var(--nt-radius); }
-.field-row:last-child { border-end-start-radius: var(--nt-radius); border-end-end-radius: var(--nt-radius); }
-.field-row:only-child { border-radius: var(--nt-radius); }
-.field-row + .field-row::before {
-  content: ""; position: absolute; top: 0; inset-inline: var(--nt-space);
+.field-row:not([hidden]) + .field-row:not([hidden])::before {
+  content: ""; position: absolute; top: 0; inset-inline: var(--nt-separator-inset, var(--nt-space));
   border-top: .5px solid var(--nt-outline-variant); pointer-events: none;
 }
 button.field-row {
   width: 100%; font: inherit; color: inherit; text-align: start; cursor: pointer; border: 0;
-  background-color: var(--nt-group);
+  border-radius: 0; background-color: transparent;
 }
+/* Keep the row press on the shared overlay instead of the host button fill. */
+button.field-row:is(:hover, :active) { background-color: transparent; }
 button.field-row:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
 button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .field-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
@@ -90,8 +97,7 @@ button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .field-row nt-segmented[disabled] { opacity: .45; pointer-events: none; }
 
 .field-row .date-value {
-  flex: 0 0 auto; max-width: 62%; font-size: 14px; font-variant-numeric: tabular-nums;
-  color: var(--nt-text); text-align: end;
+  flex: 0 1 auto; max-width: 64%; text-align: end;
 }
 .field-row .date-value:empty::before {
   content: attr(data-placeholder); color: var(--nt-text-variant); opacity: .85;
@@ -107,7 +113,6 @@ button.field-row:disabled { opacity: .45; cursor: default; box-shadow: none; }
   .field-row { padding-inline: 10px; gap: 6px; }
   .field-main { gap: 6px; }
   .field-label { font-size: 15px; }
-  .field-row .date-value { font-size: 13px; }
 }
 
 /* Note card: the quiet surface for the goal description. */

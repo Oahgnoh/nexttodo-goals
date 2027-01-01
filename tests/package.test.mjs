@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { createGoal } from "../src/goals.ts";
+import { formatDayLabel } from "../src/date-label.ts";
 import { launch } from "./harness.mjs";
 
 const files = unzipSync(readFileSync("dist/plugin.zip"));
@@ -79,6 +80,7 @@ async function localDays(frame) {
   });
 }
 const dayText = async (frame, id) => ((await frame.locator(`#${id}`).textContent()) ?? "").trim();
+const dayLabel = (value, language = "zh") => formatDayLabel(value, language);
 async function chooseDate(frame, id, value) {
   const [year, month, day] = value.split("-").map(Number);
   await frame.locator(`#${id}`).click();
@@ -208,7 +210,8 @@ test("date pace selection survives a failed save and retry without hidden settin
   await click(form, "save");
   assert.equal(await form.locator("#pace").evaluate(node => node.value), "even");
   assert.equal(await form.locator("#pace-help").isVisible(), true);
-  assert.equal(await dayText(form, "start"), "2027-01-01");
+  assert.equal(await dayText(form, "start"), dayLabel("2027-01-01"));
+  assert.match(await dayText(form, "start"), /2027年1月1日 周五/);
   assert.match(await form.innerText("#error"), /存储/);
   await saveForm(host, form);
   const [goal] = Object.values(await snapshot(host.frame));
@@ -291,7 +294,9 @@ test("interrupted task creation resumes with one direct link and no second nativ
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
   await form.fill("#task-title", "读完第一章");
-  const startDay = await dayText(form, "task-start"), dueDay = await dayText(form, "task-due");
+  const { today: startDay, next: dueDay } = await localDays(frame);
+  assert.equal(await dayText(form, "task-start"), dayLabel(startDay));
+  assert.equal(await dayText(form, "task-due"), dayLabel(dueDay));
   await form.evaluate(() => mockNt.pickFolder("library"));
   await click(form, "pick-folder");
   await waitText(form, "#task-folder", "图书馆");
@@ -549,19 +554,27 @@ test("detail floats add task and the community menu and dialogs share the sheet 
     const cancel = rect("#create-cancel"), submit = rect("#create-submit");
     const folder = document.querySelector("#pick-folder"), folderRect = rect("#pick-folder"), folderCss = css("#pick-folder");
     const dates = [...document.querySelectorAll("#create-fields .field-row")];
-    const firstCss = getComputedStyle(dates[0]), lastCss = getComputedStyle(dates[dates.length - 1]);
+    const radii = node => {
+      const css = getComputedStyle(node);
+      return [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius];
+    };
+    const folderCard = css("#folder-fields"), dateCard = css("#create-fields");
     const split = {
       groups: document.querySelectorAll("#create-task .fields").length,
       gap: Math.round(dates[0].getBoundingClientRect().top - folderRect.bottom),
-      folderRadius: [folderCss.borderTopLeftRadius, folderCss.borderTopRightRadius, folderCss.borderBottomRightRadius, folderCss.borderBottomLeftRadius],
-      dateTop: [firstCss.borderTopLeftRadius, firstCss.borderTopRightRadius],
-      dateBottom: [lastCss.borderBottomLeftRadius, lastCss.borderBottomRightRadius],
+      folderRadius: [folderCard.borderTopLeftRadius, folderCard.borderTopRightRadius, folderCard.borderBottomRightRadius, folderCard.borderBottomLeftRadius],
+      dateRadius: [dateCard.borderTopLeftRadius, dateCard.borderTopRightRadius, dateCard.borderBottomRightRadius, dateCard.borderBottomLeftRadius],
+      rowRadii: [radii(folder), ...dates.map(radii)],
+      rowBackgrounds: [folderCss.backgroundColor, ...dates.map(node => getComputedStyle(node).backgroundColor)],
+      cardOverflow: [folderCard.overflow, dateCard.overflow],
+      cardEdges: [folderCard.boxShadow, dateCard.boxShadow],
+      separators: dates.slice(1).map(node => getComputedStyle(node, "::before").borderTopStyle),
       switchStatic: document.querySelector("#use-goal-dates").closest(".field-row").classList.contains("is-static"),
     };
     return {
       tile: { width: document.querySelector("#create-goal-tile").offsetWidth, height: document.querySelector("#create-goal-tile").offsetHeight }, title: css("#task-title").fontSize, titleBorder: css("#task-title").borderBottomWidth,
       rows, split, folderIsButton: folder.tagName,
-      folderTag: document.querySelector("#pick-folder").tagName, folderRadius: css("#pick-folder").borderTopLeftRadius,
+      folderTag: document.querySelector("#pick-folder").tagName,
       help: css("#create-help").fontSize, cancel: { x: cancel.x, y: cancel.y, h: cancel.height },
       submit: { x: submit.x, right: submit.right, y: submit.y, h: submit.height }, width: innerWidth,
     };
@@ -573,12 +586,15 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   assert.equal(create.rows.length, 4);
   assert.ok(create.rows.every(h => h >= 52));
   assert.equal(create.folderTag, "BUTTON");
-  assert.equal(create.folderRadius, "16px");
   assert.equal(create.split.groups, 2);
   assert.equal(create.split.gap, 12);
   assert.deepEqual(create.split.folderRadius, ["16px", "16px", "16px", "16px"]);
-  assert.deepEqual(create.split.dateTop, ["16px", "16px"]);
-  assert.deepEqual(create.split.dateBottom, ["16px", "16px"]);
+  assert.deepEqual(create.split.dateRadius, ["16px", "16px", "16px", "16px"]);
+  for (const radius of create.split.rowRadii) assert.deepEqual(radius, ["0px", "0px", "0px", "0px"]);
+  for (const color of create.split.rowBackgrounds) assert.equal(color, "rgba(0, 0, 0, 0)");
+  assert.deepEqual(create.split.cardOverflow, ["clip", "clip"]);
+  for (const edge of create.split.cardEdges) assert.notEqual(edge, "none");
+  assert.deepEqual(create.split.separators, ["solid", "solid"]);
   assert.equal(create.split.switchStatic, true);
   assert.equal(create.help, "13px");
   assert.ok(create.cancel.h >= 44 && create.submit.h >= 44);
@@ -591,13 +607,19 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   await host.frame.locator("#edit").click();
   const editForm = await host.openEditor();
   await editForm.waitForSelector("#fields:not([hidden])");
+  await editForm.waitForSelector("#save", { state: "visible" });
   const editor = await editForm.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const css = selector => getComputedStyle(document.querySelector(selector));
     const rows = [...document.querySelectorAll("#fields .field-row")].map(row => row.offsetHeight);
     const cancel = rect("#cancel"), save = rect("#save");
+    const rowRadii = [...document.querySelectorAll("#fields .field-row")].map(row => {
+      const rowCss = getComputedStyle(row);
+      return [rowCss.borderTopLeftRadius, rowCss.borderTopRightRadius, rowCss.borderBottomRightRadius, rowCss.borderBottomLeftRadius];
+    });
     return {
       tile: { width: document.querySelector("#look").offsetWidth, height: document.querySelector("#look").offsetHeight }, name: css("#name").fontSize, rows,
+      fieldsRadius: css("#fields .fields").borderRadius, fieldsEdge: css("#fields .fields").boxShadow, rowRadii,
       noteRadius: css(".note-card").borderRadius, noteArea: css("#description").borderTopWidth,
       noteFont: css("#description").fontSize, cancel: { x: cancel.x, y: cancel.y, h: cancel.height },
       save: { right: save.right, y: save.y, h: save.height }, width: innerWidth,
@@ -608,7 +630,10 @@ test("detail floats add task and the community menu and dialogs share the sheet 
   assert.equal(editor.name, "22px");
   assert.equal(editor.rows.length, 3);
   assert.ok(editor.rows.every(h => h >= 52));
+  assert.equal(editor.fieldsRadius, "16px");
   assert.equal(editor.noteRadius, "16px");
+  assert.notEqual(editor.fieldsEdge, "none");
+  for (const radius of editor.rowRadii) assert.deepEqual(radius, ["0px", "0px", "0px", "0px"]);
   assert.equal(editor.noteArea, "0px");
   assert.equal(editor.noteFont, "15px");
   assert.equal(editor.headings, 0);
@@ -760,7 +785,7 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
   await setWheel(2, "28");
   await form.locator(".date-picker-confirm").click();
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
-  assert.equal(await dayText(form, "start"), "2028-02-28");
+  assert.equal(await dayText(form, "start"), dayLabel("2028-02-28"));
   const afterConfirm = await form.evaluate(() => ({
     tag: document.activeElement?.tagName,
     id: document.activeElement?.id,
@@ -773,8 +798,10 @@ test("goal date fields use the wheel picker, clamp days and treat cancel and Esc
   await form.waitForSelector(".date-picker-sheet");
   await form.locator(".date-picker-sheet").press("Escape");
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
-  assert.equal(await dayText(form, "due"), "2027-05-01");
+  assert.equal(await dayText(form, "due"), dayLabel("2027-05-01"));
   await form.evaluate(() => mockNt.setContext({ language: "en" }));
+  assert.equal(await dayText(form, "start"), dayLabel("2028-02-28", "en"));
+  assert.equal(await dayText(form, "due"), dayLabel("2027-05-01", "en"));
   await click(form, "pick-due");
   await form.waitForSelector(".date-picker-sheet");
   assert.equal(await form.innerText(".date-picker-title"), "Choose due date");
@@ -846,7 +873,7 @@ test("new task dialog drops its duplicate title and picks the due date with the 
   await setWheel(2, "31");
   await form.locator(".date-picker-confirm").click();
   await form.waitForSelector(".date-picker-overlay", { state: "detached" });
-  assert.equal(await dayText(form, "task-due"), "2027-12-31");
+  assert.equal(await dayText(form, "task-due"), dayLabel("2027-12-31"));
   assert.equal(await form.locator("#clear-due,#clear-start").count(), 0);
   assert.equal(await form.locator("#task-due").evaluate(node => node.tagName), "SPAN");
   assert.equal(await form.locator("#pick-due button, .row-end").count(), 0);
@@ -897,6 +924,8 @@ test("goal dates default for new goals and stay required when editing legacy goa
   const edit = await open(host, "edit");
   assert.equal(await dayText(edit, "start"), "");
   assert.equal(await dayText(edit, "due"), "");
+  assert.equal(await edit.locator("#start").getAttribute("data-placeholder"), "请选择日期");
+  assert.equal(await edit.locator("#start").evaluate(node => getComputedStyle(node).fontSize), "14px");
   await click(edit, "save");
   assert.equal(await focus(edit), "pick-start");
   assert.equal(await edit.innerText("#error"), "请选择开始日期。");
@@ -961,8 +990,8 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   await click(host.frame, "createTask");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
-  assert.equal(await dayText(form, "task-start"), today);
-  assert.equal(await dayText(form, "task-due"), today);
+  assert.equal(await dayText(form, "task-start"), dayLabel(today));
+  assert.equal(await dayText(form, "task-due"), dayLabel(today));
   await click(form, "create-cancel");
   await host.page.waitForFunction(() => !window.mockHost.editor);
 
@@ -972,8 +1001,8 @@ test("new task dates default to today and tomorrow; goal due today stays today",
   await click(host.frame, "createTask");
   const plain = await host.openCreate();
   await plain.waitForSelector("#create-submit");
-  assert.equal(await dayText(plain, "task-start"), today);
-  assert.equal(await dayText(plain, "task-due"), next);
+  assert.equal(await dayText(plain, "task-start"), dayLabel(today));
+  assert.equal(await dayText(plain, "task-due"), dayLabel(next));
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.tagName), "NT-SWITCH");
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.hasAttribute("disabled")), true);
   assert.equal(await plain.locator("#use-goal-dates").evaluate(node => node.closest(".field-row").classList.contains("is-static")), true);
@@ -992,16 +1021,16 @@ test("the use goal dates switch fills and locks both dates, then restores the dr
   await chooseDate(form, "task-start", "2029-05-05");
   await chooseDate(form, "task-due", "2029-05-10");
   await form.locator("#use-goal-dates").click();
-  assert.equal(await dayText(form, "task-start"), "2032-01-01");
-  assert.equal(await dayText(form, "task-due"), "2032-02-29");
+  assert.equal(await dayText(form, "task-start"), dayLabel("2032-01-01"));
+  assert.equal(await dayText(form, "task-due"), dayLabel("2032-02-29"));
   assert.equal(await form.locator("#task-start").getAttribute("aria-disabled"), "true");
   assert.equal(await form.locator("#task-due").getAttribute("aria-disabled"), "true");
   assert.equal(await form.locator("#pick-start").isDisabled(), true);
   assert.equal(await form.locator("#pick-due").isDisabled(), true);
   assert.equal(await form.locator(".field-row.is-locked").count(), 2);
   await form.locator("#use-goal-dates").click();
-  assert.equal(await dayText(form, "task-start"), "2029-05-05");
-  assert.equal(await dayText(form, "task-due"), "2029-05-10");
+  assert.equal(await dayText(form, "task-start"), dayLabel("2029-05-05"));
+  assert.equal(await dayText(form, "task-due"), dayLabel("2029-05-10"));
   assert.equal(await form.locator("#task-start").getAttribute("aria-disabled"), null);
   assert.equal(await form.locator("#pick-start").isDisabled(), false);
   assert.equal(await form.locator(".field-row.is-locked").count(), 0);

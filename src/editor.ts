@@ -5,6 +5,7 @@ import { editorStrings, type EditorKey } from "./editor-strings";
 import { goalAccent } from "./accent";
 import { focusControl, type NtSegmented } from "./dom";
 import { pickDateWheel } from "./date-wheel";
+import { formatDayLabel } from "./date-label";
 import "./dialogs.css";
 import "./editor.css";
 
@@ -33,6 +34,8 @@ let issue: EditorKey | null = null;
 let loading = false;
 let pending = false;
 let saved = false;
+let startDay = "";
+let dueDay = "";
 let lastAttempt: { draft: string; next: Goal } | undefined;
 let lastInput: HTMLElement = name;
 
@@ -76,8 +79,9 @@ function labels() {
   const accent = goalAccent({ color: appearance.color });
   if (accent) look.style.setProperty("--goal-accent", accent);
   else look.style.removeProperty("--goal-accent");
-  for (const key of ["start", "due"] as const) {
-    document.getElementById(`pick-${key}`)!.setAttribute("aria-label", pickLabel(key));
+  for (const [node, value] of [[start, startDay], [due, dueDay]] as const) {
+    node.textContent = value ? formatDayLabel(value, language) : "";
+    node.dataset.placeholder = t.dateUnset;
   }
   error.hidden = !issue;
   error.textContent = issue ? t[issue] : "";
@@ -121,14 +125,14 @@ async function load() {
       previous = owner;
       name.value = owner.name;
       description.value = owner.description;
-      start.textContent = owner.start ?? "";
-      due.textContent = owner.due ?? "";
+      startDay = owner.start ?? "";
+      dueDay = owner.due ?? "";
       pace.value = owner.evenPace ? "even" : "deadlines";
       appearance = { icon: owner.icon, color: owner.color };
     } else {
       const today = dayString(new Date());
-      start.textContent = today;
-      due.textContent = addMonths(today, 3);
+      startDay = today;
+      dueDay = addMonths(today, 3);
     }
     fields.hidden = false;
     // The host may focus the sandbox after rendering. Do not steal focus on return.
@@ -156,8 +160,6 @@ async function submit() {
   resetIssue();
   if (fields.hidden || !request) return load();
   const goalName = name.value.trim();
-  const startDay = (start.textContent ?? "").trim();
-  const dueDay = (due.textContent ?? "").trim();
   if (!goalName) return invalid("required", name);
   if (!startDay) return invalid("startRequired", pickStart);
   if (!validDay(startDay)) return invalid("badDate", pickStart);
@@ -217,7 +219,7 @@ for (const control of [start, due]) {
   picker.onclick = () => {
     resetIssue();
     void pickDateWheel({
-      value: (control.textContent ?? "").trim(),
+      value: key === "start" ? startDay : dueDay,
       language,
       dark,
       layout,
@@ -233,7 +235,8 @@ for (const control of [start, due]) {
     }).then(date => {
       if (!date) return;
       resetIssue();
-      control.textContent = date;
+      if (key === "start") startDay = date;
+      else dueDay = date;
       labels();
     });
   };

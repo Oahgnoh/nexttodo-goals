@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nextDay, shiftDay, validDay } from "../src/periods.ts";
+import { formatDayLabel } from "../src/date-label.ts";
 import { measure } from "../src/progress.ts";
 import { completeGoal, createGoal, editGoal, goalStore, isGoal, progressOf, transition } from "../src/goals.ts";
 import { inputsFor, groupLinks } from "../src/links.ts";
@@ -162,4 +163,15 @@ test("S11 store accepts repeat links without counting them, and host repeat date
   assert.equal(result.percent, 50);
   assert.equal(healthOf(owner, result, source).stalled, undefined);
   assert.equal(dailyHistory(owner, source).points[0].value, 1);
+});
+
+test("date labels use Countdown's readable form with weekday and keep invalid values intact", () => {
+  assert.equal(formatDayLabel("2027-01-01", "zh"), "2027年1月1日 周五");
+  assert.equal(formatDayLabel("2027-01-06", "zh"), "2027年1月6日 周三");
+  assert.equal(formatDayLabel("2027-01-31", "zh"), "2027年1月31日 周日");
+  assert.equal(formatDayLabel("2028-02-29", "zh"), "2028年2月29日 周二");
+  assert.equal(formatDayLabel("2027-01-01", "en"), "Fri, Jan 1, 2027");
+  assert.equal(formatDayLabel("2028-02-29", "en"), "Tue, Feb 29, 2028");
+  assert.equal(formatDayLabel("2027-02-29", "zh"), "2027-02-29");
+  assert.equal(formatDayLabel("", "en"), "");
 });
