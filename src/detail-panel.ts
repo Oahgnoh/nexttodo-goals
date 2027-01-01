@@ -59,7 +59,7 @@ function draw() {
     body.dataset.tone = summary.dataset.tone;
     body.append(progressBar(score.percent));
   }
-  const view = ntButton("text", t.viewGoal, icon("chevron-right"));
+  const view = ntButton("tonal", t.viewGoal, icon("chevron-right"));
   view.id = "view-goal";
   view.onclick = () => void open(link);
   body.append(el("div", "detail-actions", view));

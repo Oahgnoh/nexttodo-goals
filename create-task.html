@@ -10,22 +10,28 @@
       <h1 id="create-title" data-text="title"></h1>
       <p id="create-destination" class="muted" role="status" hidden></p>
       <div id="create-fields">
-        <label for="task-title" data-text="taskTitle"></label>
-        <input id="task-title" type="text" autocomplete="off" required />
-
-        <label for="pick-folder" data-text="folder"></label>
-        <div class="create-line">
-          <button id="pick-folder" type="button" class="create-pick" aria-describedby="task-folder">
-            <span id="task-folder" class="muted"></span>
-            <nt-icon name="folder-open" aria-hidden="true"></nt-icon>
-          </button>
+        <div class="field">
+          <label for="task-title" data-text="taskTitle"></label>
+          <input id="task-title" type="text" autocomplete="off" required />
         </div>
 
-        <label for="task-due" data-text="due"></label>
-        <div class="create-line">
-          <input id="task-due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
-          <button id="pick-due" type="button" aria-label="Choose due date"><nt-icon name="calendar" aria-hidden="true"></nt-icon></button>
-          <button id="clear-due" type="button" aria-label="Clear due date"><nt-icon name="x" aria-hidden="true"></nt-icon></button>
+        <div class="field">
+          <label for="pick-folder" data-text="folder"></label>
+          <div class="input-line create-line">
+            <button id="pick-folder" type="button" class="create-pick" aria-describedby="task-folder">
+              <span id="task-folder" class="muted"></span>
+              <nt-icon name="folder-open" aria-hidden="true"></nt-icon>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="task-due" data-text="due"></label>
+          <div class="input-line date-line create-line">
+            <input id="task-due" type="text" placeholder="YYYY-MM-DD" autocomplete="off" />
+            <button id="pick-due" type="button" aria-label="Choose due date"><nt-icon name="calendar" aria-hidden="true"></nt-icon></button>
+            <button id="clear-due" type="button" aria-label="Clear due date"><nt-icon name="x" aria-hidden="true"></nt-icon></button>
+          </div>
         </div>
       </div>
       <p id="create-help" class="muted" data-text="nativeHelp"></p>

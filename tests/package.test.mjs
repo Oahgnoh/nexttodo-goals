@@ -215,7 +215,7 @@ test("link and task creation forms always count and the task menu reads the save
   await click(host.frame, "linkTask");
   const linkForm = await host.openLink();
   await linkForm.waitForSelector("#link-save");
-  assert.equal(await linkForm.inputValue("#link-goal"), "g");
+  assert.equal(await linkForm.locator("#link-goal").evaluate(node => node.value), "g");
   assert.equal(await linkForm.locator("#link-result,#link-role").count(), 0);
   assert.deepEqual(await linkForm.evaluate(() => nt.context.args), { goalId: "g", taskId: "a" });
   await click(linkForm, "link-save");

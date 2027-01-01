@@ -493,6 +493,15 @@ function command(key: TextKey, symbol: string, click?: () => void, id: string = 
   return button;
 }
 
+// Icon-only toolbar trigger: the label lives on aria-label and title.
+function iconCommand(key: TextKey, symbol: string, id: string = key) {
+  const button = el("button", "row-action", icon(symbol));
+  button.id = id;
+  button.setAttribute("aria-label", t[key]);
+  button.title = t[key];
+  return button;
+}
+
 const titleSize = new ResizeObserver(([entry]) => {
   const title = entry.target;
   if (!title.isConnected) return;
@@ -580,7 +589,7 @@ function details(goal: Goal) {
     await refresh();
   }
   const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
-  const more = command("more", "ellipsis");
+  const more = iconCommand("more", "ellipsis");
   const body = el("div", "detail-body", el("div", "detail-top", detailHeading(goal, status), more));
   const page = accentStyle(el("section", "detail", el("nt-card", "", body)), goal);
   const panel = el("section", "score-panel");

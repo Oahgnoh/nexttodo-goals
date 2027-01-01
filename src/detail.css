@@ -3,20 +3,24 @@
 main { min-width: 0; color: var(--nt-text); overflow-wrap: anywhere; }
 main:empty { display: none; }
 main nt-card { display: block; margin: 0; }
-.detail-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--half); padding: var(--gap); }
-.detail-heading, .detail-progress, .detail-actions { display: flex; align-items: center; gap: var(--half); }
+.detail-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); }
+.detail-heading, .detail-progress, .detail-actions { display: flex; align-items: center; gap: var(--space-2); }
 .detail-heading nt-icon {
-  flex: none; padding: .35rem; border-radius: var(--control-radius);
+  flex: none; width: var(--control); height: var(--control); display: grid; place-items: center; padding: 0;
+  border-radius: var(--radius-crest);
   color: var(--goal-accent, var(--nt-primary));
   background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
 }
-.detail-goal { margin: 0; font: 600 var(--card-title-size)/1.4 var(--nt-title-font, var(--nt-font)); }
+.detail-goal { margin: 0; font: 600 var(--value-size)/1.4 var(--nt-title-font, var(--nt-font)); }
 .detail-progress { color: var(--nt-text-variant); font-size: var(--aux-size); }
 .detail-progress { flex-wrap: wrap; justify-content: space-between; }
 .detail-value { color: var(--signal-text); font-size: var(--value-size); font-weight: 600; }
-.detail-actions { flex-wrap: wrap; margin-top: var(--quarter); margin-inline-start: calc(-1 * .75rem); }
+.detail-actions {
+  flex-wrap: wrap; margin: var(--space-1) 0 0; padding-top: var(--space-3);
+  border-top: 1px solid var(--rule);
+}
 .detail-actions nt-button { flex: 1 1 auto; }
 @media (min-width: 40rem) {
-  .detail-actions { justify-content: end; }
-  .detail-actions nt-button { flex: none; }
+  .detail-actions { justify-content: flex-end; }
+  .detail-actions nt-button { flex: none; min-width: 8rem; }
 }

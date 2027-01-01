@@ -19,6 +19,7 @@ const save = document.getElementById("save")!;
 const cancel = document.getElementById("cancel")!;
 const error = document.getElementById("error")!;
 const footer = document.querySelector("footer")!;
+const title = document.getElementById("editor-title")!;
 
 let previous: Goal | undefined;
 let appearance: Pick<GoalFields, "icon" | "color"> = { icon: null, color: null };
@@ -56,6 +57,7 @@ function labels() {
   for (const node of main.querySelectorAll<HTMLElement>("[data-text]")) {
     node.textContent = t[node.dataset.text as EditorKey];
   }
+  title.textContent = request?.create ? t.create : t.editTitle;
   name.placeholder = t.placeholder;
   description.placeholder = t.optional;
   pace.setAttribute("aria-label", t.paceLabel);
@@ -75,7 +77,7 @@ function labels() {
   syncDates();
   error.hidden = !issue;
   error.textContent = issue ? t[issue] : "";
-  save.textContent = fields.hidden ? t.retry : pending ? t.saving : t.save;
+  save.textContent = fields.hidden ? t.retry : pending ? t.saving : request?.create ? t.createAction : t.saveAction;
   save.hidden = saved || (fields.hidden && !issue);
   cancel.textContent = saved ? t.close : t.cancel;
   for (const button of [save, cancel]) button.toggleAttribute("disabled", pending);

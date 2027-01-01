@@ -1,79 +1,61 @@
-#editor { max-width: min(34rem, 640px); padding: clamp(18px, 2vw, 24px); }
-#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-bottom: var(--half); }
-.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; min-width: 0; }
-#fields label { display: block; color: var(--nt-text-variant); font-size: .8125rem; font-weight: 600; letter-spacing: .01em; line-height: 1.4; }
-.input-line { display: flex; align-items: center; gap: .625rem; min-width: 0; }
-#fields input { flex: 1; }
-#fields input, #fields textarea {
-  font: inherit; width: 100%; min-width: 0; color: var(--nt-text); min-height: 48px;
+#editor {
+  max-width: min(34rem, 640px); padding: var(--space-6);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); line-height: 1.5;
 }
+#fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+#fields textarea { min-height: 72px; line-height: 1.5; resize: vertical; }
 
 /* The icon and colour picker reads as the goal's crest, matching the cards. */
 #look {
-  flex: none; width: 50px; height: 50px; display: grid; place-items: center;
-  color: var(--goal-accent, var(--nt-primary)); background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
-  border-radius: var(--nt-radius); border: 0;
+  flex: none; width: var(--control); height: var(--control); display: grid; place-items: center;
+  color: var(--goal-accent, var(--nt-primary));
+  background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
+  border-radius: var(--radius-crest); border: 0;
 }
 #look:is(:hover, :active) { background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 24%, var(--nt-group)); }
-#look:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
-
-#fields :is(input, textarea):focus-visible:not([aria-invalid]) { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
-#fields textarea { min-height: 72px; line-height: 1.5; resize: vertical; }
-#fields :is(input, textarea)[aria-invalid] { outline: 2px solid var(--error-mark); outline-offset: -1px; }
+#look:focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
 
 /* Start and due dates share one row on roomy dialogs and read as a range. */
-.date-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem .75rem; }
+.date-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4) var(--space-3); }
 @media (min-width: 30rem) {
   .date-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.date-line {
-  gap: 0; padding-inline: 14px 2px; min-height: 48px;
-  background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--nt-radius-small);
-}
-.date-line input { flex: 1; min-width: 0; padding-inline: 0; border: 0; background: transparent; box-shadow: none; }
-.date-line input:focus-visible { outline: none; }
-.date-line:focus-within { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
-.date-line:has(input[aria-invalid]) { outline: 2px solid var(--error-mark); outline-offset: -1px; }
-#fields .date-line input[aria-invalid] { outline: none; }
-.date-line button { width: 42px; min-width: 42px; height: 44px; flex: none; color: var(--nt-primary); border-radius: var(--nt-radius-small); }
-.date-line button:is(:hover, :active) { background: var(--nt-press); }
-.date-line button:last-child { color: var(--nt-text-variant); }
 
+/* Tracking method is read-only context, not a disabled control. */
 .tracking {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--half);
-  padding: .6rem .9rem; border-radius: var(--nt-radius-small); background: var(--wash); font-size: var(--aux-size);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2);
+  padding: var(--space-3) 0; border-block: 1px solid var(--line);
+  font-size: var(--aux-size); line-height: 1.4;
 }
 .tracking > span { color: var(--nt-text-variant); }
-#mode { font-weight: 600; color: var(--nt-primary); }
+#mode { font-weight: 600; color: var(--nt-text); }
 #pace { min-width: 0; }
 #pace-help { margin: 0; font-size: var(--caption-size); line-height: 1.5; }
-#fields input:read-only { color: var(--nt-text-variant); }
-#error { display: block; font-size: var(--body-size); color: var(--error-text); }
-.field #error { margin-top: .125rem; }
-#editor footer #error { margin-bottom: var(--half); }
-#editor footer { padding-top: var(--gap); }
-#editor .actions { justify-content: flex-end; gap: var(--half); }
+#error { display: block; font-size: var(--aux-size); color: var(--error-text); }
+#editor #error { margin-bottom: var(--space-2); }
+#editor footer { padding-top: var(--space-3); padding-bottom: var(--space-2); }
+#editor .actions { justify-content: flex-end; gap: var(--space-2); }
 @media (max-height: 560px) {
-  #fields { gap: .625rem; }
-}
-@media (min-height: 360px) {
-  #editor footer { position: sticky; bottom: 0; background: var(--nt-surface); padding-block: var(--half); }
-  html:has(#editor) { scroll-padding-bottom: calc(44px + var(--nt-space)); }
-  #editor #fields > *, #editor #fields :is(input, button, nt-select, textarea) { scroll-margin-bottom: var(--half); }
+  #fields { gap: var(--space-3); }
 }
 
-/* The host may overlay the soft keyboard without resizing the dialog. */
+/* Narrow dialogs: title fixed at the top, actions fixed at the bottom. */
 @media (max-width: 44rem), (max-height: 26rem), (pointer: coarse) {
-  html:has(#editor.new-goal) { scroll-padding-block: calc(4rem + env(safe-area-inset-top)) .5rem; }
-  #editor.new-goal { display: flex; flex-direction: column; padding: 0 var(--inset) env(safe-area-inset-bottom); }
-  #editor.new-goal footer {
-    order: -1; position: sticky; inset-block: 0 auto; padding: max(4px, env(safe-area-inset-top)) 0 4px;
-    background: var(--nt-surface); box-shadow: 0 1px var(--line);
+  #editor { padding: var(--space-4); gap: var(--space-3); }
+  #editor > h1 {
+    position: sticky; top: 0; z-index: 2; margin: 0 calc(-1 * var(--space-4));
+    padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-4) var(--space-3);
+    background: var(--nt-surface); box-shadow: 0 1px var(--line); font-size: var(--value-size);
   }
-  #editor.new-goal .actions { justify-content: space-between; gap: var(--quarter); }
-  .new-goal #save { min-width: 5.5rem; }
-  .new-goal #fields, .new-goal .date-fields { gap: .75rem; }
-  .new-goal #fields { padding-block: var(--half); }
-  .new-goal #fields label, .new-goal .tracking { font-size: .8125rem; }
-  .new-goal #fields :is(input, textarea) { font-size: max(16px, 1rem); }
+  #editor footer {
+    position: sticky; bottom: 0; z-index: 2;
+    margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+    padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom));
+    box-shadow: 0 -1px var(--line);
+  }
+  #editor .actions { justify-content: space-between; }
+  #editor .actions nt-button { flex: 1 1 auto; }
+  #fields, .date-fields { gap: var(--space-3); }
+  #fields :is(input, textarea) { font-size: max(16px, 1rem); }
+  html:has(#editor) { scroll-padding-block: calc(3.5rem + env(safe-area-inset-top)) 4.5rem; }
 }

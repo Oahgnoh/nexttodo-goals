@@ -1,7 +1,7 @@
 /* Only ordinary cards. Keep each card at its own content height in a wide row. */
 .overview .grid { align-items: start; }
 .overview .grid nt-card {
-  border-radius: var(--nt-radius);
+  border-radius: var(--radius);
   box-shadow: 0 0 0 1px var(--rule), 0 1px 2px color-mix(in srgb, var(--nt-text) 5%, transparent);
   transition: box-shadow var(--motion);
 }
@@ -15,83 +15,69 @@
 }
 .regular {
   display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
-  --crest-size: 2.25rem;
+  --crest-size: var(--control);
 }
 .regular > button {
-  grid-area: 1 / 1; --confirm-size: 44px;
+  grid-area: 1 / 1;
+  --confirm-size: var(--control);
   --confirm-space: 0px;
 }
-.regular:has(> .goal-confirm) > button { --confirm-space: calc(var(--confirm-size) + .25rem); }
+.regular:has(> .goal-confirm) > button { --confirm-space: calc(var(--confirm-size) + var(--space-2)); }
 .regular > .goal-confirm {
-  width: var(--confirm-size); margin-inline-end: var(--inset);
-  place-self: start end; z-index: 1; margin-top: var(--half); min-height: max(44px, 2.7rem);
-  border: 0; padding: 0; gap: var(--quarter); font-size: var(--caption-size); line-height: 1.3;
-  border-radius: var(--nt-radius-button); font-weight: 600;
+  width: var(--confirm-size); margin-inline-end: var(--card-pad);
+  place-self: start end; z-index: 1; margin-top: var(--card-pad); min-height: var(--control);
+  border: 0; padding: 0; gap: var(--space-1); font-size: var(--caption-size); line-height: 1.3;
+  border-radius: var(--radius-button); font-weight: 600;
   background: var(--nt-primary-container); color: var(--nt-on-primary-container);
 }
 .regular > .goal-confirm:focus-visible { outline-color: var(--nt-primary); }
 .regular > .goal-confirm:is(:hover, :active) { background: var(--nt-primary); color: var(--nt-on-primary); }
 .regular .tile {
-  height: auto; padding: var(--half) var(--inset) var(--inset);
-  font-variant-numeric: tabular-nums; border-radius: var(--nt-radius);
+  height: auto; padding: var(--card-pad);
+  font-variant-numeric: tabular-nums; border-radius: var(--radius);
 }
-.regular .tile:focus-visible { outline-offset: -3px; }
-.regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; }
-.tile-heading { display: flex; align-items: center; gap: var(--half); min-height: max(44px, 2.9rem); }
-.tile-heading .crest { width: var(--crest-size); height: var(--crest-size); border-radius: 12px; }
-.tile-heading .goal-name { min-width: 0; line-height: 1.4; font-size: 1.0625rem; }
+.regular .tile:focus-visible { outline-offset: var(--ring-offset); }
+.regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.tile-heading { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control); }
+.tile-heading .crest { width: var(--crest-size); height: var(--crest-size); border-radius: var(--radius-crest); }
+.tile-heading .goal-name { min-width: 0; }
 
 /* Reserve the end of the heading for sibling controls, in tab order. */
 .regular .tile-heading { padding-inline-end: var(--confirm-space); }
 .regular .goal-confirm span { display: var(--confirm-text, none); }
 @container (min-width: 17rem) {
-  .regular > button { --confirm-size: 5.6rem; --confirm-text: block; }
+  .regular > button { --confirm-size: 88px; --confirm-text: block; }
 }
 @container (min-width: 20rem) {
-  .regular > button { --confirm-size: 6rem; }
+  .regular > button { --confirm-size: 96px; }
 }
 @container (max-width: 16rem) {
   .regular:has(> .goal-confirm) .crest { display: none; }
 }
 
 .regular .tile-progress {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline;
-  gap: .25rem var(--half); font-size: .875rem; line-height: 1.35;
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-1) var(--space-2); font-size: var(--aux-size); line-height: 1.35;
 }
-.regular .tile-progress .met { grid-column: 1 / -1; }
+.regular .tile-progress .met { order: 3; flex-basis: 100%; margin-top: 0; }
 .regular .tile-progress .percentage {
-  font-size: 1.5rem; font-weight: 700; line-height: 1.15; letter-spacing: -.02em;
+  font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; margin-inline-start: auto;
 }
-@container (min-width: 22rem) {
-  .regular .tile-progress:has(.met) { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .regular .tile-progress .met { grid-area: 1 / 2; }
-  .regular .tile-progress:has(.met) .percentage { grid-area: 1 / 3; }
-}
+.regular .track { margin: 0; height: 8px; }
 .regular .tile-value {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: .1rem .5rem;
-  min-width: 0; font-size: .875rem; line-height: 1.4; font-weight: 400; color: var(--nt-text-variant);
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--space-2);
+  min-width: 0; font-size: var(--aux-size); line-height: 1.4; font-weight: 400; color: var(--nt-text-variant);
 }
-.regular .tile-left { color: var(--nt-text-variant); font-size: .75rem; font-weight: 400; }
-.regular .tile-value:not(.placeholder) { font-size: .875rem; line-height: 1.4; font-weight: 400; }
-.regular .track { margin: 0; height: .5rem; }
+.regular .tile-left { color: var(--nt-text-variant); font-size: var(--caption-size); font-weight: 400; }
 .regular .meta {
-  gap: var(--quarter) var(--inset); margin: 0; line-height: 1.4; font-size: var(--caption-size);
+  gap: var(--space-1) var(--space-3); margin: 0; line-height: 1.4; font-size: var(--caption-size);
 }
 .regular .tile .tile-notice, .regular .placeholder {
-  display: flex; align-items: center; gap: .3rem; margin: 0; overflow: visible;
+  display: flex; align-items: center; gap: var(--space-1); margin: 0; overflow: visible;
   font-size: var(--aux-size); line-height: 1.4; font-weight: 500; color: var(--signal-text);
 }
 .regular :is(.tile-notice, .placeholder) nt-icon { color: var(--signal); }
 .regular .tile-notice:not(.step-hint) { margin-inline-start: auto; }
-/* Keep the progress and metadata on the title's left edge when there is room.
-   On small cards the full rail is more useful than a permanent icon gutter. */
-@container (min-width: 25rem) {
-  .regular .tile-copy > :not(.tile-heading) { margin-inline-start: calc(var(--crest-size) + var(--half)); }
-  .regular .tile-copy { row-gap: .4rem; }
-}
-@media (min-width: 54rem) {
-  .regular { --inset: var(--panel-inset); }
-}
 @media (prefers-reduced-motion: no-preference) {
   .regular .goal-name { transition: color var(--motion); }
 }

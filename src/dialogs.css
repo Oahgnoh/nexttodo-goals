@@ -1,7 +1,56 @@
 @import "./common.css";
 
-main label { font-weight: 600; }
-main :is(nt-select, select) { width: 100%; }
-main footer { z-index: 2; box-shadow: 0 -1px var(--line); }
-main .actions { gap: var(--half); }
-main :is(input, textarea):focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -1px; }
+/* Shared form vocabulary for the goal editor, new-task and link dialogs. */
+main > h1 {
+  margin: 0;
+  font-family: var(--nt-title-font, var(--nt-font));
+  font-size: var(--title-size);
+  font-weight: var(--nt-title-weight, 700);
+  letter-spacing: var(--nt-title-tracking, -.01em);
+  line-height: 1.35;
+}
+main label {
+  display: block; font-size: var(--caption-size); font-weight: 600; letter-spacing: .01em;
+  line-height: 1.4; color: var(--nt-text-variant);
+}
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
+.input-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+main :is(input, textarea) {
+  width: 100%; min-width: 0; min-height: var(--field);
+  font: inherit; color: var(--nt-text);
+}
+main :is(nt-select, select) { width: 100%; min-width: 0; }
+main :is(input, textarea):focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
+main :is(input, textarea)[aria-invalid],
+main :is(input, textarea)[aria-invalid="true"] { outline: var(--ring-error); outline-offset: var(--ring-offset); }
+main :is(input, textarea):read-only { color: var(--nt-text-variant); }
+
+/* A date field: one 48px bordered control with picker and clear inside. */
+.date-line {
+  gap: 0; padding-inline: var(--space-3) 2px; min-height: var(--field);
+  background: var(--nt-group); border: 1px solid var(--nt-outline-variant); border-radius: var(--radius-small);
+}
+.date-line:focus-within { outline: var(--ring); outline-offset: var(--ring-offset); }
+.date-line:has(input[aria-invalid]),
+.date-line:has(input[aria-invalid="true"]) { outline: var(--ring-error); outline-offset: var(--ring-offset); }
+.date-line input,
+.date-line input[aria-invalid],
+.date-line input[aria-invalid="true"] {
+  flex: 1; min-width: 0; height: calc(var(--field) - 2px); min-height: 0; padding-inline: 0;
+  border: 0; background: transparent; box-shadow: none; outline: none;
+}
+.date-line button {
+  width: var(--control); min-width: var(--control); height: var(--control); min-height: var(--control);
+  flex: none; padding: 0; color: var(--nt-primary); border-radius: var(--radius-small);
+}
+.date-line button:is(:hover, :active) { background: var(--nt-press); }
+.date-line button:last-child { color: var(--nt-text-variant); }
+
+main footer { position: relative; z-index: 2; background: var(--nt-surface); box-shadow: 0 -1px var(--line); }
+main footer.actions, main footer > .actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap;
+}
+@media (min-height: 360px) {
+  main footer { position: sticky; bottom: 0; padding-block: var(--space-2); }
+  main :is(input, textarea, select, nt-select, [role="alert"]) { scroll-margin-bottom: 7rem; }
+}

@@ -2,13 +2,14 @@ import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type B
 import type { Link } from "./links";
 import { same } from "./goals";
 import { linkStrings, type LinkText } from "./link-strings";
+import type { NtSelect } from "./dom";
 import "./dialogs.css";
 import "./link-form.css";
 
 type Destination = Pick<Link, "goalId">;
 const main = document.querySelector("main")!;
 const node = (id: string) => document.getElementById(id)!;
-const goal = document.querySelector<HTMLSelectElement>("#link-goal")!;
+const goal = document.querySelector<NtSelect>("#link-goal")!;
 const save = node("link-save"), remove = node("unlink"), cancel = node("link-cancel"), retry = node("link-retry");
 const request = linkRequest();
 let t = linkStrings.zh;
@@ -90,7 +91,7 @@ function render() {
   goal.replaceChildren(new Option(t.choose, ""), ...choices.map(g =>
     new Option(g.status === "paused" ? `${g.name} · ${t.paused}` : g.name, g.id)));
   goal.value = owner ? goalId : "";
-  goal.disabled = pending;
+  goal.toggleAttribute("disabled", pending);
   node("link-preview").hidden = !owner;
   text("link-help");
   if (!owner) {
