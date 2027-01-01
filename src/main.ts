@@ -1,7 +1,5 @@
 import { completeGoal, reopenGoal, same, transition, viewOf, type Goal, type Transition } from "./goals";
 import { goalAccent } from "./accent";
-import { cardColors, hostAccent } from "./card-colors";
-import { coverColors, coverImage } from "./cover";
 import type { Score } from "./progress";
 import { category, matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
 import { boardReader, connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
@@ -60,6 +58,16 @@ function slideIn(node: Element | null, dir: "next" | "prev") {
   const cls = dir === "next" ? "switch-next" : "switch-prev";
   node.classList.add(cls);
   node.addEventListener("animationend", () => node.classList.remove("switch-next", "switch-prev"), { once: true });
+}
+
+function crest(goal: Goal) {
+  const glyph = el("nt-glyph");
+  glyph.setAttribute("size", "25");
+  glyph.setAttribute("icon", goal.icon ?? "target");
+  if (goal.color) glyph.setAttribute("color", goal.color);
+  const badge = accentStyle(el("span", "crest", glyph), goal);
+  badge.setAttribute("aria-hidden", "true");
+  return badge;
 }
 
 function action(key: TextKey, symbol: string, click: () => void, variant: "filled" | "text" | "tonal" = "text", id: string = key) {
@@ -194,36 +202,40 @@ function memorialCard(goal: Goal, score: Score) {
   return card;
 }
 
-function tileProgress(score: Score, confirming: boolean) {
+function taskAmount(cls: string, current: number, total: number) {
+  const amount = el("span", cls, t.tasksDone(current, total));
+  const left = total - current;
+  if (left > 0) amount.append(el("span", "tile-left", `${healthText.remaining} ${left} ${healthText.tasks(left)}`));
+  return amount;
+}
+
+function tileProgress(copy: HTMLElement, score: Score, pending?: HTMLElement) {
   const { current, total, percent } = score;
   if (current === null || total === null || percent === null) {
-    const problem = score.state === "incomplete";
-    return el("span", "stats", el("span", problem ? "placeholder problem" : "placeholder",
-      icon(problem ? "triangle-alert" : "circle"), problem ? t.unverified : t.noTasks));
+    const symbol = score.state === "incomplete" ? "triangle-alert" : "circle";
+    copy.append(el("span", "tile-value placeholder", icon(symbol), scoreText(t, score)));
+    return;
   }
-  const number = el("strong", "percentage", String(percent), el("small", "", "%"));
-  // On a confirmable card the independent quick action occupies the count slot.
-  const count = el("span", confirming ? "sr-only" : "count");
-  const [before, amount, after] = t.tasksDone(current, total);
-  count.append(before, el("b", "", amount), after);
-  return el("span", "stats", el("span", "metrics", number, count), track(percent));
+  const value = taskAmount("tile-value", current, total);
+  const row = el("span", "tile-progress", value, el("span", "percentage", `${percent}%`));
+  if (pending) row.append(pending);
+  copy.append(row, track(percent));
 }
 
 function tileNotice({ goal, score }: OverviewCard) {
-  if (goal.archivedAt !== null) return { symbol: "folder", text: t.archived };
-  if (goal.status === "completed") return { symbol: "check", text: t.achievedBadge };
-  if (goal.status === "paused") return { symbol: "pause", text: t.paused };
-  if (score.state === "incomplete") return { symbol: "triangle-alert", text: t.incomplete };
-  if (board.creates.some(item => item.link.goalId === goal.id)) return { symbol: "rotate-ccw", text: t.recoveryBadge, hint: t.unfinished };
-  if (score.achieved) return { symbol: "check", text: t.pendingBadge, hint: t.readyPending };
+  if (score.state === "incomplete") return; // Already displayed instead of the amount.
+  if (board.creates.some(item => item.link.goalId === goal.id)) return { tone: "warn", symbol: "rotate-ccw", text: t.unfinished };
+  if (goal.summary) return goal.status === "completed" ? { tone: "success", symbol: "check", text: t.completedOn } :
+    { tone: "muted", symbol: "folder", text: t.archivedOn };
+  if (goal.status === "paused") return { tone: "muted", symbol: "pause", text: t.paused };
+  if (score.achieved) return { tone: "success", symbol: "check", text: t.readyPending, cls: "met" };
   const health = healthOf(goal, score, board);
   const alert = health && healthSummary(healthText, health);
-  // The calendar line already identifies today. Keep the badge about urgency.
-  if (alert) return health?.near === 1 ? { ...alert, text: healthText.near } : alert;
+  if (alert) return { ...alert, cls: "health-summary" };
   if (hasReadyTask(goal, board)) return;
   const reason = blocked(goal, board, score);
   if (reason.key === "notLinked" || reason.key === "noneReady") return;
-  return { symbol: "clock", text: t[reason.key], hint: reasonText(t, reason) };
+  return { tone: "muted", symbol: "clock", text: reasonText(t, reason), cls: "step-hint" };
 }
 
 function cardCommands(button: HTMLElement, card: OverviewCard) {
@@ -242,50 +254,26 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
   })).commands;
 }
 
-const shortDay = {
-  zh: new Intl.DateTimeFormat("zh", { month: "long", day: "numeric", timeZone: "UTC" }),
-  en: new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }),
-};
-
-function tileDeadline(value: string) {
-  const { language } = nt.context;
-  const calendar = icon("calendar");
-  calendar.setAttribute("size", "15");
-  const sameYear = value.slice(0, 4) === board.clock.day.slice(0, 4);
-  const date = el("time", "", sameYear ? shortDay[language].format(new Date(value)) : value);
-  date.title = value;
-  date.setAttribute("datetime", value);
-  const tag = el("span", "", t.dueTag);
-  return el("span", "deadline", calendar, ...(language === "en" ? [tag, date] : [date, tag]));
-}
-
-function tile(card: OverviewCard, primary: string) {
+function tile(card: OverviewCard) {
   const { goal, score } = card;
-  const { hue, bar } = cardColors(goal, primary, nt.context.theme.dark);
+  const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
+  const copy = el("span", "tile-copy", title);
+  const meta = el("span", "meta");
   const notice = tileNotice(card);
-  const mark = notice ? icon(notice.symbol) : el("i", "dot");
-  if (notice) mark.setAttribute("size", "14");
-  const badge = el("span", "status", mark, el("span", "", notice?.text ?? t.active));
-  const arrow = el("span", "launch");
-  arrow.setAttribute("aria-hidden", "true");
-  const copy = el("span", "cover-copy", el("span", "goal-name", goal.name));
-  if (goal.due) copy.append(tileDeadline(goal.due));
-  const cover = el("span", "cover", coverImage(goal.icon, hue), badge, arrow, copy);
-  coverColors(cover, hue);
-  const confirming = confirmable(board, goal, score);
-  const button = el("button", "tile", cover, tileProgress(score, confirming));
-  button.style.setProperty("--goal-accent", hue);
-  button.style.setProperty("--signal", bar);
-  button.title = goal.name;
-  if (notice && "hint" in notice && notice.hint) {
-    badge.title = notice.hint;
-    button.setAttribute("aria-description", notice.hint);
-  }
+  const badge = notice && el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text);
+  const pending = notice?.cls === "met";
+  tileProgress(copy, score, pending ? badge : undefined);
+  if (goal.due) meta.append(el("span", "date", icon("calendar"), day(goal.due)));
+  if (badge && !pending) meta.append(badge);
+  if (meta.hasChildNodes()) copy.append(meta);
+  const button = el("button", "tile", copy);
+  accentStyle(button, goal);
+  button.dataset.tone = notice?.tone ?? progressTone(goal, score);
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
   attachCardMenu(button, () => cardCommands(button, card));
   const stack = el("div", "regular", button);
-  if (confirming) stack.append(confirmButton(goal, true));
+  if (confirmable(board, goal, score)) stack.append(confirmButton(goal, true));
   return el("article", "goal-card", stack);
 }
 
@@ -354,7 +342,7 @@ function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => 
   return wrapper;
 }
 
-function searchableList(host: HTMLElement, cards: OverviewCard[], tools: ListTools, primary: string) {
+function searchableList(host: HTMLElement, cards: OverviewCard[], tools: ListTools) {
   const search = document.createElement("input");
   search.id = "goal-search";
   search.type = "search";
@@ -389,7 +377,7 @@ function searchableList(host: HTMLElement, cards: OverviewCard[], tools: ListToo
     empty.hidden = !!matches.length;
     grid.hidden = !matches.length;
     grid.replaceChildren(...matches.map(card => {
-      const node = rendered.get(card) ?? tile(card, primary);
+      const node = rendered.get(card) ?? tile(card);
       rendered.set(card, node);
       return node;
     }));
@@ -464,9 +452,8 @@ function overview() {
     }
     scroll.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
     let list: Element | null = null;
-    const primary = hostAccent();
-    if (listTools) searchableList(scroll, cards, listTools, primary);
-    else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card, primary))); scroll.append(list); }
+    if (listTools) searchableList(scroll, cards, listTools);
+    else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card))); scroll.append(list); }
     else if (!counts[filter]) {
       const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
       list = el("nt-empty", "", empty[filter]);
@@ -629,7 +616,7 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   const numeric = !suppress && score.percent !== null;
   const value = el("strong", `detail-hero-num percentage${numeric ? "" : " text"}`, text);
   const figure = el("div", "detail-hero-figure", value);
-  const summary = numeric ? t.tasksDone(score.current!, score.total!).join("") : caption(score);
+  const summary = numeric ? t.tasksDone(score.current!, score.total!) : caption(score);
   if (!suppress && summary && (numeric || summary !== text)) {
     figure.append(el("span", "detail-hero-unit", summary));
   }

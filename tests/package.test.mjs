@@ -3,9 +3,6 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { createGoal } from "../src/goals.ts";
-import { GOAL_ACCENTS } from "../src/accent.ts";
-import { artwork } from "../src/cover-art.ts";
-import { coverScene } from "../src/cover-icons.ts";
 import { formatDayLabel } from "../src/date-label.ts";
 import { launch } from "./harness.mjs";
 
@@ -59,12 +56,6 @@ async function open(host, id = "create") {
   await host.frame.locator(`#${id}`).evaluate(node => node.click());
   const form = await host.openEditor();
   await form.waitForSelector("#fields");
-  // A just-reopened sandbox may still route the first pointer event to the
-  // underlying page. Wait for its entry transition, not an arbitrary delay.
-  if (id === "edit") await form.locator("#fields").evaluate(async fields => {
-    await Promise.all(fields.getAnimations().map(animation => animation.finished));
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
   return form;
 }
 async function saveForm(host, form) {
@@ -1055,101 +1046,6 @@ test("details and folder panels expose only task links and preserve stale-click 
   assert.equal(await writes(host.frame), 0);
 });
 
-test("project covers render every scene and colour in isolated, offline SVG images", async t => {
-  const { frame, page } = await start(t);
-  const icons = ["book", "bike", "plane", "graduation-cap", "briefcase", "wallet", "heart", "house",
-    "pen", "code", "camera", "music", "leaf", "rocket", null, "gamepad", "book", "book", "plane"];
-  const scenes = ["reading", "summit", "flight", "study", "work", "savings", "health", "home",
-    "art", "code", "photo", "sound", "garden", "launch", "target", "orbit", "reading", "reading", "flight"];
-  const colors = [...Object.keys(GOAL_ACCENTS), "#ffffff", "#030303", null, "green", "green"];
-  assert.equal(coverScene("unknown"), "orbit");
-  assert.equal(coverScene("target"), "target");
-  assert.equal(coverScene("__proto__"), "orbit");
-  const values = {};
-  for (const [i, icon] of icons.entries()) {
-    const id = `c${i}`;
-    values[`goal:${id}`] = { ...normal, id, icon, color: colors[i], name: `${longName}<img onerror=alert()>` };
-  }
-  await seed(frame, values);
-  await frame.waitForSelector("#goal-c18");
-  const images = await frame.evaluate(async () => Promise.all([...document.querySelectorAll(".tile .art")].map(async image => {
-    await image.decode();
-    return [Number(image.closest("button").id.slice(6)), image.naturalWidth, image.naturalHeight,
-      image.getAttribute("aria-hidden"), getComputedStyle(image).pointerEvents, decodeURIComponent(image.src.split(",")[1])];
-  })));
-  assert.equal(images.length, scenes.length);
-  for (const [i, w, h, hidden, pointer, svg] of images) {
-    assert.deepEqual([w, h, hidden, pointer], [360, 172, "true", "none"]);
-    assert.equal(svg, artwork(scenes[i], GOAL_ACCENTS[colors[i]] ?? colors[i] ?? "#285ba0"));
-  }
-  assert.equal(await frame.locator(".tile .percentage, .tile .track, .goal-name img").count(), 0);
-  for (const [width, base, dark] of [[240, "plain", false], [390, "paper", false], [760, "glass", true], [1280, "default", true]]) {
-    await page.setViewportSize({ width, height: 680 });
-    await frame.evaluate(context => mockNt.setContext(context), { layout: width < 600 ? "narrow" : "wide", theme: { base, dark } });
-    assert.equal(await frame.locator(".tile").evaluateAll(tiles => tiles.every(tile => {
-      const name = tile.querySelector(".goal-name"), title = name.getBoundingClientRect();
-      return tile.scrollWidth <= tile.clientWidth + 1 && title.height <= 2 * parseFloat(getComputedStyle(name).lineHeight) + 1 &&
-        title.top >= tile.querySelector(".status").getBoundingClientRect().bottom &&
-        tile.querySelector(".deadline").getBoundingClientRect().bottom <= tile.querySelector(".cover").getBoundingClientRect().bottom;
-    })), true, `${base} ${width}`);
-  }
-  assert.equal(await frame.locator("#goal-c16").evaluate(el => el.style.getPropertyValue("--goal-accent")), "#abcaff");
-});
-
-test("project and compact cards follow the saved look, verified progress and separate confirmation", async t => {
-  const host = await start(t);
-  const { frame } = host;
-  const records = { "goal:g": { ...normal, start: "2026-01-01" }, "link:a": link("a"), "link:b": link("b") };
-  await seed(frame, records);
-  await native(frame, [task("a", "done"), task("b")]);
-  await waitText(frame, "#goal-g .count", "1 / 2");
-  await frame.locator("#goal-g").press("Shift+F10");
-  const editor = await open(host, "edit");
-  await editor.evaluate(() => { nt.ui.pickLook = async () => ({ color: "green", icon: "plane" }); });
-  await editor.locator("#look").click();
-  await editor.waitForSelector('#look nt-glyph[icon="plane"][color="green"]');
-  await saveForm(host, editor);
-  const saved = await snapshot(frame);
-  assert.equal(saved["goal:g"].icon, "plane");
-  assert.equal(saved["goal:g"].color, "green");
-  const svg = await frame.locator("#goal-g .art").evaluate(img => decodeURIComponent(img.src.split(",")[1]));
-  assert.equal(svg, artwork("flight", GOAL_ACCENTS.green));
-  const panel = await host.openDetail("a");
-  await waitText(panel, ".detail-value", "50%");
-  assert.equal(await panel.locator(".mini nt-glyph").getAttribute("icon"), "plane");
-  assert.equal(await panel.locator(".mini").evaluate(card => card.style.getPropertyValue("--goal-accent")), GOAL_ACCENTS.green);
-  for (const width of [320, 213, 164]) {
-    await host.page.setViewportSize({ width, height: 640 });
-    await panel.waitForFunction(w => innerWidth === w, width);
-    const size = await panel.locator(".mini").evaluate(el => [el.offsetWidth, el.offsetHeight, el.scrollWidth <= el.clientWidth]);
-    assert.deepEqual(size, [Math.min(274, width), 48, true]);
-  }
-  await host.page.setViewportSize({ width: 390, height: 640 });
-  await panel.waitForFunction(() => innerWidth === 390);
-  await native(frame, [task("a", "done")]);
-  await waitText(panel, ".mini-label", "数据不完整");
-  await waitText(frame, "#goal-g .status", "数据不完整");
-  assert.equal(await frame.locator(".tile .track, .tile .percentage, .tile .count, .goal-confirm").count(), 0);
-  await native(frame, [task("a", "dropped"), task("b", "dropped")]);
-  await waitText(panel, ".mini-label", "暂无进度");
-  assert.equal(await panel.locator(".track").count(), 0);
-  await native(frame, [task("a", "done"), task("b", "done")]);
-  await waitText(panel, ".detail-value", "100%");
-  assert.equal(await panel.locator("button").count(), 1);
-  await panel.locator("#view-goal").click();
-  await waitText(frame, ".detail h1", normal.name);
-  await frame.evaluate(() => mockNt.back());
-  await host.page.locator('iframe[name="task-goal"]').evaluate(f => { f.style.display = "none"; });
-  await waitText(frame, "#goal-g .status", "待确认");
-  await act(frame, "confirm-g");
-  assert.equal((await snapshot(frame))["goal:g"].status, "active");
-  assert.equal(await frame.locator(".detail").count(), 0);
-  await act(frame, "confirm-g", true);
-  await frame.waitForSelector("#completion-notice");
-  assert.equal((await snapshot(frame))["goal:g"].status, "completed");
-  assert.equal(await frame.locator(".detail").count(), 0);
-});
-
 test("goal card hold opens the detail menu without navigating, even after a touch scroll", async t => {
   const { page, frame } = await start(t);
   const records = Object.fromEntries(Array.from({ length: 10 }, (_, i) =>
@@ -1164,12 +1060,6 @@ test("goal card hold opens the detail menu without navigating, even after a touc
     const box = await frame.locator(id).boundingBox();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
-  // Wait for the newly composited glass list's hit-test regions. CDP can
-  // otherwise start a swipe against the previously visible welcome screen.
-  await frame.locator("#goal-g1 .art").evaluate(async image => {
-    await image.decode();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
   const p = await center("#goal-g1");
   await touch("touchStart", p);
   await touch("touchMove", { x: p.x, y: p.y - 80 });

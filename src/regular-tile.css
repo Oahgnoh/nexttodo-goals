@@ -1,137 +1,74 @@
-/* Overview only. The available frame width, not the device type, decides
-   how many projects fit. Keep the same spacing above the first focus ring. */
-.overview .grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
-  align-items: start; justify-items: center; gap: clamp(14px, 2vw, 22px); padding-block: 7px;
-}
-.goal-card { width: 100%; min-width: 0; max-width: 400px; container-type: inline-size; }
-.goal-card:only-child { max-width: 356px; }
-.overview .grid:has(> :nth-child(2):last-child) { max-width: 822px; margin-inline: auto; }
+/* Only ordinary cards. Keep each card at its own content height in a wide row. */
+.overview .grid { align-items: start; }
 .regular {
-  --pad: 20px;
-  --soft: color-mix(in srgb, var(--nt-text) 4%, transparent);
-  --shadow: 0 1px 3px var(--soft), 0 6px 16px color-mix(in srgb, var(--nt-text) 3%, transparent);
-  --hover: 0 3px 6px var(--soft), 0 10px 26px color-mix(in srgb, var(--nt-text) 7%, transparent);
-  position: relative; isolation: isolate; border-radius: 19px; background: var(--nt-group);
-  box-shadow: var(--shadow), 0 0 0 1px var(--rule);
-  -webkit-backdrop-filter: var(--nt-card-backdrop, none); backdrop-filter: var(--nt-card-backdrop, none);
+  display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
+  --crest-size: var(--control);
 }
-@supports (width: 1cqw) { .regular { --pad: clamp(16px, 5.8cqw, 23px); } }
-[data-theme=paper] .regular {
-  border-radius: 13px;
-  --shadow: 0 1px 2px color-mix(in srgb, var(--nt-text) 8%, transparent), 0 5px 12px var(--soft);
-  --hover: 0 6px 18px color-mix(in srgb, var(--nt-text) 13%, transparent);
+.regular > button {
+  grid-area: 1 / 1;
+  --confirm-size: var(--control);
+  --confirm-space: 0px;
 }
-:root[data-nt-scheme=dark] .regular {
-  --shadow: 0 2px 7px color-mix(in srgb, var(--nt-surface) 26%, transparent), 0 9px 20px color-mix(in srgb, var(--nt-surface) 18%, transparent);
-  --hover: 0 4px 18px color-mix(in srgb, var(--nt-surface) 55%, transparent);
-}
-.regular .tile {
-  display: block; width: 100%; text-align: start; overflow: hidden; border-radius: inherit;
-  padding: 0; font-weight: 400; font-variant-numeric: tabular-nums; background: transparent;
-  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-}
-.regular .tile:focus-visible { outline: 3px solid var(--nt-primary); outline-offset: 3px; }
-.regular .tile:active { filter: brightness(.96); }
-.regular .cover {
-  position: relative; isolation: isolate; overflow: hidden; display: flex;
-  flex-direction: column; align-items: flex-start; justify-content: space-between;
-  height: 170px; height: clamp(152px, 48cqw, 184px); padding: var(--pad); color: var(--cover-paper);
-  background: var(--goal-accent);
-}
-.regular .art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
-/* The SVG includes its own horizontal veil. Protect the bottom of the title
-   area without muting the paper, highlights and warm secondary colours. */
-.regular .cover::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--cover-ink) 12%, transparent) 42%, transparent 65%),
-    linear-gradient(0deg, color-mix(in srgb, var(--cover-ink) 20%, transparent), transparent 54%);
-}
-:root[data-nt-scheme=dark] .regular .art { filter: brightness(.88) saturate(.94); }
-[data-theme=paper] .regular .cover { filter: saturate(.85); }
-.regular .status {
-  display: flex; align-items: center; gap: 6px; max-width: 72%; padding: 4px 10px;
-  border-radius: 99px; font-weight: 600; font-size: 12px; line-height: 18px; white-space: nowrap;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent);
-  background: color-mix(in srgb, var(--cover-ink) 14%, transparent);
-  text-shadow: 0 1px 2px color-mix(in srgb, var(--cover-ink) 12%, transparent);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-}
-.regular .status > span { overflow: hidden; text-overflow: ellipsis; }
-.regular .dot { flex: none; width: 6px; height: 6px; margin: 0 1px; background: currentColor; border-radius: 50%; }
-.regular .launch {
-  position: absolute; right: 5.5%; top: 12%; width: 21px; height: 21px;
-  filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--cover-ink) 36%, transparent));
-  /* The host icon set has external-link, not the design's bare diagonal arrow. */
-  background: currentColor;
-  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 18 18 6M7 6h11v11'/%3E%3C/svg%3E");
-}
-.regular .cover-copy { width: 53%; text-shadow: 0 1px 4px color-mix(in srgb, var(--cover-ink) 24%, transparent); }
-.regular .goal-name {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-  font-size: 22px; font-size: clamp(19px, 6.5cqw, 25px); font-weight: 700; line-height: 1.32;
-  letter-spacing: -.03em; overflow-wrap: anywhere;
-}
-.regular .deadline {
-  display: flex; align-items: center; gap: 4px; margin-top: 8px;
-  font-size: 13px; font-weight: 500; line-height: 18px; white-space: nowrap;
-}
-.regular .deadline time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.regular .stats {
-  padding: 17px var(--pad) 21px; min-height: 91px; display: grid;
-  grid-template-columns: minmax(0, 1fr); align-content: center; gap: 13px;
-}
-.regular .metrics { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.regular .percentage { flex: none; font-size: 30px; font-weight: 700; line-height: 1.06; letter-spacing: -1.2px; color: var(--nt-text); }
-.regular .percentage small { margin-inline-start: 2px; font-size: 18px; font-weight: 600; }
-.regular .count { font-size: 13px; color: var(--nt-text-variant); text-align: end; }
-.regular .count b { font-size: 14px; color: var(--nt-text); font-weight: 600; margin-inline: 2px; }
-.regular .track {
-  margin: 0; height: 7px; border-radius: 12px; overflow: hidden;
-  background: color-mix(in srgb, var(--goal-accent) 9%, var(--nt-group));
-}
-.regular .placeholder { display: flex; align-items: center; gap: 8px; color: var(--nt-text-variant); font-size: 14px; line-height: 1.6; }
-.regular .problem { color: var(--error-text); }
+.regular:has(> .goal-confirm) > button { --confirm-space: calc(var(--confirm-size) + var(--space-2)); }
 .regular > .goal-confirm {
-  position: absolute; inset-inline-end: var(--pad); bottom: 41px; gap: 4px;
-  min-height: 32px; border-radius: 8px; padding: 6px 11px; font-size: 13px; font-weight: 600;
-  line-height: 20px; background-color: var(--nt-primary); color: var(--nt-on-primary);
+  width: var(--confirm-size); margin-inline-end: var(--card-pad);
+  place-self: start end; z-index: 1; margin-top: var(--card-pad); min-height: var(--control);
+  border: 0; padding: 0; gap: var(--space-1); font-size: var(--caption-size); line-height: 1.3;
+  border-radius: var(--radius-button); font-weight: 600;
+  /* Same primary colours as the detail page's confirm action, so the card
+     button reads as the main next step in both themes. */
+  background-color: var(--nt-primary); color: var(--nt-on-primary);
 }
-.regular > .goal-confirm::after { content: ""; position: absolute; inset: -6px 0; }
-.regular > .goal-confirm:focus-visible { outline-offset: 3px; }
+.regular > .goal-confirm:focus-visible { outline-color: var(--nt-primary); }
 .regular > .goal-confirm:active { filter: brightness(.88); }
-.goal-card > .completion-notice { margin: var(--space-3) 0 0; }
-@media (hover: hover) {
-  .regular:has(.tile:hover) { box-shadow: var(--hover), 0 0 0 1px var(--line); }
-  .regular > .goal-confirm:hover { filter: brightness(1.1); }
+@media (hover: hover) { .regular > .goal-confirm:hover { filter: brightness(.94); } }
+.regular .tile {
+  height: auto; padding: var(--card-pad);
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  font-variant-numeric: tabular-nums; border-radius: var(--radius);
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .regular { transition: box-shadow var(--motion), transform var(--motion); }
-  .regular .launch { transition: transform var(--motion); }
-  .regular:has(.tile:hover) { transform: translateY(-2px); }
-  .tile:hover .launch { transform: translate(2px, -2px); }
+.regular .tile:focus-visible { outline-offset: var(--ring-offset); }
+.regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.tile-heading { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control); }
+.tile-heading .crest { width: var(--crest-size); height: var(--crest-size); border-radius: var(--radius-crest); }
+.tile-heading .goal-name { min-width: 0; }
+
+/* Reserve the end of the heading for sibling controls, in tab order. */
+.regular .tile-heading { padding-inline-end: var(--confirm-space); }
+.regular .goal-confirm span { display: var(--confirm-text, none); }
+@container (min-width: 17rem) {
+  .regular > button { --confirm-size: 88px; --confirm-text: block; }
 }
-@container (max-width: 310px) {
-  .regular { --pad: 15px; }
-  .regular .cover { height: 148px; }
-  .regular .goal-name { font-size: 18px; }
-  .regular .deadline { font-size: 12px; margin-top: 6px; }
-  .regular .stats { min-height: 83px; padding-block: 14px 18px; gap: 10px; }
-  .regular .percentage { font-size: 26px; }
-  .regular > .goal-confirm { bottom: 33px; }
+@container (min-width: 20rem) {
+  .regular > button { --confirm-size: 96px; }
 }
-/* Leave room for the year on older or cross-year goals. Keep the date
-   and the localized due label ahead of the decorative calendar. */
-@container (max-width: 255px) {
-  .regular .deadline nt-icon { display: none; }
-  .regular { --pad: 12px; }
-  .regular .cover { height: 132px; }
-  .regular .goal-name { font-size: 16px; }
-  .regular .deadline { gap: 2px; font-size: 11px; }
-  .regular .status { padding-inline: 7px; gap: 4px; }
-  .regular .count, .regular .count b { font-size: 12px; }
-  .regular > .goal-confirm { padding-inline: 8px; }
+@container (max-width: 16rem) {
+  .regular:has(> .goal-confirm) .crest { display: none; }
 }
-@container (max-width: 198px) {
-  .regular > .goal-confirm span { display: none; }
+
+.regular .tile-progress {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-1) var(--space-2); font-size: var(--aux-size); line-height: 1.35;
+}
+.regular .tile-progress .met { order: 3; flex-basis: 100%; margin-top: 0; }
+.regular .tile-progress .percentage {
+  font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; margin-inline-start: auto;
+}
+.regular .track { margin: 0; height: 8px; }
+.regular .tile-value {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--space-2);
+  min-width: 0; font-size: var(--aux-size); line-height: 1.4; font-weight: 400; color: var(--nt-text-variant);
+}
+.regular .tile-left { color: var(--nt-text-variant); font-size: var(--caption-size); font-weight: 400; }
+.regular .meta {
+  gap: var(--space-1) var(--space-3); margin: 0; line-height: 1.4; font-size: var(--caption-size);
+}
+.regular .tile .tile-notice, .regular .placeholder {
+  display: flex; align-items: center; gap: var(--space-1); margin: 0; overflow: visible;
+  font-size: var(--aux-size); line-height: 1.4; font-weight: 500; color: var(--signal-text);
+}
+.regular :is(.tile-notice, .placeholder) nt-icon { color: var(--signal); }
+.regular .tile-notice:not(.step-hint) { margin-inline-start: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .regular .goal-name { transition: color var(--motion); }
 }

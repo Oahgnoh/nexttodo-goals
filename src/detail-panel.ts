@@ -1,10 +1,10 @@
 import { viewOf } from "./goals";
 import { samePosition, type Link } from "./links";
 import { boardReader, connect, errorKey, type Board } from "./host";
-import { scoreText } from "./health-view";
-import { cardColors, hostAccent, miniInk } from "./card-colors";
+import { progressTone, scoreText } from "./health-view";
+import { goalAccent } from "./accent";
 import { panels as strings } from "./shared-strings";
-import { el, focusControl, icon, progressBar } from "./dom";
+import { el, focusControl, icon, ntButton, progressBar } from "./dom";
 import "./detail.css";
 
 const main = document.querySelector("main")!;
@@ -48,33 +48,23 @@ function draw() {
     return;
   }
   const { link, goal, score } = current;
-  const state = goal.archivedAt !== null ? t.archived : goal.status === "paused" ? t.paused : null;
-  const value = state ?? scoreText(t, score);
-  const { hue, bar } = cardColors(goal, hostAccent(), nt.context.theme.dark);
-  const accent = miniInk(hue, nt.context.theme.dark);
-  const glyph = el("nt-glyph");
-  glyph.setAttribute("icon", goal.icon ?? "target");
-  glyph.setAttribute("color", accent);
-  glyph.setAttribute("size", "17");
-  glyph.setAttribute("aria-hidden", "true");
-  const card = el("button", "mini", el("span", "mini-icon", glyph), el("span", "detail-goal", goal.name));
-  card.id = "view-goal";
-  card.title = goal.name;
-  card.setAttribute("aria-label", `${t.viewGoal} · ${goal.name} · ${value}`);
-  card.style.setProperty("--goal-accent", hue);
-  card.style.setProperty("--signal", bar);
-  card.style.setProperty("--mini-ink", accent);
-  if (!state && score.percent !== null) {
-    card.append(progressBar(score.percent), el("span", "detail-value", value));
-  } else {
-    const label = el("span", "mini-label", value);
-    if (!state && score.state === "incomplete") label.classList.add("problem");
-    card.append(label);
+  const state = goal.archivedAt !== null ? t.archived : t[goal.status];
+  const progress = scoreText(t, score);
+  const heading = el("div", "detail-heading", icon("target"), el("h1", "detail-goal", goal.name));
+  const summary = el("div", "detail-progress", el("span", "", `${state} · ${t.progress}`), el("strong", "detail-value", progress));
+  const body = el("section", "detail-card", heading, summary);
+  summary.dataset.tone = progressTone(goal, score);
+  const accent = goalAccent(goal);
+  if (accent) body.style.setProperty("--goal-accent", accent);
+  if (score.percent !== null) {
+    body.dataset.tone = summary.dataset.tone;
+    body.append(progressBar(score.percent));
   }
-  const arrow = icon("chevron-right");
-  arrow.setAttribute("size", "15");
-  card.append(arrow);
-  card.onclick = () => void open(link);
+  const view = ntButton("tonal", t.viewGoal, icon("chevron-right"));
+  view.id = "view-goal";
+  view.onclick = () => void open(link);
+  body.append(el("div", "detail-actions", view));
+  const card = el("nt-card", "", body);
   if (!entered) { card.classList.add("surface-enter"); entered = true; }
   main.replaceChildren(card);
   if (focus) focusControl(document.getElementById(focus));

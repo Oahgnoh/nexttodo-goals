@@ -1,43 +1,26 @@
 @import "./surfaces.css";
 
-body { margin: 0; }
-main { min-width: 0; color: var(--nt-text); container-type: inline-size; }
+main { min-width: 0; color: var(--nt-text); overflow-wrap: anywhere; }
 main:empty { display: none; }
-.mini {
-  display: flex; align-items: center; gap: 9px; box-sizing: border-box;
-  width: min(274px, 100%); min-width: 0; height: 48px; padding: 8px 10px 8px 9px;
-  font: inherit; font-size: 14px; font-weight: 600; text-align: start; white-space: nowrap;
-  color: var(--nt-text); background: var(--nt-group); border: 1px solid var(--hairline);
-  border-radius: 12px; box-shadow: 0 2px 5px color-mix(in srgb, var(--nt-text) 4%, transparent); cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+main nt-card { display: block; margin: 0; }
+.detail-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); }
+.detail-heading, .detail-progress, .detail-actions { display: flex; align-items: center; gap: var(--space-2); }
+.detail-heading nt-icon {
+  flex: none; width: var(--control); height: var(--control); display: grid; place-items: center; padding: 0;
+  border-radius: var(--radius-crest);
+  color: var(--goal-accent, var(--nt-primary));
+  background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
 }
-.mini-icon {
-  display: grid; place-items: center; flex: 0 0 30px; height: 30px; border-radius: 8px;
-  color: var(--mini-ink); background: color-mix(in srgb, var(--goal-accent) 12%, var(--nt-group));
+.detail-goal { margin: 0; font: 600 var(--value-size)/1.4 var(--nt-title-font, var(--nt-font)); }
+.detail-progress { color: var(--nt-text-variant); font-size: var(--aux-size); }
+.detail-progress { flex-wrap: wrap; justify-content: space-between; }
+.detail-value { color: var(--signal-text); font-size: var(--value-size); font-weight: 600; }
+.detail-actions {
+  flex-wrap: wrap; margin: var(--space-1) 0 0; padding-top: var(--space-3);
+  border-top: 1px solid var(--rule);
 }
-.detail-goal { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mini .track {
-  flex: none; width: 40px; height: 4px; overflow: hidden; border-radius: 4px;
-  background: color-mix(in srgb, var(--goal-accent) 9%, var(--nt-group));
-}
-.detail-value { font-size: 13px; line-height: 1; color: var(--mini-ink); }
-.mini-label { max-width: 48%; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--nt-text-variant); }
-.mini-label.problem { color: var(--error-text); }
-.mini > nt-icon { flex: none; margin-inline-start: -3px; color: var(--nt-text-variant); }
-.mini:focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
-.mini:active { background: color-mix(in srgb, var(--goal-accent) 8%, var(--nt-group)); }
-@media (hover: hover) {
-  .mini:hover {
-    border-color: color-mix(in srgb, var(--goal-accent) 32%, var(--line));
-    box-shadow: 0 3px 8px color-mix(in srgb, var(--nt-text) 8%, transparent);
-  }
-}
-@container (max-width: 250px) {
-  .mini { gap: 6px; padding-inline: 7px; }
-  .mini .track { width: clamp(16px, 12cqw, 30px); }
-}
-@container (max-width: 170px) {
-  .mini { gap: 4px; padding-inline: 4px; }
-  .mini .track { width: 12px; }
-  .mini-label { max-width: 42%; }
+.detail-actions nt-button { flex: 1 1 auto; }
+@media (min-width: 40rem) {
+  .detail-actions { justify-content: flex-end; }
+  .detail-actions nt-button { flex: none; min-width: 8rem; }
 }
