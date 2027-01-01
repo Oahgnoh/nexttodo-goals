@@ -310,6 +310,128 @@ test("link and task creation forms always count and the task menu reads the save
   assert.equal(await writes(host.frame), 1);
 });
 
+test("linked task card opens, links and manages from independent controls, including when empty", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(frame, { "goal:g": normal });
+  await native(frame, [task("a")]);
+  await click(frame, "goal-g");
+  await waitText(frame, "#linked-tasks .task-empty", "尚未关联事项");
+  assert.equal(await frame.locator(".task-filters").count(), 0);
+  await click(frame, "linked-create");
+  const create = await host.openCreate();
+  assert.deepEqual(await create.evaluate(() => nt.context.args), { goalId: "g" });
+  await click(create, "create-cancel");
+  await idle(frame);
+  assert.equal(await writes(frame), 0);
+  await frame.evaluate(() => mockNt.pickTask("a"));
+  await click(frame, "linked-link");
+  const linkForm = await host.openLink();
+  assert.deepEqual(await linkForm.evaluate(() => nt.context.args), { goalId: "g", taskId: "a" });
+  await click(linkForm, "link-save");
+  await waitText(frame, "#open-a", "原生-a");
+  await page.evaluate(() => {
+    window.openCalls = [];
+    window.addEventListener("message", ({ data }) => {
+      if (data.method === "open") window.openCalls.push(data.args[0]);
+    });
+  });
+  await act(frame, "open-a");
+  assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
+  assert.equal(await frame.locator("#manage-link-a").getAttribute("aria-label"), "管理关联 · 原生-a");
+  await click(frame, "manage-link-a");
+  const manage = await host.openLink();
+  assert.deepEqual(await manage.evaluate(() => nt.context.args), { taskId: "a" });
+  await click(manage, "unlink"); // Decline the confirmation first.
+  await manage.waitForSelector("#unlink:not([disabled])");
+  assert.equal(await writes(frame), 1);
+  await manage.evaluate(() => mockNt.confirm(true));
+  await click(manage, "unlink");
+  await frame.waitForSelector(".task-empty #linked-link");
+  await idle(frame);
+  assert.deepEqual(await snapshot(frame), { "goal:g": normal });
+  assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+  await act(frame, "pause");
+  await frame.waitForSelector("#resume");
+  assert.equal(await frame.locator("#linked-create, #addTask").count(), 0);
+  assert.equal(await frame.locator("#linked-link").isVisible(), true);
+});
+
+test("linked task filters keep counts, timing, permissions and focus through narrow and wide layouts", async t => {
+  const { page, frame } = await start(t);
+  await page.clock.setFixedTime(new Date("2028-02-15T12:00:00"));
+  const { today, next } = await localDays(frame);
+  const rows = [
+    { ...task("a"), title: longName }, task("b", "ready", { date: today, time: "09:30" }),
+    { ...task("c", "waiting", { date: next }), start: next, start_time: "08:00" },
+    task("d", "paused", { date: today }), task("e", "done", { date: "2027-12-31" }), task("f", "dropped"),
+    task("r", "ready", { date: next, repeat: {} }), { ...task("other"), assignees: ["other"] },
+  ];
+  await native(frame, rows);
+  await seed(frame, { "goal:g": normal, ...Object.fromEntries(rows.map((r, i) => [`link:${r.id}`, link(r.id, i)])) });
+  await click(frame, "goal-g");
+  const ids = () => frame.locator("button.task-open").evaluateAll(nodes => nodes.map(n => n.id));
+  const counts = () => frame.locator(".filter-count").allTextContents();
+  assert.deepEqual(await counts(), ["8", "3", "2"]);
+  assert.equal(await frame.innerText("#open-b .task-due"), "已逾期 · 今天 09:30");
+  assert.equal(await frame.innerText("#open-d .task-due"), "今天截止");
+  assert.equal(await frame.locator("#open-e .task-due").getAttribute("data-tone"), null);
+  assert.equal(await frame.innerText("#open-c .task-reason"), `未到可做时间 · ${next} 08:00`);
+  assert.equal(await frame.innerText("#open-other .task-state"), "由他人负责");
+  assert.equal(await frame.innerText("#open-r .task-excluded"), "重复 · 不计入进度");
+  assert.equal(await frame.innerText("#open-f .task-excluded"), "不计入进度");
+  await frame.locator("#tasks-doable").press("Enter");
+  assert.deepEqual(await ids(), ["open-a", "open-b", "open-r"]);
+  assert.equal(await focus(frame), "tasks-doable");
+  await click(frame, "tasks-ended");
+  assert.deepEqual(await ids(), ["open-e", "open-f"]);
+  await click(frame, "tasks-more"); // Cancel the host picker.
+  await frame.waitForSelector('#tasks-more[aria-expanded="false"]');
+  assert.deepEqual(await ids(), ["open-e", "open-f"]);
+  assert.deepEqual((await frame.evaluate(() => mockNt.choiceCalls()))[0].options, [
+    { value: "waiting", label: "等待中 · 1" }, { value: "paused", label: "已暂停 · 1" },
+    { value: "unscheduled", label: "未排期 · 2" },
+  ]);
+  for (const [key, expected] of [["waiting", ["open-c"]], ["paused", ["open-d"]], ["unscheduled", ["open-a", "open-other"]]]) {
+    await frame.evaluate(value => mockNt.choose(value), key);
+    await click(frame, "tasks-more");
+    await frame.waitForSelector('#tasks-more[aria-pressed="true"][aria-expanded="false"]');
+    assert.deepEqual(await ids(), expected);
+    assert.equal(await focus(frame), "tasks-more");
+  }
+  for (const [width, language, dark] of [[320, "zh", false], [320, "en", true], [390, "zh", true], [1024, "en", false]]) {
+    await page.setViewportSize({ width, height: 780 });
+    await frame.evaluate(ctx => mockNt.setContext(ctx), { language, layout: width > 600 ? "wide" : "narrow", theme: { dark } });
+    const layout = await frame.locator("#linked-tasks").evaluate(card => {
+      const nodes = [...card.querySelectorAll(".card-head, .task-tools, .task-filters, .task-row, .task-meta, button")];
+      const rect = sel => card.querySelector(sel).getBoundingClientRect();
+      const title = card.querySelector(".task-title");
+      return {
+        clipped: [card, ...nodes].filter(n => n.scrollWidth > n.clientWidth + 1 || n.getBoundingClientRect().right > innerWidth).map(n => n.className),
+        compact: rect(".task-title").height <= 2 * parseFloat(getComputedStyle(title).lineHeight) + 1,
+        oneLine: rect(".task-filters").height <= 40 && rect(".card-head").height <= 40,
+        separate: rect("#open-a").right < rect("#manage-link-a").left && rect("#linked-create").right < rect("#linked-link").left,
+        targets: [...card.querySelectorAll("button")].every(n => {
+          const after = getComputedStyle(n, "::after");
+          return n.offsetWidth >= 44 && n.offsetHeight - (parseFloat(after.top) || 0) - (parseFloat(after.bottom) || 0) >= 44;
+        }),
+      };
+    });
+    assert.deepEqual(layout, { clipped: [], compact: true, oneLine: true, separate: true, targets: true }, `${language} ${width}`);
+    assert.deepEqual(await counts(), ["8", "3", "2"]);
+    assert.deepEqual(await ids(), ["open-a", "open-other"]);
+  }
+  await native(frame, rows.map(r => ({ ...r, status: "done" })));
+  await frame.waitForSelector("#tasks-reset");
+  await click(frame, "tasks-reset");
+  assert.equal(await focus(frame), "tasks-allTasks");
+  assert.deepEqual(await counts(), ["8", "0", "8"]);
+  assert.equal((await ids()).length, 8);
+  assert.equal(await writes(frame), 0);
+});
+
 test("interrupted task creation resumes with one direct link and no second native task", async t => {
   const host = await start(t);
   const { frame } = host;
@@ -362,6 +484,8 @@ test("link, complete, archive and reopen a task goal with a compact frozen snaps
   await native(host.frame, [task("a")]);
   await click(host.frame, "viewSummary");
   await host.frame.waitForSelector("#snapshot");
+  assert.equal(await host.frame.locator("#linked-tasks .task-tools").count(), 0);
+  assert.equal(await host.frame.locator("#manage-link-a").isVisible(), true);
   await waitScore(host.frame, "100%");
   await act(host.frame, "archive");
   assert.equal((await snapshot(host.frame))["goal:g"].archivedAt !== null, true);
@@ -386,9 +510,15 @@ test("task progress follows current authorized status, handles deletion and scop
   await waitScore(host.frame, "50%");
   await host.frame.evaluate(() => mockNt.deleted("b"));
   await waitScore(host.frame, "100%");
+  await waitText(host.frame, "#linked-tasks", "事项已删除");
+  assert.equal(await host.frame.locator("#open-b").count(), 0);
+  assert.equal(await host.frame.locator("#manage-link-b").isVisible(), true);
   await native(host.frame, [], true);
   await waitScore(host.frame, "数据不完整");
   await host.frame.waitForSelector("#retry");
+  assert.equal(await host.frame.locator("button.task-open, #linked-create").count(), 0);
+  assert.doesNotMatch(await host.frame.innerText("#linked-tasks"), /原生-/);
+  assert.equal(await host.frame.locator("#manage-link-a").getAttribute("aria-label"), "管理关联 · 事项不可见");
   await native(host.frame, [task("a", "done"), task("b", "waiting")]);
   await waitScore(host.frame, "50%");
   assert.equal(await writes(host.frame), 0);

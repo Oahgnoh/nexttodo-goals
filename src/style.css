@@ -269,16 +269,7 @@ button.row-action:is(:hover, :active) { background: var(--nt-press); }
 }
 .recovery .actions { margin-top: var(--space-2); }
 
-/* Linked tasks */
-.task-list .tabs {
-  display: flex; flex-wrap: nowrap; gap: var(--space-1); margin-block: 0 var(--space-3);
-  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch;
-}
-.task-list .tabs::-webkit-scrollbar { display: none; }
-.task-list .tab { flex: 0 0 auto; font-size: var(--aux-size); }
-.task-group { margin-top: 0; }
-.task-row { display: flex; align-items: center; gap: var(--space-1); padding-block: var(--space-1); min-height: 52px; }
-.task-row + .task-row { border-top: 1px solid var(--hairline); }
+/* Native task entries shared with the history log. */
 .task-open {
   display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control);
   padding: var(--space-1) var(--space-2); text-align: start; border-radius: var(--radius-small);
@@ -290,4 +281,3 @@ button.row-action:is(:hover, :active) { background: var(--nt-press); }
 .task-title, .task-copy .basis { display: block; }
 .task-title { font-size: var(--body-size); font-weight: 500; }
 .task-copy .basis { margin-top: var(--space-1); }
-.task-row .row-action { max-width: 38%; font-size: var(--aux-size); padding-inline: var(--space-2); }

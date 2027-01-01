@@ -10,7 +10,7 @@ import { healthOf } from "./health";
 import { healthGuidance, healthStrings, healthSummary, progressTone, scoreText } from "./health-view";
 import { historyPage, newHistory } from "./history-view";
 import { inputsFor, samePosition, type PendingCreate } from "./links";
-import { taskList, type TaskFilter } from "./task-list";
+import { taskFilters, taskList, type TaskFilter } from "./task-list";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
 import { narrowEnglishStatus, strings, type TextKey } from "./strings";
@@ -41,7 +41,6 @@ let returnSpot: { id: string; offset: number } | undefined;
 let notice: { goalId: string; neighbor?: string } | undefined;
 let pageMotion: "detail" | "overview" | null = null;
 let taskListMotion: "next" | "prev" | null = null;
-const taskFilters: TaskFilter[] = ["allTasks", "doable", "waiting", "paused", "unscheduled", "ended"];
 let fabEntered = false;
 let detailFabEntered = false;
 
@@ -636,8 +635,8 @@ function details(goal: Goal) {
       await refresh();
     }));
   }
-  const create = () => (primary === "addTask" ? command : action)("createTask", "plus", () => void run(() => newTask(goal.id)));
-  const link = () => (primary === "addTask" ? command : action)("linkTask", "link", () => void run(() => linkDialog(goal.id)));
+  const create = canCreate(goal) ? () => void run(() => newTask(goal.id)) : undefined;
+  const link = () => void run(() => linkDialog(goal.id));
   function highlight(control: HTMLElement) {
     control.classList.add("primary");
     control.removeAttribute("variant");
@@ -696,7 +695,9 @@ function details(goal: Goal) {
       trigger.type = "button";
       if (!detailFabEntered) { trigger.classList.add("surface-enter"); detailFabEntered = true; }
       page.append(trigger);
-      attachMenu(page, trigger, canCreate(goal) ? [create(), link()] : [link()]);
+      const items = [command("linkTask", "link", link)];
+      if (create) items.unshift(command("createTask", "plus", create));
+      attachMenu(page, trigger, items);
       break;
     }
   }
@@ -750,32 +751,19 @@ function details(goal: Goal) {
   })));
   attachMenu(page, more, commands);
 
-  const showChoices = !goal.summary && primary !== "addTask";
-  if (showChoices || links.length) {
-    const label = `${t.taskList} · ${links.length}`;
-    const choices = el("div", "actions");
-    if (showChoices) {
-      if (canCreate(goal)) choices.append(create());
-      choices.append(link());
-    }
-    const card = el("section", "detail-card linked-tasks");
-    card.id = "linked-tasks";
-    card.tabIndex = -1;
-    const head = el("div", "card-head", el("h2", "card-title", icon("list"), el("span", "", label)));
-    if (choices.childElementCount) head.append(choices);
-    card.append(head);
-    if (goal.summary) card.append(el("p", "basis", t.liveLinks));
-    if (links.length) card.append(taskList(t, board, links, taskFilter, {
-      filter: key => {
-        taskListMotion = taskFilters.indexOf(key) >= taskFilters.indexOf(taskFilter) ? "next" : "prev";
+  if (!goal.summary || links.length) {
+    page.append(taskList(nt.context.language, board, links, taskFilter, {
+      create, link: goal.summary ? undefined : link,
+      filter: (key, focusId) => {
+        if (key === taskFilter) return;
+        taskListMotion = taskFilters.indexOf(key) > taskFilters.indexOf(taskFilter) ? "next" : "prev";
         taskFilter = key;
         draw();
+        focusControl(document.getElementById(focusId));
       },
       open: id => void run(() => openTask(id)),
       manage: id => void run(() => linkDialog(undefined, id)),
     }));
-    else card.append(el("p", "basis", t.emptyLinks));
-    page.append(card);
   }
   return page;
 }

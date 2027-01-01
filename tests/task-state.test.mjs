@@ -117,6 +117,19 @@ test("S07 excludes another assignee, archived ancestors, viewers and hidden plug
   assert.equal(hasReadyTask(root, fixture({}, [{ ...share, viewers: [] }], ["other", "me"])), true);
 });
 
+test("linked task deadlines share the page clock without changing availability or panel timers", () => {
+  for (const status of ["waiting", "paused", "ready", "done", "dropped"]) {
+    const row = taskView(task("t", status, { date, time: "10:31" }));
+    if (status === "ready") row.restricted = "readOnly";
+    const finished = status === "done" || status === "dropped";
+    assert.equal(actionClock([row], zone, now, true).wake, finished ? Date.parse("2026-12-29T16:00Z") : now + 60_000);
+    assert.equal(actionClock([row], zone, now).wake, undefined);
+  }
+  const waiting = { ...taskView(task("w", "waiting", { date, time: "10:33" })), start: date, startTime: "10:32" };
+  assert.equal(actionClock([waiting], zone, now, true).wake, now + 120_000);
+  assert.equal(actionClock([waiting], zone, now + 120_000, true).wake, now + 180_000);
+});
+
 test("S07 local midnight, DST, device-zone override and no timer for undated tasks", () => {
   const future = taskView(task("future", "ready", { date: "2027-03-15" }));
   assert.equal(actionClock([future], zone, now).wake, Date.parse("2026-12-29T16:00Z"));
@@ -214,4 +227,3 @@ test("S07 distinguish no links, paused, ended, deleted, confirmation and incompl
   assert.equal(blocked(root, s, { achieved: true }).key, "ready");
   assert.equal(blocked(root, s, { state: "incomplete" }).key, "incomplete");
 });
-

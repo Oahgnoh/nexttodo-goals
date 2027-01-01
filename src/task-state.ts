@@ -97,15 +97,16 @@ export function actionClock(tasks: Iterable<TaskView>, fixed?: string, at = Date
   let wake: number | undefined;
   let change = "24:00";
   let dated = daily;
-  for (const task of tasks) {
-    if (task.restricted) continue;
-    const start = task.status === "waiting";
-    if (!start && task.status !== "ready") continue;
-    const day = start ? task.start : task.due;
-    const time = start ? task.startTime : task.dueTime;
-    if (!day || day < clock.day) continue;
+  function consider(day: string | null, time?: string) {
+    if (!day || day < clock.day) return;
     dated = true;
     if (day === clock.day && time && time > clock.time && time < change) change = time;
+  }
+  for (const task of tasks) {
+    if (task.status === "done" || task.status === "dropped") continue;
+    if (!task.restricted && task.status === "waiting") consider(task.start, task.startTime);
+    // The goal page also labels deadlines on paused, waiting and read-only tasks.
+    if (daily || (!task.restricted && task.status === "ready")) consider(task.due, task.dueTime);
   }
   if (dated) {
     const target = change === "24:00" ? nextDayStart(clock.day, at, zone) : effectiveTime(clock.day, change, zone);

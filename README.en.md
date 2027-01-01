@@ -18,6 +18,12 @@ The floating More menu and the create/edit goal, create task and link task dialo
 
 Open a goal to see a tinted header card in the goal colour with an icon watermark, status, large progress figure, and, at the bottom, a Due tag with the due date and how many days remain (Due today on the day itself, or N days overdue once past). The start date is not repeated in details. With Pace check on, the card below the header shows a short comparison such as “Behind schedule · 80% elapsed” alongside alerts like “Due soon”. Notes have their own card only when entered, followed by linked tasks. Use the system Back action to return to the overview.
 
+**Linked tasks**
+
+Create a task or link an existing one directly from the card. Select a title to open the task in NextTodo, or use Manage link (Manage on small screens) to move or remove the link.
+
+All, Ready and Ended show their respective counts. Choose More for Waiting, Paused or Unscheduled. Unscheduled can overlap other filters, and Ended includes both completed and dropped tasks. These counts describe links, not just the tasks that count toward progress.
+
 **Trends & history**
 
 Choose the chart button to the right of the status switch on the overview to open Trends & history. All goals includes paused, completed and archived goals regardless of the overview filter or search. Select a single goal at the top to see just its history. Use Back to return to your place in the list.
