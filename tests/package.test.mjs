@@ -439,7 +439,7 @@ test("overview and detail use host back for menus and focus on wide and narrow s
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal });
   const { frame } = host;
-  for (const [width, height, layout, language] of [[1280, 800, "wide", "en"], [320, 568, "narrow", "zh"]]) {
+  for (const [width, height, layout, language] of [[1280, 800, "wide", "en"], [390, 600, "narrow", "zh"], [320, 568, "narrow", "zh"]]) {
     await host.page.setViewportSize({ width, height });
     await frame.evaluate(context => mockNt.setContext(context), { layout, language });
     await frame.waitForSelector(".overview #goal-g");
@@ -448,8 +448,9 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     const seg = frame.locator("#goal-filter");
     assert.equal(await seg.evaluate(node => node.tagName), "NT-SEGMENTED");
     assert.equal(await seg.evaluate(node => node.getAttribute("value")), "active");
-    assert.deepEqual(await seg.locator("button").allInnerTexts(),
-      language === "zh" ? ["进行中", "已暂停", "已完成", "已归档"] : ["Active", "Paused", "Completed", "Archived"]);
+    const full = language === "zh" ? ["进行中", "已暂停", "已完成", "已归档"] : ["Active", "Paused", "Completed", "Archived"];
+    assert.deepEqual(await seg.locator("option").evaluateAll(options => options.map(o => o.title)), full);
+    assert.deepEqual(await seg.locator("button").allInnerTexts(), width === 320 ? ["进行", "暂停", "完成", "归档"] : full);
     await frame.evaluate(() => { window.__seg = document.querySelector("#goal-filter"); });
     const paused = seg.locator('button[data-value="paused"]');
     await paused.focus();
@@ -972,6 +973,33 @@ test("details drop the remaining card and dialogs use the host segmented pace co
   assert.equal(row.pressZ, "-1");
   await click(form, "cancel");
   await host.page.waitForFunction(() => !window.mockHost.editor);
+});
+
+test("overview matches Countdown's top bar without scaling the native tabs", async t => {
+  const { frame, page } = await start(t);
+  for (const count of [1, 8]) {
+    await seed(frame, Object.fromEntries(Array.from({ length: count }, (_, i) => [`goal:g${i}`, { ...normal, id: `g${i}` }])));
+    await frame.waitForSelector(`#goal-g${count - 1}`);
+    for (const width of [320, 332, 360, 361, 390, 1280]) {
+      await page.setViewportSize({ width, height: 640 });
+      await frame.waitForFunction(w => innerWidth === w, width);
+      for (const language of ["zh", "en"]) {
+        await frame.evaluate(context => mockNt.setContext(context), { language, layout: width > 600 ? "wide" : "narrow" });
+        const metrics = await frame.locator("#goal-filter").evaluate(seg => {
+          const bar = seg.closest(".overview-bar").getBoundingClientRect();
+          const tabs = seg.getBoundingClientRect();
+          const buttons = [...seg.shadowRoot.querySelectorAll("button")];
+          return {
+            height: bar.height, inset: tabs.top - bar.top, tabHeight: tabs.height,
+            size: getComputedStyle(seg).fontSize, labelSize: getComputedStyle(buttons[0]).fontSize,
+            clipped: buttons.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.textContent),
+          };
+        });
+        assert.deepEqual(metrics, { height: 60, inset: 13, tabHeight: 34,
+          size: width <= 360 ? "13px" : "16px", labelSize: "14px", clipped: [] }, `${count} goals, ${width}px, ${language}`);
+      }
+    }
+  }
 });
 
 test("overview keeps the filter bar fixed while the list scrolls in its own host", async t => {

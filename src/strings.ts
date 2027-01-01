@@ -101,5 +101,6 @@ const en: typeof zh = {
   memorialDone: "You made it happen.",
 };
 
+export const narrowEnglishStatus = { active: "Live", paused: "Idle", completed: "Met", archived: "Arc." };
 export const strings = { zh, en };
 export type TextKey = { [K in keyof typeof zh]: typeof zh[K] extends string ? K : never }[keyof typeof zh];

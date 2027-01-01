@@ -13,7 +13,7 @@ import { inputsFor, samePosition, type PendingCreate } from "./links";
 import { taskList, type TaskFilter } from "./task-list";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
-import { strings, type TextKey } from "./strings";
+import { narrowEnglishStatus, strings, type TextKey } from "./strings";
 import "./style.css";
 import "./regular-tile.css";
 import "./goal-detail.css";
@@ -274,8 +274,7 @@ function selectedFilter() {
   return document.getElementById("goal-filter");
 }
 
-// Leave both icon buttons at their normal touch size. Only compact the
-// segmented control, keeping its selection, keyboard focus and sliding mark.
+// Shorten labels rather than scaling the native control and its text.
 function fitStatusFilter() {
   const seg = selectedFilter();
   if (!seg) return;
@@ -284,20 +283,18 @@ function fitStatusFilter() {
   // status switch doesn't replace the host's buttons mid-animation.
   const room = bar.clientWidth - (bar.hasAttribute("data-searchable") ? 2 : 1) * 44; // 36px tool + 8px gap
   const en = nt.context.language === "en";
-  const short = room < (en ? 272 : 256);
+  // Four equal tabs: each has 28px of padding, plus 4px around the group.
+  const short = room < (en ? 312 : 284);
   const compact = nt.context.layout !== "wide" || room < 416;
   for (const option of seg.querySelectorAll("option")) {
     const key = option.value as Filter;
     let label = t[key];
-    if (short) label = t.compactStatus[key];
+    if (en && room < 264) label = narrowEnglishStatus[key];
+    else if (short) label = t.compactStatus[key];
     else if (en && key === "completed" && compact) label = t.compactStatus.completed;
-    else if (en && key === "archived" && room < 324) label = t.compactStatus.archived;
+    else if (en && key === "archived" && room < 360) label = t.compactStatus.archived;
     if (option.textContent !== label) option.textContent = label;
   }
-  // The host builds its buttons from the options in a mutation observer.
-  queueMicrotask(() => {
-    if (seg.isConnected) seg.style.zoom = String(Math.max(.82, Math.min(1, room / seg.offsetWidth)));
-  });
 }
 window.addEventListener("resize", fitStatusFilter);
 
