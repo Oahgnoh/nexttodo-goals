@@ -167,6 +167,23 @@ test("empty state is plain, bilingual and has one create action", async t => {
   }
 });
 
+test("a goal removed after arrival through context leaves no missing alert on the overview", async t => {
+  const host = await start(t);
+  await seed(host.frame, { "goal:g": normal });
+  await host.frame.waitForSelector("#goal-g");
+  await host.frame.evaluate(() => mockNt.setContext({ item: "g" }));
+  await host.frame.waitForSelector(".detail #more");
+  await host.frame.evaluate(() => mockNt.confirm(true));
+  await click(host.frame, "remove");
+  await host.frame.waitForSelector(".welcome");
+  assert.equal(await host.frame.locator(".alert").count(), 0);
+  // The host may still hold the deleted goal in its item context.
+  await host.frame.evaluate(() => mockNt.setContext({ language: "zh" }));
+  await host.frame.waitForFunction(() => document.querySelector(".welcome") && !document.querySelector(".detail"));
+  assert.equal(await host.frame.locator(".alert").count(), 0);
+  assert.equal(await host.frame.locator(".welcome .empty-title").innerText(), "还没有目标");
+});
+
 test("new and edit goal forms persist only the current goal fields", async t => {
   const host = await start(t);
   const form = await open(host);

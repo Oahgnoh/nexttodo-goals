@@ -873,7 +873,9 @@ const refresh = boardReader((snapshot, error) => {
       pendingItem = undefined;
       if (goal) return openGoal(goal, destination?.section);
       if (selected) back();
-      issue = "missing";
+      // The host can keep a deleted goal in context and re-send it with any
+      // later context event. Landing on the overview is the answer; a sticky
+      // "goal not found" alert there would be both stale and unactionable.
     }
   } else {
     loadIssue = errorKey(error);
