@@ -1093,7 +1093,7 @@ test("goal card hold opens the detail menu without navigating, even after a touc
   assert.equal(await writes(frame), 0);
 });
 
-test("goal card mouse hold and keyboard operate on the pressed goal with detail safeguards", async t => {
+test("goal card mouse hold, right-click and keyboard operate on the pressed goal with detail safeguards", async t => {
   const host = await start(t);
   const { page, frame } = host;
   await page.setViewportSize({ width: 1280, height: 480 });
@@ -1122,7 +1122,14 @@ test("goal card mouse hold and keyboard operate on the pressed goal with detail 
     await card.press("Shift+F10");
     await menu.waitFor();
   };
-  await show();
+  await card.evaluate(node => node.addEventListener("contextmenu", event => {
+    window.nativeMenuPrevented = event.defaultPrevented;
+  }, { once: true }));
+  await card.locator(".goal-name").click({ button: "right" });
+  assert.equal(await frame.evaluate(() => window.nativeMenuPrevented), true);
+  assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Archive", "Delete goal"]);
+  assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
   const form = await open(host, "edit");
   assert.equal(await form.inputValue("#name"), "Second goal");
   await form.fill("#name", "Revised goal");
@@ -1159,6 +1166,8 @@ test("goal card mouse hold and keyboard operate on the pressed goal with detail 
   assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Delete goal"]);
   await page.keyboard.press("Escape");
   assert.equal(await focus(frame), "goal-g");
+  await click(frame, "goal-g");
+  assert.equal(await frame.innerText(".detail h1"), normal.name);
 });
 
 test("overview and detail use host back for menus and focus on wide and narrow screens", async t => {

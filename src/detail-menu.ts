@@ -150,7 +150,11 @@ export function attachCardMenu(trigger: HTMLElement, commands: () => HTMLElement
     trigger.addEventListener("pointerleave", cancel, { signal: controller.signal });
     window.addEventListener("blur", cancel, { signal: controller.signal });
   };
-  trigger.oncontextmenu = event => { if (event.pointerType !== "mouse") event.preventDefault(); };
+  trigger.oncontextmenu = event => {
+    event.preventDefault();
+    // Touch already uses the hold timer. Older desktop WebViews send a MouseEvent.
+    if (!event.pointerType || event.pointerType === "mouse") show();
+  };
   // A touch release can synthesize a click on the newly visible overlay.
   trigger.addEventListener("touchend", event => {
     if (spent && dismiss && event.cancelable) event.preventDefault();

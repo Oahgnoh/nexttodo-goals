@@ -76,7 +76,7 @@ While progress is incomplete, goal cards show how many tasks remain beside the c
 
 **Goals overview**
 
-Tap a goal card for details. Press and hold it to open the same More menu as in goal details. You can edit, pause, archive or delete an active goal. Available actions depend on the goal’s status. With a keyboard, focus the card and press Shift + F10.
+Select a goal card for details. Right-click the card on a computer or press and hold it on a phone to open the same More menu as in goal details. You can edit, pause, archive or delete an active goal. Available actions depend on the goal’s status. With a keyboard, focus the card and press Shift + F10.
 
 The status bar at the top of the Goals overview stays fixed, transparent over the host canvas, while the list below scrolls on its own.
 
