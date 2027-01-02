@@ -126,9 +126,14 @@ function heatmap(a: Analysis, t: Copy) {
   for (const n of [0, .22, .45, .7, 1]) scale.append(cell(n));
   scale.append(t.high);
   const head = el("div", "history-header", el("span", "", t.heatHint), scale);
-  const grid = el("div", "history-heat-grid", el("span"), ...t.weekdays.map(day => el("span", "", day)));
+  const grid = el("div", "history-heat-grid", el("span"), ...t.weekdays.map((day, i) => {
+    const label = el("span", "heat-weekday", el("span", "heat-weekday-full", day),
+      el("span", "heat-weekday-compact", t.weekdaysShort[i]));
+    label.title = day;
+    return label;
+  }));
   const max = Math.max(...a.heat.flat()), top = Math.max(...a.slots);
-  const time = (i: number) => `${String(i * 4).padStart(2, "0")}–${String(i * 4 + 4).padStart(2, "0")}${t.hour}`;
+  const time = (i: number) => `${String(i * 4).padStart(2, "0")}–${String(i * 4 + 4).padStart(2, "0")}`;
   const summary = t.busiest(time(a.slots.indexOf(top)), top, percent(top * 100 / a.total));
   const readout = el("span", "", summary);
   readout.setAttribute("role", "status");

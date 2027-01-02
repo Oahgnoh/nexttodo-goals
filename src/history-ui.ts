@@ -21,8 +21,9 @@ export const zh = {
   empty: "无可用记录", showAll: "查看全部时间", start: "完成关联的一次性事项后，记录会显示在这里。",
   distribution: "目标分布", others: "其他", expand: "完整分布", less: "收起",
   byWeekday: "星期分布",
-  weekdays: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"], heat: "完成时段", heatHint: "每格为完成事项数",
-  low: "少", high: "多", hour: "时", local: "当地时间", busiest: (time: string, n: number, p: string) => `${time}完成最多，共 ${n} 项，占 ${p}`,
+  weekdays: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+  weekdaysShort: ["一", "二", "三", "四", "五", "六", "日"], heat: "完成时段", heatHint: "每 4 小时完成项数",
+  low: "少", high: "多", hour: "时", local: "当地时间", busiest: (time: string, n: number, p: string) => `${time} 时最多 · ${n} 项 · ${p}`,
 };
 export type Copy = typeof zh;
 export const en: Copy = {
@@ -42,8 +43,9 @@ export const en: Copy = {
   empty: "No records available", showAll: "View all time", start: "Complete a linked one-off task to see it here.",
   distribution: "By goal", others: "Other", expand: "Full breakdown", less: "Show less",
   byWeekday: "By weekday", weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  heat: "By time", heatHint: "Tasks per slot", low: "Low", high: "High", hour: "", local: "Local time",
-  busiest: (time, n, p) => `Most completions: ${time} · ${n} (${p})`,
+  weekdaysShort: ["M", "T", "W", "T", "F", "S", "S"],
+  heat: "By time", heatHint: "Tasks per 4-hour slot", low: "Low", high: "High", hour: "", local: "Local time",
+  busiest: (time, n, p) => `Busiest: ${time} · ${n} (${p})`,
 };
 
 export function shortDate(day: string, language: Language, includeYear = false) {

@@ -2317,6 +2317,132 @@ function dashboardFixture() {
   return { rows, store };
 }
 
+test("history phone labels keep full time slots, compact weekdays and unbroken controls", async t => {
+  const { frame, page } = await start(t, { contextOptions: { hasTouch: true } });
+  await page.clock.setFixedTime(new Date("2026-12-30T14:30Z"));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { rows, store } = dashboardFixture();
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  await seed(frame, store);
+  await native(frame, rows);
+  await click(frame, "open-history");
+  await frame.waitForSelector(".history-bar");
+  await click(frame, "history-more");
+  const breakdown = value => frame.locator(`#history-breakdown-mode button[data-value="${value}"]`).click();
+  await breakdown("time");
+  for (const [width, size, language] of [[320,16,"zh"],[320,20,"zh"],[320,16,"en"],[320,20,"en"],[360,20,"zh"],[375,16,"en"],[390,16,"zh"],[390,20,"en"],[430,16,"zh"],[694,20,"zh"],[940,20,"en"]]) {
+    await page.setViewportSize({ width, height: 640 });
+    await frame.evaluate(([size, language, wide]) => {
+      mockNt.setContext({ language, layout: wide ? "wide" : "narrow" });
+      document.documentElement.style.setProperty("--nt-font-size", `${size}px`);
+    }, [size, language, width >= 600]);
+    await frame.waitForSelector(`.history[lang="${language}"] .heat-cell`);
+    await frame.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const layout = await frame.evaluate(() => {
+      const q = selector => document.querySelector(selector);
+      const card = q(".history-trend").getBoundingClientRect();
+      const inside = rect => rect.width > 0 && rect.left >= card.left - .5 && rect.right <= card.right + .5;
+      const pageBox = q(".history").getBoundingClientRect();
+      const inPage = rect => rect.width > 0 && rect.left >= pageBox.left - .5 && rect.right <= pageBox.right + .5;
+      const rects = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].filter(rect => rect.width > 0);
+      };
+      const textLines = node => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const tops = [];
+        while (walker.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(walker.currentNode);
+          for (const rect of range.getClientRects()) if (rect.width) tops.push(Math.round((rect.top + rect.height / 2) * 2) / 2);
+        }
+        return new Set(tops).size;
+      };
+      const weekdays = [...document.querySelectorAll(".heat-weekday")].map(label => {
+        const leaf = [...label.children].find(node => getComputedStyle(node).display !== "none");
+        const rect = leaf.getBoundingClientRect();
+        return { text: leaf.textContent, full: label.title, lines: rects(leaf).length, inside: inside(rect), fits: leaf.scrollWidth <= leaf.clientWidth + 1 };
+      });
+      const times = [...document.querySelectorAll(".heat-time")].map(node => {
+        const rect = node.getBoundingClientRect();
+        return { text: node.textContent, lines: rects(node).length, inside: inside(rect), fits: node.scrollWidth <= node.clientWidth + 1 };
+      });
+      const controls = [".history-scope", ".history-mobile-range"].map(selector => {
+        const button = q(selector);
+        const rect = button.getBoundingClientRect();
+        return { selector, lines: textLines(button), inside: inPage(rect), fits: button.scrollWidth <= button.clientWidth + 1 };
+      }).filter(control => control.inside || control.lines);
+      const readout = q(".history-insight [role=status]");
+      const help = q(".history-help");
+      const cell = q(".heat-cell");
+      return {
+        compact: q(".history").clientWidth <= 359, coarse: matchMedia("(pointer: coarse)").matches,
+        weekdays, times, controls, cellHeight: cell.offsetHeight,
+        readout: { text: readout.textContent, lines: textLines(readout), inside: inside(readout.getBoundingClientRect()) },
+        help: { text: help.innerText.trim(), showsLabel: getComputedStyle(help.querySelector("span")).display !== "none",
+          inside: inPage(help.getBoundingClientRect()) },
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    const context = `${width}/${size}/${language} ${JSON.stringify(layout)}`;
+    const long = language === "zh" ? ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const short = language === "zh" ? ["一", "二", "三", "四", "五", "六", "日"] : ["M", "T", "W", "T", "F", "S", "S"];
+    assert.deepEqual(layout.weekdays.map(day => day.text), layout.compact ? short : long, context);
+    assert.deepEqual(layout.weekdays.map(day => day.full), long, context);
+    for (const day of layout.weekdays) {
+      assert.equal(day.lines, 1, context);
+      assert.ok(day.inside && day.fits, context);
+    }
+    assert.deepEqual(layout.times.map(time => time.text), ["00–04", "04–08", "08–12", "12–16", "16–20", "20–24"], context);
+    for (const time of layout.times) {
+      assert.equal(time.lines, 1, context);
+      assert.ok(time.inside && time.fits, context);
+    }
+    for (const control of layout.controls) {
+      assert.equal(control.lines, 1, context);
+      assert.ok(control.inside && control.fits, context);
+    }
+    assert.equal(layout.readout.lines, 1, context);
+    assert.ok(layout.readout.inside, context);
+    assert.match(layout.readout.text, language === "zh" ? /^08–12 时最多 · 37 项 · 38\.5%$/ : /^Busiest: 08–12 · 37 \(38\.5%\)$/, context);
+    assert.equal(layout.coarse, true, context);
+    assert.ok(layout.cellHeight >= 44, context);
+    assert.ok(layout.help.inside, context);
+    if (width === 320 && language === "en") assert.ok(layout.help.showsLabel && layout.help.text === "How it works", context);
+    assert.equal(layout.overflow, 0, context);
+  }
+  assert.equal(await frame.locator(".heat-weekday").count(), 7);
+  assert.equal(await frame.locator(".heat-cell").count(), 42);
+  assert.equal(await frame.locator(".heat-cell").evaluateAll(nodes => nodes.reduce((sum, node) => sum + Number(node.textContent), 0)), 96);
+  const hot = frame.locator(".heat-cell").nth(17);
+  await hot.click();
+  assert.equal(await frame.innerText(".history-heat [role=status]"), await hot.getAttribute("title"));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await frame.evaluate(() => {
+    mockNt.setContext({ language: "zh", layout: "narrow" });
+    document.documentElement.style.setProperty("--nt-font-size", "20px");
+  });
+  await frame.waitForSelector(".history[lang=zh] .heat-cell");
+  await breakdown("distribution");
+  const distribution = await frame.evaluate(() => {
+    const card = document.querySelector(".history-trend").getBoundingClientRect();
+    const rows = [...document.querySelectorAll(".history-key")];
+    return {
+      names: rows.map(row => row.querySelector("bdi").textContent),
+      fits: rows.every(row => {
+        const rect = row.getBoundingClientRect();
+        return rect.left >= card.left - .5 && rect.right <= card.right + .5 && row.scrollWidth <= row.clientWidth + 1;
+      }),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    };
+  });
+  assert.deepEqual(distribution.names, ["新版上线", "英语进阶", "健康管理", "年度阅读", "家庭旅行"]);
+  assert.ok(distribution.fits);
+  assert.equal(distribution.overflow, 0);
+  assert.equal(await writes(frame), 0);
+});
+
 test("history dashboard renders the same verified series across panes, touch views, themes and native return", async t => {
   const { frame, page } = await start(t);
   const out = process.env.GOALS_HISTORY_PREVIEWS;

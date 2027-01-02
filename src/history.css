@@ -17,13 +17,14 @@
 .history-insight, .history-warning, .history-selection, .history-actions, .history-summary, .history-stats, .history-secondary {
   display: flex; align-items: center; gap: var(--space-2); min-width: 0;
 }
-.history-head { gap: clamp(8px, 2cqi, 24px); margin-bottom: var(--space-3); }
+.history-head { gap: clamp(8px, 2cqi, 24px); margin-bottom: var(--space-3); flex-wrap: wrap; row-gap: var(--space-2); }
 .history .history-scope, .history .history-mobile-range {
   position: relative; min-width: 44px; max-width: min(30%, 18rem); min-height: 36px; padding: 6px 14px;
   color: var(--ink); background: var(--soft); border-radius: var(--radius-pill); gap: 7px; font-weight: 600;
 }
 .history-scope::after, .history-mobile-range::after { content: ""; position: absolute; inset: -4px 0; border-radius: inherit; }
 .history-goal-name, .history-key bdi, .history-source .basis bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.history-goal-name { display: block; }
 .history-dates { font-size: var(--regular); white-space: nowrap; color: var(--muted); flex: none; }
 .history-ranges { display: block; width: clamp(252px, 26cqi, 268px); flex: none; margin-inline-start: auto; }
 .history nt-segmented { --nt-primary: var(--ink); }
@@ -108,7 +109,7 @@
 /* Inert while folded. Build one distribution at a time, on demand. */
 .history-extra { display: grid; grid-template-rows: 1fr; opacity: 1; }
 .history-extra[inert] { grid-template-rows: 0fr; opacity: 0; }
-.history-extra-content { min-height: 0; overflow: hidden; }
+.history-extra-content { min-height: 0; min-width: 0; overflow: hidden; }
 .history-secondary { padding: var(--space-4) 0; align-items: start; gap: var(--space-6); }
 .history-secondary dd { margin-top: var(--space-1); font-size: var(--value-size); font-weight: 600; }
 .history-secondary dd span { display: inline-block; margin-inline-start: 6px; font-size: var(--small); font-weight: 400; color: var(--muted); }
@@ -136,16 +137,19 @@
   background: color-mix(in srgb, var(--heat-high) var(--darken), color-mix(in srgb, var(--heat-mid) var(--strength), var(--heat-low)));
 }
 .history-scale i { width: 12px; height: 10px; border-radius: 3px; }
-.history-heat-grid { display: grid; grid-template-columns: 5.1em repeat(7, minmax(0, 1fr)); align-items: stretch; padding: 5px 0; font-size: var(--small); text-align: center; color: var(--muted); }
+.history-heat-grid { display: grid; grid-template-columns: max-content repeat(7, minmax(0, 1fr)); column-gap: clamp(2px, 1.5cqi, 6px); align-items: stretch; padding: 5px 0; font-size: var(--small); text-align: center; color: var(--muted); }
 .history-heat-grid > span { align-self: center; line-height: 2.2; }
 .history-heat-grid .heat-time { text-align: start; }
+.heat-weekday-compact { display: none; }
+.heat-weekday { white-space: nowrap; }
 .history .heat-cell { padding: 2px; min-width: 0; min-height: 28px; border-radius: 6px; background: none; }
 .history .heat-cell i { width: 100%; height: 100%; display: grid; place-items: center; border-radius: 5px; color: var(--nt-text); line-height: 1.2; }
 .history .heat-cell i:empty, .history-scale i:first-of-type { background: color-mix(in srgb, var(--nt-text-variant) 8%, var(--nt-group)); }
 .history .heat-cell .strong { color: var(--nt-group); }
 .history .heat-cell:is(:hover, [aria-pressed=true]) i { outline: 2px solid var(--ink); outline-offset: -2px; }
-.history-insight { margin-top: 6px; }
+.history-insight { margin-top: 6px; align-items: center; }
 .history-insight > svg { color: var(--ink); }
+.history-insight > [role="status"] { flex: 1 1 auto; min-width: 0; line-height: 1.45; }
 .history .heat-local { margin-inline-start: auto; flex: none; color: var(--muted); }
 
 /* Chronological log with the same reading order at every pane width. */
@@ -181,22 +185,26 @@
 }
 @container history (max-width: 555px) {
   .history-head { gap: 10px; margin-bottom: 8px; min-height: 44px; }
-  .history .history-scope, .history .history-mobile-range { display: flex; max-width: 42%; min-height: 36px; padding: 7px 12px; gap: 5px; }
-  .history .history-mobile-range { background: color-mix(in srgb, var(--nt-text) 6%, var(--nt-group)); color: var(--nt-text); flex: none; font-weight: 500; }
+  .history .history-scope, .history .history-mobile-range { display: flex; max-width: none; min-width: 0; min-height: 36px; padding: 7px 12px; gap: 5px; }
+  .history .history-scope { flex: 1 1 auto; min-width: 64px; }
+  .history .history-mobile-range { background: color-mix(in srgb, var(--nt-text) 6%, var(--nt-group)); color: var(--nt-text); flex: 0 0 auto; font-weight: 500; white-space: nowrap; }
   .history .history-help { margin-inline-start: auto; font-size: var(--regular); }
   .history-ranges, .heat-local { display: none; }
   .history-body { gap: var(--space-3); }
   .history-card { padding: var(--space-3) var(--space-4); }
   .history-plot { margin-block: 34px 8px; }
   .history .history-tool { min-width: 44px; width: 44px; min-height: 44px; }
-  .history-heat-grid { grid-template-columns: 4.35em repeat(7, minmax(0, 1fr)); margin-inline: -2px; }
   .history-records .history-header { padding-bottom: 4px; }
   .history-pages > span { max-width: 6em; text-align: center; }
+}
+@container history (max-width: 359px) {
+  .heat-weekday-full { display: none; }
+  .heat-weekday-compact { display: inline; }
 }
 @container history (max-width: 340px) {
   .history .history-help span { display: none; }
   .history-head { gap: 4px; }
-  .history .history-scope, .history .history-mobile-range { padding-inline: 9px; max-width: 43%; font-size: var(--small); }
+  .history .history-scope, .history .history-mobile-range { padding-inline: 9px; font-size: var(--small); }
   .history-card { padding-inline: var(--space-3); }
   .history .heat-cell { padding: 1.5px; }
   .history-scale { gap: 3px; }
@@ -205,6 +213,10 @@
 }
 @container history (max-width: 30rem) {
   .history:lang(en) .history-help span { display: none; }
+}
+@container history (max-width: 300px) {
+  .history:lang(en) .history-help { width: auto; padding-inline: 4px; font-size: var(--small); gap: 5px; }
+  .history:lang(en) .history-help span { display: inline; }
 }
 @media (pointer: coarse) {
   .history .heat-cell, .history .history-tool { min-height: 44px; }

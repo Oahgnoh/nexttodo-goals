@@ -2,7 +2,7 @@
   "name": { "zh": "目标", "en": "Goals" },
   "description": { "zh": "完成关联事项，自动更新目标进度。", "en": "Track goal progress automatically as you complete linked tasks." },
   "author": { "name": "Oahgnoh" },
-  "version": "0.80.0",
+  "version": "0.80.1",
   "api": "1.6",
   "categories": ["view"],
   "icon": "icon.svg",

@@ -306,12 +306,12 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
   return main.loaded;
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, { sidebarSwipe = false } = {}) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, { sidebarSwipe = false, contextOptions = {} } = {}) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
   t.after(() => browser.close());
-  const page = await browser.newPage({ offline: true, viewport: { width: 320, height: 568 } });
+  const page = await browser.newPage({ offline: true, viewport: { width: 320, height: 568 }, ...contextOptions });
   // Chromium needs a parent site other than its initial about:blank. Never go online.
   await page.route("https://host.invalid/", route => route.fulfill({
     contentType: "text/html", body: "<!doctype html><body></body>",
