@@ -10,7 +10,7 @@ const zh = {
   pace: { ahead: "进度领先", behind: "进度落后", onTrack: "进度正常" },
   today: "今天截止",
   idle: (n: number) => `已 ${n} 天无进展`,
-  tasks: (_n: number) => "项", remaining: "还剩",
+  tasks: (_n: number) => "项", remaining: (n: number) => `剩 ${n} 项`,
 };
 const en: typeof zh = {
   time: percent => `${percent}% elapsed`,
@@ -19,7 +19,7 @@ const en: typeof zh = {
   pace: { ahead: "Ahead of schedule", behind: "Behind schedule", onTrack: "On track" },
   today: "Due today",
   idle: n => `No progress for ${n} days`,
-  tasks: n => n === 1 ? "task" : "tasks", remaining: "Remaining:",
+  tasks: n => n === 1 ? "task" : "tasks", remaining: n => `${n} left`,
 };
 export const healthStrings = { zh, en };
 type Labels = typeof zh;

@@ -1293,6 +1293,57 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
 
+test("compact overview cards keep the score, full-width bar and footer separate across themes", async t => {
+  const { page, frame } = await start(t);
+  const { today } = await localDays(frame);
+  await seed(frame, {
+    "goal:g": { ...normal, due: null }, "link:a": link("a"), "link:b": link("b"),
+    "goal:long": { ...normal, id: "long", name: longName, due: today }, "link:c": { ...link("c"), goalId: "long" },
+    "goal:met": { ...normal, id: "met", name: longName, due: today }, "link:d": { ...link("d"), goalId: "met" },
+    "goal:empty": { ...normal, id: "empty" },
+    "goal:missing": { ...normal, id: "missing" }, "link:e": { ...link("e"), goalId: "missing" },
+  });
+  await native(frame, [task("a", "done"), task("b"), task("c"), task("d", "done")]);
+  await frame.waitForSelector("#confirm-met");
+  for (const [width, language, base, dark] of [
+    [320, "en", "glass", true], [390, "zh", "paper", false], [768, "en", "plain", false],
+    [1280, "zh", "default", true], [1280, "en", "default", false],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await frame.evaluate(ctx => mockNt.setContext(ctx), { language, layout: width >= 768 ? "wide" : "narrow", theme: { base, dark } });
+    await waitText(frame, "#goal-g .tile-left", language === "zh" ? "剩 1 项" : "1 left");
+    const layout = await frame.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const heading = rect("#goal-g .tile-heading"), pct = rect("#goal-g .percentage"), bar = rect("#goal-g .track");
+      const footer = rect("#goal-g .meta"), confirm = rect("#confirm-met");
+      const clipped = [...document.querySelectorAll(".goal-card, .tile, .tile-heading, .meta, .tile-timing, .tile-value, .goal-confirm")]
+        .filter(el => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > innerWidth + 1);
+      const content = [...document.querySelectorAll("#goal-met .tile-value, #goal-met time")];
+      return {
+        height: rect("#goal-g").height, clipped: clipped.map(el => el.className),
+        bands: pct.right === heading.right && heading.bottom < bar.top && bar.bottom < footer.top &&
+          bar.height === 6 && bar.width === heading.width && rect("#goal-g .crest").width === 32,
+        wrapped: rect("#goal-long .goal-name").height === 44 && rect("#goal-long .percentage").left >= rect("#goal-long .goal-name").right,
+        separate: confirm.top > rect("#goal-met .track").bottom && content.every(el => el.getBoundingClientRect().right < confirm.left),
+      };
+    });
+    assert.deepEqual(layout, { height: 104, clipped: [], bands: true, wrapped: true, separate: true }, `${width} ${language} ${base}`);
+    assert.equal(await frame.textContent("#goal-g .percentage"), "50%");
+    assert.equal(await frame.getAttribute("#goal-long .track", "value"), "0");
+    assert.equal(await frame.getAttribute("#goal-long time", "datetime"), today);
+    assert.equal(await frame.textContent("#goal-long .tile-notice"), language === "zh" ? "今天截止" : "Due today");
+    assert.equal(await frame.locator("#goal-empty .track, #goal-missing .track, #goal-met .tile-left").count(), 0);
+    assert.equal(await frame.textContent("#goal-empty .placeholder"), language === "zh" ? "暂无进度" : "No progress yet");
+    assert.equal(await frame.textContent("#goal-missing .placeholder"), language === "zh" ? "数据不完整" : "Incomplete data");
+  }
+  await act(frame, "confirm-met");
+  assert.equal(await writes(frame), 0);
+  await act(frame, "confirm-met", true);
+  await frame.waitForSelector("#completion-notice");
+  assert.equal((await snapshot(frame))["goal:met"].status, "completed");
+  assert.equal(await frame.locator(".detail, #goal-met").count(), 0);
+});
+
 test("card confirm button uses the same primary colours as the detail confirm action", async t => {
   const host = await start(t);
   const { frame } = host;
