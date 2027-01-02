@@ -1122,6 +1122,48 @@ test("task history deduplicates same-day completion points and paginates dense s
   assert.equal(await writes(frame), 0);
 });
 
+test("task detail panel keeps long goals compact and opens the whole row by pointer or keyboard", async t => {
+  const host = await start(t);
+  const records = { "goal:g": { ...normal, name: longName }, "link:a": link("a"), "link:b": link("b") };
+  await seed(host.frame, records);
+  await native(host.frame, [task("a"), task("b", "done")]);
+  const panel = await host.openDetail("a");
+  await waitText(panel, ".detail-value", "50%");
+  for (const [width, language, dark] of [[320, "zh", false], [720, "en", true]]) {
+    await host.page.setViewportSize({ width, height: 568 });
+    await panel.evaluate(ctx => mockNt.setContext(ctx), { language, theme: { base: "default", dark } });
+    await waitText(panel, ".detail-progress", language === "zh" ? "进行中" : "Active");
+    const row = panel.getByRole("button", { name: language === "zh" ? /查看目标/ : /View goal/ });
+    assert.ok((await row.getAttribute("aria-label")).includes(longName));
+    assert.equal(await row.locator(".track").getAttribute("value"), "50");
+    const layout = await row.evaluate(button => {
+      const card = button.closest("nt-card"), name = button.querySelector(".detail-goal");
+      const bar = button.querySelector(".track").getBoundingClientRect();
+      const value = button.querySelector(".detail-value").getBoundingClientRect();
+      return {
+        height: card.offsetHeight, full: button.offsetWidth === card.offsetWidth && button.offsetHeight === card.offsetHeight,
+        fits: button.scrollWidth <= button.clientWidth && card.offsetWidth <= innerWidth,
+        truncated: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === "ellipsis",
+        inline: bar.width > 0 && bar.right < value.left && bar.top >= value.top && bar.bottom <= value.bottom,
+      };
+    });
+    assert.ok(layout.height >= 44 && layout.height <= 68, `${width}px panel: ${layout.height}px`);
+    assert.ok(layout.full && layout.fits && layout.truncated && layout.inline, JSON.stringify(layout));
+  }
+  await panel.locator(".detail-goal").click();
+  await waitScore(host.frame, "50%");
+  await host.frame.evaluate(() => mockNt.back());
+  await host.frame.waitForSelector(".overview #goal-g");
+  await native(host.frame, [task("a")]);
+  await waitText(panel, ".detail-value", "Incomplete data");
+  assert.equal(await panel.locator(".track").count(), 0);
+  await panel.locator("#view-goal").press("Enter");
+  await host.frame.waitForSelector(".detail-hero");
+  await seed(host.frame, { "goal:g": normal });
+  await panel.waitForSelector("#task-goal:empty", { state: "attached" });
+  assert.equal(await writes(host.frame), 0);
+});
+
 test("details and folder panels expose only task links and preserve stale-click protection", async t => {
   const host = await start(t);
   const records = { "goal:g": normal, "link:a": link("a"), "link:b": link("b") };

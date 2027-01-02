@@ -4,7 +4,7 @@ import { boardReader, connect, errorKey, type Board } from "./host";
 import { progressTone, scoreText } from "./health-view";
 import { goalAccent } from "./accent";
 import { panels as strings } from "./shared-strings";
-import { el, focusControl, icon, ntButton, progressBar } from "./dom";
+import { el, focusControl, icon, progressBar } from "./dom";
 import "./detail.css";
 
 const main = document.querySelector("main")!;
@@ -50,21 +50,20 @@ function draw() {
   const { link, goal, score } = current;
   const state = goal.archivedAt !== null ? t.archived : t[goal.status];
   const progress = scoreText(t, score);
-  const heading = el("div", "detail-heading", icon("target"), el("h1", "detail-goal", goal.name));
-  const summary = el("div", "detail-progress", el("span", "", `${state} · ${t.progress}`), el("strong", "detail-value", progress));
-  const body = el("section", "detail-card", heading, summary);
-  summary.dataset.tone = progressTone(goal, score);
-  const accent = goalAccent(goal);
-  if (accent) body.style.setProperty("--goal-accent", accent);
-  if (score.percent !== null) {
-    body.dataset.tone = summary.dataset.tone;
-    body.append(progressBar(score.percent));
-  }
-  const view = ntButton("tonal", t.viewGoal, icon("chevron-right"));
+  const name = el("span", "detail-goal", goal.name);
+  name.title = goal.name;
+  const summary = el("span", "detail-progress", el("span", "", state));
+  if (score.percent !== null) summary.append(progressBar(score.percent));
+  summary.append(el("strong", "detail-value", progress));
+  const view = el("button", "detail-card", icon("target"), el("span", "detail-copy", name, summary), icon("chevron-right"));
   view.id = "view-goal";
+  view.setAttribute("type", "button");
+  view.setAttribute("aria-label", `${t.viewGoal}: ${goal.name}, ${state}, ${t.progress} ${progress}`);
+  view.dataset.tone = progressTone(goal, score);
+  const accent = goalAccent(goal);
+  if (accent) view.style.setProperty("--goal-accent", accent);
   view.onclick = () => void open(link);
-  body.append(el("div", "detail-actions", view));
-  const card = el("nt-card", "", body);
+  const card = el("nt-card", "", view);
   if (!entered) { card.classList.add("surface-enter"); entered = true; }
   main.replaceChildren(card);
   if (focus) focusControl(document.getElementById(focus));
