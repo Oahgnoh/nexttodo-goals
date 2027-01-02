@@ -1293,6 +1293,59 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#history-body").evaluate(node => getComputedStyle(node).outlineStyle), "none");
 });
 
+test("split goal cards share the detail cover and keep progress, deadline and confirm separate", async t => {
+  const { frame, page } = await start(t);
+  const { next } = await localDays(frame);
+  await seed(frame, {
+    "goal:g": { ...normal, name: longName, due: next },
+    "goal:h": { ...normal, id: "h", color: "teal", due: next },
+    "goal:j": { ...normal, id: "j", color: null, icon: null, due: null },
+    "link:a": link("a"), "link:b": link("b"), "link:c": { ...link("c"), goalId: "h" },
+  });
+  await native(frame, [task("a", "done"), task("b"), task("c", "done")]);
+  await frame.waitForSelector("#confirm-h");
+  await waitText(frame, "#goal-g .tile-left", "还剩 1 天");
+  assert.equal(await frame.innerText("#goal-g .tile-notice"), "临近截止");
+  assert.equal(await frame.innerText("#goal-g .tile-remaining"), "还剩 1 项");
+  assert.equal(await frame.getAttribute("#goal-g .track", "value"), "50");
+  assert.equal(await frame.locator("#goal-h .tile-left,#goal-j .track,#goal-j .tile-footer").count(), 0);
+  assert.equal(await frame.innerText("#goal-j .placeholder"), "暂无进度");
+  assert.equal(await frame.getAttribute("#goal-j .tile-avatar nt-glyph", "icon"), "target");
+  for (const [base, dark, width] of [["default", false, 320], ["glass", true, 390], ["plain", true, 768], ["paper", false, 1280]]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const language of ["zh", "en"]) {
+      await frame.evaluate(context => mockNt.setContext(context), { language, layout: width > 600 ? "wide" : "narrow", theme: { base, dark } });
+      await waitText(frame, "#goal-g .tile-left", language === "en" ? "1 day left" : "还剩 1 天");
+      const result = await frame.evaluate(() => {
+        const rect = s => document.querySelector(s).getBoundingClientRect();
+        const name = document.querySelector("#goal-g .goal-name");
+        const confirm = rect("#confirm-h"), date = rect("#goal-h .tile-extra");
+        return {
+          split: rect("#goal-g .tile-heading").bottom <= rect("#goal-g .tile-copy").top,
+          clamped: name.offsetHeight <= parseFloat(getComputedStyle(name).lineHeight) * 2 + 1,
+          icons: [...document.querySelectorAll("#goal-g .tile-heading nt-glyph")].map(n => n.getAttribute("icon")),
+          outside: [...document.querySelectorAll(".tile-copy, .tile-notice, .tile-extra, .tile-progress, .goal-confirm")]
+            .filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.className),
+          separate: date.right <= confirm.left && rect("#goal-h .track").bottom < confirm.top,
+          dueFirst: document.querySelector("#goal-g .tile-extra").children[1].classList.contains("tile-due"),
+        };
+      });
+      assert.deepEqual(result, { split: true, clamped: true, icons: ["book", "book"], outside: [],
+        separate: true, dueFirst: language === "en" }, `${base} ${width}px ${language}`);
+    }
+  }
+  const gradient = selector => frame.locator(selector).evaluate(n => getComputedStyle(n).backgroundImage);
+  const header = await gradient("#goal-g .tile-heading");
+  assert.match(header, /radial-gradient/);
+  assert.notEqual(header, await gradient("#goal-h .tile-heading"));
+  await click(frame, "goal-g");
+  assert.equal(await gradient(".detail-hero"), header);
+  await frame.evaluate(() => mockNt.back());
+  await act(frame, "confirm-h", true);
+  await frame.waitForSelector("#completion-notice");
+  assert.equal(await frame.locator("#goal-h,.detail").count(), 0);
+});
+
 test("card confirm button uses the same primary colours as the detail confirm action", async t => {
   const host = await start(t);
   const { frame } = host;

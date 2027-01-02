@@ -8,26 +8,30 @@
 .detail button { max-width: 100%; }
 .detail h1, .detail .notes p { user-select: text; -webkit-user-select: text; }
 
-/* Hero */
-.detail-hero {
+/* The overview's compact header uses the same goal-colour layers as the hero. */
+.detail-hero, .tile-heading {
   position: relative; overflow: hidden; isolation: isolate;
-  padding: 20px 20px 22px; border-radius: var(--radius-hero);
   color: var(--nt-surface, var(--nt-group));
   background:
     linear-gradient(color-mix(in srgb, var(--nt-text) 18%, transparent), color-mix(in srgb, var(--nt-text) 18%, transparent)),
     radial-gradient(130% 80% at 12% 0%, color-mix(in srgb, var(--hero-color) 80%, var(--nt-text)) 0%, transparent 52%),
     linear-gradient(140deg, color-mix(in srgb, var(--hero-color) 88%, var(--nt-text)) 0%, var(--hero-color) 46%, color-mix(in srgb, var(--hero-color) 80%, var(--nt-text)) 135%);
+}
+.detail-hero {
+  padding: 20px 20px 22px; border-radius: var(--radius-hero);
   box-shadow: 0 16px 34px -18px color-mix(in srgb, var(--hero-color) 72%, transparent),
     inset 0 1px 0 color-mix(in srgb, currentColor 45%, transparent);
 }
-.detail-hero-wm {
-  position: absolute; right: -14px; top: -18px; z-index: -1;
+.detail-hero-wm, .tile-watermark {
+  position: absolute; z-index: -1;
   opacity: .16; transform: rotate(12deg); pointer-events: none;
 }
-.detail-hero-wm nt-glyph { display: block; }
+.detail-hero-wm { right: -14px; top: -18px; }
+.detail-hero-wm nt-glyph, .tile-watermark nt-glyph { display: block; }
 .detail-hero-top { position: relative; display: flex; align-items: center; gap: 13px; padding-right: 40px; }
-.detail-hero-avatar {
-  flex: 0 0 62px; width: 62px; height: 62px; display: grid; place-items: center; border-radius: 50%;
+.detail-hero-avatar { flex: 0 0 62px; width: 62px; height: 62px; }
+.detail-hero-avatar, .tile-avatar {
+  display: grid; place-items: center; border-radius: 50%;
   background: color-mix(in srgb, currentColor 22%, transparent);
   border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 30%, transparent);
@@ -39,10 +43,13 @@
   font-size: 23px; font-weight: 800; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: break-word;
 }
 .detail-hero-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.detail-hero-badge {
-  display: inline-block; padding: 4px 10px; border-radius: var(--radius-pill);
+.detail-hero-badge, .tile-notice {
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, currentColor 14%, transparent);
-  font-size: var(--caption-size); font-weight: 600; line-height: 1.1; white-space: nowrap;
+  font-weight: 600;
+}
+.detail-hero-badge {
+  display: inline-block; padding: 4px 10px; font-size: var(--caption-size); line-height: 1.1; white-space: nowrap;
 }
 .detail-hero-more {
   position: absolute; top: 12px; right: 12px; z-index: 2;
