@@ -1,21 +1,21 @@
-import { GOAL_ACCENTS, goalAccent } from "./accent";
+import { goalAccent } from "./accent";
 import { formatDayLabel } from "./date-label";
-import { el, type NtSegmented } from "./dom";
+import { el, icon, type NtSegmented } from "./dom";
 import { analyze, dailyHistory, recordPage, type Analysis, type DayPoint, type WindowSize } from "./history";
-import { distribution, heatmap, metrics } from "./history-charts";
+import { moreStats, summary, type StatsState } from "./history-charts";
 import { trend, type TrendState } from "./history-trend";
-import { en, mark, monthDay, rise, shortDate, tool, zh, type Language } from "./history-ui";
+import { en, enter, mark, monthDay, shortDate, tool, zh, type Language } from "./history-ui";
 import { errorKey, ui, type Board } from "./host";
 import { category } from "./overview";
 import { strings } from "./strings";
 import "./history.css";
 
-type State = TrendState & { goalId: string; range: WindowSize; page: number; info: boolean; tab: number; size?: number };
+type State = TrendState & StatsState & { goalId: string; range: WindowSize; page: number; info: boolean; size?: number };
 // Stored goal IDs cannot contain a colon, including goals named “All”.
 const allGoals = ":all";
 const windows = [7, 30, 90, "all"] as const;
 export const newHistory = (goalId = allGoals, range: WindowSize = 30): State =>
-  ({ goalId, range, page: 0, day: "", info: false, tab: 0, weekly: false });
+  ({ goalId, range, page: 0, day: "", info: false, expanded: false, timing: false, weekly: false });
 
 // Keep custom near-white and near-black swatches visible against the current
 // surface. The host already supplies a theme-adjusted primary for unset colours.
@@ -76,39 +76,16 @@ export function historyPage(board: Board, state: State, language: Language, open
     note.hidden = !open;
     help.setAttribute("aria-expanded", String(open));
   }
-  help.onclick = () => explain(!state.info);
+  help.onclick = () => { explain(!state.info); if (state.info) enter(note); };
   explain(state.info);
-  const tabs = el("div", "history-tabs");
-  tabs.setAttribute("role", "group");
-  tabs.setAttribute("aria-label", labels.history);
-  const tabButtons = t.tabs.map((text, i) => {
-    const button = el("button", "", text);
-    button.id = `history-tab-${i}`;
-    button.setAttribute("aria-controls", "history-body");
-    button.onclick = () => { if (state.tab !== i) setTab(i); };
-    return button;
-  });
-  tabs.append(...tabButtons);
   const body = el("div", "history-body");
   body.id = "history-body";
   const records = el("section", "history-card history-records");
-  const page = el("section", "detail history", el("h1", "sr-only", labels.history), head, tabs, error, note, notice, body);
-  page.style.setProperty("--history-teal", GOAL_ACCENTS.teal);
-  page.style.setProperty("--history-blue", GOAL_ACCENTS.blue);
-  page.style.setProperty("--history-orange", GOAL_ACCENTS.orange);
+  records.setAttribute("aria-labelledby", "history-record-title");
+  records.tabIndex = -1;
+  const page = el("section", "detail history", el("h1", "sr-only", labels.history), head, error, note, notice, body);
   page.lang = language;
   page.id = "history-card";
-  function setTab(i: number, animate = true) {
-    state.tab = i;
-    body.dataset.tab = String(i);
-    tabButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === i)));
-    if (animate) {
-      rise(body);
-      tabButtons[i].focus({ preventScroll: true });
-      window.scrollTo(0, 0);
-    }
-  }
-  setTab(state.tab, false);
   let data: ReturnType<typeof dailyHistory> | undefined;
   let analysis: Analysis;
   let chart: ReturnType<typeof trend>;
@@ -131,28 +108,31 @@ export function historyPage(board: Board, state: State, language: Language, open
     };
   }
   function changeGoal(id: string) {
-    Object.assign(state, { goalId: id, day: "", page: 0 });
+    Object.assign(state, { goalId: id, day: "", page: 0, expanded: false, timing: false });
     data = undefined;
     render();
     scope.focus({ preventScroll: true });
-    rise(body);
+    scope.scrollIntoView({ block: "nearest" });
+    enter(body);
   }
   function changeRange(value: string) {
     const range = windows.find(n => String(n) === value);
     if (range === undefined || range === state.range) return;
     Object.assign(state, { range, day: "", page: 0 });
     render();
-    rise(body);
+    enter(body);
   }
   const rangeText = (range: WindowSize) => range === "all" ? t.allTime : t.recent(range);
   choose(scope, choices, () => state.goalId, changeGoal);
   choose(mobileRange, windows.map(n => ({ value: String(n), label: rangeText(n) })), () => String(state.range), changeRange);
   ranges.onchange = () => changeRange(ranges.value);
 
-  function showRecords(days: DayPoint[]) {
+  function showRecords(days: DayPoint[], direction = 0) {
     const { groups, index, last, total } = recordPage(days, state.page, state.size);
     state.page = index;
-    const head = el("div", "history-header", el("h2", "", t.records));
+    const title = el("h2", "card-title", icon("check"), t.records);
+    title.id = "history-record-title";
+    const head = el("div", "history-header", title);
     const filter = el("div", "history-filter");
     if (state.day) {
       const i = chart.index();
@@ -171,16 +151,15 @@ export function historyPage(board: Board, state: State, language: Language, open
       next.disabled = i === (state.weekly ? analysis.weeks : analysis.view.visible).length - 1;
       const reset = tool("history-reset", "x", t.reset, () => {
         chart.pick(-1);
-        const target = tabs.offsetWidth ? tabButtons[2] : page.querySelector<HTMLElement>("#history-chart");
-        target?.focus({ preventScroll: true });
+        page.querySelector<HTMLElement>("#history-chart")?.focus();
       });
       filter.append(prev, el("span", "", `${label} · ${t.count(total)}`), next, reset);
-    } else head.append(el("span", "record-total", t.count(total)));
+    }
     head.append(filter);
     if (last) {
       const move = (to: number) => {
         state.page = to;
-        showRecords(days);
+        showRecords(days, to - index);
         const forward = to === 0 || (to > index && to < last);
         const target = records.querySelector<HTMLElement>(forward ? "#history-next" : "#history-prev")!;
         target.focus({ preventScroll: true });
@@ -205,7 +184,8 @@ export function historyPage(board: Board, state: State, language: Language, open
       const items = el("ol", "history-sources");
       for (const source of rows) {
         const goal = names.get(source.goalId)!;
-        const meta = el("span", "basis", el("span", "history-time", source.time), el("span", "meta-dot", " · "), el("bdi", "", goal));
+        const meta = el("span", "basis", el("span", "history-time", source.time));
+        if (state.goalId === allGoals) meta.append(el("span", "meta-dot", " · "), el("bdi", "", goal));
         const copy = el("span", "task-copy", el("span", "task-title", source.title), meta);
         const open = el("button", "task-open", el("span", "history-check", mark("check", 13)), copy, mark("right", 15));
         open.id = `history-task-${source.id}`;
@@ -217,28 +197,46 @@ export function historyPage(board: Board, state: State, language: Language, open
       list.append(heading, items);
     }
     records.replaceChildren(head, list);
-    rise(list);
+    if (direction) enter(list, direction);
   }
-  function drawTrend() {
+  function drawTrend(incomplete: boolean) {
     const { visible } = analysis.view;
-    const rows = state.weekly ? analysis.weeks : visible;
-    if (state.day && !rows.some(p => p.day === state.day)) { state.day = ""; state.page = 0; }
-    const refreshLog = () => {
-      const index = chart.index();
-      showRecords(index < 0 ? visible : state.weekly ? analysis.weeks[index].days : [visible[index]]);
+    const mode = el("nt-segmented", "history-mode") as NtSegmented;
+    mode.id = "history-mode";
+    mode.setAttribute("aria-label", t.unit);
+    mode.append(new Option(t.daily, "day"), new Option(t.weekly, "week"));
+    mode.value = state.weekly ? "week" : "day";
+    const head = el("div", "history-header", el("h2", "card-title", icon("chart-column"), t.trend), mode);
+    const graph = el("div", "history-graph");
+    const extra = moreStats(analysis, t, language, state, id => names.get(id)!, color, changeGoal);
+    const card = el("section", "history-card history-trend", head, summary(analysis, state.range, incomplete, t), graph);
+    if (extra) card.append(extra.panel);
+    body.append(card);
+    const refreshLog = (direction = 0) => {
+      const i = chart.index();
+      showRecords(i < 0 ? visible : state.weekly ? analysis.weeks[i].days : [visible[i]], direction);
     };
-    chart = trend(analysis, state, t, language, day => {
-      state.day = day;
-      state.page = 0;
+    function draw() {
+      chart = trend(analysis, state, t, day => {
+        const direction = day > state.day ? 1 : -1;
+        state.day = day;
+        state.page = 0;
+        refreshLog(direction);
+      }, () => {
+        records.focus({ preventScroll: true });
+        records.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+      });
+      if (state.day && chart.index() < 0) { state.day = ""; state.page = 0; }
+      if (extra) chart.actions.append(extra.button);
+      graph.replaceChildren(chart.chart, chart.actions);
       refreshLog();
-    }, weekly => {
-      Object.assign(state, { weekly, day: "", page: 0 });
-      drawTrend();
-      page.querySelector<HTMLElement>(weekly ? "#history-weekly" : "#history-daily")?.focus({ preventScroll: true });
-    }, () => setTab(2));
-    const prior = body.querySelector(".history-trend");
-    if (prior) prior.replaceWith(chart.card); else body.append(chart.card);
-    refreshLog();
+    }
+    draw();
+    mode.onchange = () => {
+      Object.assign(state, { weekly: mode.value === "week", day: "", page: 0 });
+      draw();
+      enter(chart.chart, state.weekly ? 1 : -1);
+    };
   }
   function render() {
     body.replaceChildren();
@@ -263,9 +261,8 @@ export function historyPage(board: Board, state: State, language: Language, open
     if (goal?.summary) notice.append(el("p", "history-frozen", t.frozen));
     records.hidden = !visible.length;
     if (visible.length) {
-      body.append(metrics(analysis, state.range, data.incomplete, language, t));
-      drawTrend();
-      body.append(distribution(analysis, t, !!goal, id => names.get(id)!, color, changeGoal), heatmap(analysis, t), records);
+      drawTrend(data.incomplete);
+      body.append(records);
     } else {
       // On pageshow the host first draws with its authorized task cache
       // cleared. Only a complete empty snapshot proves a selection is gone.

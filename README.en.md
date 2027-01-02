@@ -8,7 +8,7 @@ Link tasks across folders to see progress and deadlines in one place.
 2. **Link tasks.** Open the goal and choose New or Link. If “Prepare to move” has four tasks, checking off two brings progress to 50%.
 3. **Confirm completion.** At 100%, select Confirm completion to save a snapshot. Later changes to tasks won't affect it.
 
-Select the chart icon on the overview to see recent completions in Trends & history.
+Select the chart icon on the overview to open Trends & history. Select a daily or weekly bar to filter completed tasks. Expand More stats for the average per active day, daily high and breakdowns.
 
 **Tips**
 

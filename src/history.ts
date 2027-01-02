@@ -141,11 +141,17 @@ export function analyze(data: ReturnType<typeof dailyHistory>, today: string, ra
     days: active - prior.active,
     average: average - prior.total / prior.active,
   } : undefined;
-  const last = tally(points, today, 7);
-  const previous = !incomplete && last.total ? tally(points, shiftDay(today, -7), 7).total : 0;
-  const recent = last.total ? { total: last.total, previous: previous || undefined } : undefined;
-  const rolling = rollingAverage(points, view.from, view.to, range === "all");
-  return { view, total, active, average, peak, comparison, recent, distribution, weekdays, heat, slots, rolling, weeks };
+  // The overview compares only the chosen window. Keep the independent
+  // seven-day series available without walking calendar gaps on every render.
+  return { view, total, active, average, peak, comparison, change: prior?.total ? total - prior.total : undefined,
+    distribution, weekdays, heat, slots, weeks,
+    get recent() {
+      const last = tally(points, today, 7);
+      const previous = !incomplete && last.total ? tally(points, shiftDay(today, -7), 7).total : 0;
+      return last.total ? { total: last.total, previous: previous || undefined } : undefined;
+    },
+    get rolling() { return rollingAverage(points, view.from, view.to, range === "all"); },
+  };
 }
 
 // At most two observed values per screen column, preserving both extrema.

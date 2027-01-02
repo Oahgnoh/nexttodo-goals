@@ -1,6 +1,6 @@
 import { el } from "./dom";
 import { ordinal, type Analysis } from "./history";
-import { mark, monthDay, shortDate, svg, tool, type Copy, type Language } from "./history-ui";
+import { mark, monthDay, type Copy } from "./history-ui";
 import { shiftDay } from "./periods";
 
 // CSS sizes the chart; only the density of marks depends on physical width.
@@ -17,8 +17,8 @@ class HistoryCanvas extends HTMLElement {
 customElements.define("goals-history-canvas", HistoryCanvas);
 
 export type TrendState = { day: string; weekly: boolean };
-export function trend(a: Analysis, state: TrendState, t: Copy, language: Language,
-  change: (day: string) => void, switchMode: (weekly: boolean) => void, openLog: () => void) {
+export function trend(a: Analysis, state: TrendState, t: Copy,
+  change: (day: string) => void, openLog: () => void) {
   const { from, to, visible } = a.view;
   const weekly = state.weekly;
   const rows = weekly ? a.weeks : visible;
@@ -29,25 +29,11 @@ export function trend(a: Analysis, state: TrendState, t: Copy, language: Languag
   const length = slot(to) + 1;
   const positions = rows.map(r => slot(r.day));
   const pos = (i: number) => (i + .5) / length;
-  const line = weekly ? a.weeks.map(w => ({ day: w.day, value: w.average })) : a.rolling;
-  const maximum = line.reduce((m, p) => Math.max(m, p.value ?? 0), rows.reduce((m, p) => Math.max(m, p.value), 1));
+  const maximum = rows.reduce((m, p) => Math.max(m, p.value), 1);
   const step = Math.pow(10, Math.floor(Math.log10(maximum / 5)));
   const tick = Math.max(1, [1, 2, 2.5, 5, 10].map(n => n * step).find(n => n >= maximum / 5 && Number.isInteger(n)) ?? Math.ceil(maximum / 5));
   const high = Math.ceil(maximum / tick) * tick;
   const height = (value: number) => `${100 * value / high}%`;
-  const head = el("div", "history-header", el("h2", "", t.trend));
-  const legend = el("div", "history-trend-key", el("span", "", weekly ? t.weekBars : t.bars), el("span", "", weekly ? t.weekLine : t.line));
-  const mode = el("div", "history-mode");
-  mode.setAttribute("role", "group");
-  mode.setAttribute("aria-label", t.unit);
-  for (const week of [false, true]) {
-    const button = el("button", "", week ? t.weekly : t.daily);
-    button.id = week ? "history-weekly" : "history-daily";
-    button.setAttribute("aria-pressed", String(week === weekly));
-    button.onclick = () => { if (week !== weekly) switchMode(week); };
-    mode.append(button);
-  }
-  head.append(legend, mode);
   const canvas = document.createElement("goals-history-canvas") as HistoryCanvas;
   canvas.className = "history-canvas";
   canvas.id = "history-chart";
@@ -66,13 +52,10 @@ export function trend(a: Analysis, state: TrendState, t: Copy, language: Languag
     grid.style.bottom = height(value);
     canvas.append(grid);
   }
-  const curve = svg("svg", { class: "history-line", viewBox: "0 0 1000 150", preserveAspectRatio: "none", "aria-hidden": "true" });
-  const path = svg("path", { fill: "none", stroke: "currentColor", "stroke-width": 2.4, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" });
-  curve.append(path);
   const indicator = el("span", "history-indicator");
   const bubble = el("span", "history-bubble");
   bubble.setAttribute("aria-hidden", "true");
-  canvas.append(bars, indicator, curve, bubble);
+  canvas.append(bars, indicator, bubble);
   // Select by original day, not by sampled bar. A merged column defaults to
   // its peak; keys and step buttons still traverse every underlying record day.
   const columns = new Map<number, { index: number; min: number }>();
@@ -104,22 +87,6 @@ export function trend(a: Analysis, state: TrendState, t: Copy, language: Languag
       frag.append(bar);
     }
     bars.replaceChildren(frag);
-    // Cubic horizontal tangents stay between adjacent observations. Do not
-    // bridge empty rolling windows or weeks, including after downsampling.
-    let d = "", lastX = 0, lastY = 0, lastSlot = -2, lastPixel = -1;
-    for (const sample of line) {
-      const xSlot = slot(sample.day);
-      if (sample.value === null) { lastSlot = -2; continue; }
-      const connected = lastSlot === xSlot - 1;
-      lastSlot = xSlot;
-      const x = pos(xSlot) * 1000, y = 150 - 150 * sample.value / high;
-      const pixel = Math.floor(pos(xSlot) * width);
-      if (pixel === lastPixel) { if (!connected) lastSlot = -2; continue; }
-      const mid = (lastX + x) / 2;
-      d += connected ? `C${mid} ${lastY} ${mid} ${y} ${x} ${y}` : `M${x} ${y}h.01`;
-      lastPixel = pixel; lastX = x; lastY = y;
-    }
-    path.setAttribute("d", d);
     const limit = Math.max(2, Math.floor(width / ((crossYear ? 5.7 : 3.7) * parseFloat(getComputedStyle(axis).fontSize))));
     const count = Math.min(width < 360 ? 5 : 7, limit, length);
     axis.replaceChildren();
@@ -134,13 +101,14 @@ export function trend(a: Analysis, state: TrendState, t: Copy, language: Languag
     }
   };
   let index = rows.findIndex(p => p.day === state.day);
-  const status = el("span", "history-readout");
-  const prev = tool("history-earlier", "left", weekly ? t.prevWeek : t.previous, () => pick(index - 1));
-  const next = tool("history-later", "right", weekly ? t.nextWeek : t.next, () => pick(index + 1));
   const view = el("button", "history-view");
   view.id = "history-view-records";
   view.onclick = openLog;
-  const selection = el("div", "history-selection", prev, status, next, view);
+  const clear = el("button", "history-clear", mark("x", 15), t.clear);
+  clear.id = "history-clear";
+  clear.onclick = () => { pick(-1); canvas.focus({ preventScroll: true }); };
+  const instruction = el("span", "history-pick", t.pick);
+  const selection = el("div", "history-selection", view, clear);
   const compact = (i: number) => weekly ? `${monthDay(rows[i].day)}–${monthDay(a.weeks[i].end)}` : crossYear ? rows[i].day : monthDay(rows[i].day);
   function hint(i: number) {
     const point = rows[i];
@@ -157,12 +125,11 @@ export function trend(a: Analysis, state: TrendState, t: Copy, language: Languag
     canvas.setAttribute("aria-valuenow", String(index + 1));
     canvas.setAttribute("aria-valuetext", point ? `${date} · ${t.count(point.value)}` : t.allDays);
     indicator.hidden = selection.hidden = !point;
+    instruction.hidden = !!point;
     if (point) {
       indicator.style.left = `${pos(positions[index]) * 100}%`;
       indicator.style.height = height(point.value);
-      status.textContent = weekly ? compact(index) : shortDate(point.day, language, crossYear);
       view.replaceChildren(t.view(point.value), mark("right"));
-      prev.disabled = index === 0; next.disabled = index === rows.length - 1;
     }
     hint(index);
   }
@@ -222,10 +189,6 @@ export function trend(a: Analysis, state: TrendState, t: Copy, language: Languag
     event.preventDefault();
   };
   update();
-  const recent = a.recent;
-  const foot = el("div", "history-insight");
-  if (recent) foot.append(mark("trend", 18), el("span", "", t.insight(recent.total, recent.previous ? recent.total - recent.previous : undefined)));
-  foot.append(el("span", recent ? "history-gap" : "", t.blank));
-  const card = el("section", "history-card history-trend", head, chart, selection, foot);
-  return { card, pick, index: () => index };
+  const actions = el("div", "history-actions", instruction, selection);
+  return { chart, actions, pick, index: () => index };
 }

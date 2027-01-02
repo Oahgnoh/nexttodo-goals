@@ -259,6 +259,11 @@ test("history comparisons cover exactly adjacent calendar windows across leap da
     const data = history(board([...prior, ...current]));
     const result = analyze(data, today, range);
     assert.deepEqual(result.comparison, { percent: 125, days: 1, average: 1 });
+    assert.equal(result.change, 5);
+    assert.equal(analyze(data, today, "all").change, undefined);
+    assert.equal(analyze(history(board(current)), today, range).change, undefined);
+    assert.equal(analyze(history(board([...prior, ...at(0, 4)])), today, range).change, 0);
+    assert.equal(analyze(history(board([...prior, ...at(0, 1)])), today, range).change, -3);
     assert.equal(result.rolling.length, range);
     assert.equal(result.rolling[0].value, 2.5);
     assert.equal(analyze(data, today, "all").comparison, undefined);
@@ -267,6 +272,7 @@ test("history comparisons cover exactly adjacent calendar windows across leap da
     const incomplete = analyze({ ...data, incomplete: true }, today, range);
     assert.equal(incomplete.total, 9);
     assert.equal(incomplete.comparison, undefined);
+    assert.equal(incomplete.change, undefined);
     assert.equal(incomplete.recent.previous, undefined);
     assert.deepEqual(analyze(history(board([...prior, ...at(0, 1)])), today, range).comparison,
       { percent: -75, days: -1, average: -1 });
