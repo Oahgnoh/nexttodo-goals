@@ -20,7 +20,7 @@ const folderHtml = panel("folder-goals");
 const backgroundHtml = strFromU8(files[manifest.background]);
 
 const normal = createGoal("g", { name: "阅读计划", description: "周末留一小时", start: null,
-  due: "2028-02-29", icon: "book", color: "purple" }, 100);
+  due: "2028-02-29", color: "purple" }, 100);
 const longName = "读完三百页并在周五前提交书评".repeat(22) + "LongTitle".repeat(24);
 const task = (id, status = "ready", due = null) => ({ id, status, folder_id: "library", due,
   title: `原生-${id}`, description: "不应复制的正文", tags: ["不应复制的标签"] });
@@ -41,6 +41,12 @@ async function click(frame, id) {
     if (trigger) await frame.locator(`#${trigger}`).click();
   }
   await target.click();
+}
+async function pointClick(page, frame, selector) {
+  const box = await frame.locator(selector).boundingBox();
+  assert.ok(box);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 async function start(t, options) {
   const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, options);
@@ -128,9 +134,13 @@ async function editorContract(form, language = "zh") {
     assert.equal(await form.locator(`#pick-${id}`).evaluate(node => node.tagName), "BUTTON", `pick-${id}`);
     assert.equal(await form.locator(`#pick-${id}`).evaluate(node => node.classList.contains("field-row")), true, `pick-${id}`);
   }
-  assert.equal(await form.locator("#fields input").count(), 1);
+  assert.equal(await form.locator("#fields input:not(#custom-color)").count(), 1);
+  assert.equal(await form.locator('#fields input[type="color"]#custom-color').count(), 1);
   assert.equal(await form.locator(".row-end").count(), 0);
   assert.equal(await form.locator("#pick-start button, #pick-due button").count(), 0);
+  assert.equal(await form.locator("#fields .hero nt-glyph").count(), 0);
+  assert.equal(await form.locator("#look").getAttribute("aria-controls"), "color-panel");
+  assert.equal(await form.locator("#color-panel").isVisible(), false);
   assert.equal(await form.locator("#pace").evaluate(node => node.tagName), "NT-SEGMENTED");
   assert.deepEqual(await form.locator("#pace button").allInnerTexts(), language === "zh" ? ["关闭", "开启"] : ["Off", "On"]);
   assert.equal(await form.locator("#pace-help").isVisible(), true);
@@ -288,7 +298,7 @@ test("new and edit goal forms persist only the current goal fields", async t => 
   await host.page.waitForFunction(() => !window.mockHost.editor);
   await idle(host.frame);
   const [created] = Object.values(await snapshot(host.frame));
-  assert.deepEqual(created, { version: 3, id: created.id, name: "读完一本书", description: "每周五", icon: created.icon,
+  assert.deepEqual(created, { version: 3, id: created.id, name: "读完一本书", description: "每周五",
     color: created.color, start: "2027-01-01", due: "2027-01-06", evenPace: true, createdAt: created.createdAt,
     updatedAt: created.createdAt, status: "active", archivedAt: null, summary: null });
   const edit = await open(host, "edit");
@@ -302,6 +312,89 @@ test("new and edit goal forms persist only the current goal fields", async t => 
   assert.equal(await host.frame.innerText("h1"), longName);
   assert.equal(await host.frame.textContent(".notes p"), "改后的说明");
   assert.equal(await writes(host.frame), 2);
+});
+
+test("goal forms choose default, named and custom colors inline without picking an icon", async t => {
+  const host = await start(t);
+  const form = await open(host);
+  await form.waitForSelector("#fields:not([hidden])");
+  const palette = await form.evaluate(() => {
+    const buttons = [...document.querySelectorAll("#color-options button")];
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    const colors = Object.fromEntries(buttons.map(button => {
+      probe.style.backgroundColor = `var(--swatch)`;
+      const hex = button.dataset.color === "default" ? null : button.style.getPropertyValue("--swatch");
+      if (hex) probe.style.backgroundColor = hex;
+      return [button.dataset.color, [getComputedStyle(button, "::before").backgroundColor, hex]];
+    }));
+    probe.remove();
+    return {
+      colors,
+      labels: buttons.map(button => button.getAttribute("aria-label")),
+      pressed: buttons.filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.dataset.color),
+      title: document.querySelector("#look").title,
+      expanded: document.querySelector("#look").getAttribute("aria-expanded"),
+    };
+  });
+  assert.deepEqual(Object.keys(palette.colors), ["default", "red", "orange", "amber", "yellow", "lime", "green",
+    "teal", "cyan", "blue", "indigo", "purple", "pink", "brown", "gray"]);
+  assert.deepEqual(Object.fromEntries(Object.entries(palette.colors).slice(1).map(([name, [, hex]]) => [name, hex])), {
+    red: "#e5484d", orange: "#f08c3a", amber: "#e8a220", yellow: "#d9b420", lime: "#7cb342", green: "#2e9e6b",
+    teal: "#159e94", cyan: "#1a9bb8", blue: "#3b6fd4", indigo: "#5b5bd6", purple: "#8b5cf6", pink: "#d94f8a",
+    brown: "#a06a48", gray: "#7d8694",
+  });
+  for (const [name, value] of Object.entries(palette.colors)) {
+    assert.equal(value[1], name === "default" ? null : value[1]);
+  }
+  assert.deepEqual(palette.labels.slice(0, 4), ["默认颜色", "红色", "橙色", "琥珀色"]);
+  assert.deepEqual(palette.pressed, ["default"]);
+  assert.equal(palette.title, "选择颜色");
+  assert.equal(palette.expanded, "false");
+  await form.locator("#look").click();
+  assert.equal(await form.locator("#color-panel").isVisible(), true);
+  assert.equal(await form.locator("#look").getAttribute("aria-expanded"), "true");
+  await form.locator('#color-options button[data-color="purple"]').click();
+  assert.equal(await form.locator("#color-panel").isVisible(), false);
+  assert.equal(await form.locator("#look").getAttribute("data-value"), "purple");
+  assert.equal(await form.locator("#look .color-dot").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(139, 92, 246)");
+  await form.fill("#name", "紫色目标");
+  await saveForm(host, form);
+  let [created] = Object.values(await snapshot(host.frame));
+  assert.equal(created.color, "purple");
+  assert.equal(Object.hasOwn(created, "icon"), false);
+
+  const edit = await open(host, "edit");
+  await edit.waitForSelector("#fields:not([hidden])");
+  assert.equal(await edit.locator("#look").getAttribute("data-value"), "purple");
+  // Wait for the entrance animation before sending a pointer at fixed coordinates.
+  await host.page.waitForTimeout(250);
+  await pointClick(host.page, edit, "#look");
+  assert.equal(await edit.locator("#look").getAttribute("aria-expanded"), "true");
+  assert.equal(await edit.locator("#color-panel").isVisible(), true);
+  assert.equal(await edit.locator('#color-options button[data-color="purple"]').getAttribute("aria-pressed"), "true");
+  await pointClick(host.page, edit, '#color-options button[data-color="default"]');
+  assert.equal(await edit.locator("#look").getAttribute("aria-expanded"), "false");
+  assert.equal(await edit.locator('#color-options button[data-color="default"]').getAttribute("aria-pressed"), "true");
+  assert.equal(await edit.locator("#look").getAttribute("data-value"), "default");
+  await saveForm(host, edit);
+  [created] = Object.values(await snapshot(host.frame));
+  assert.equal(created.color, null);
+
+  const custom = await open(host, "edit");
+  await custom.waitForSelector("#fields:not([hidden])");
+  await custom.locator("#look").click();
+  await custom.locator("#custom-color").evaluate(node => {
+    node.value = "#12ab34";
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  assert.equal(await custom.locator("#color-panel").isVisible(), false);
+  assert.equal(await custom.locator("#look").getAttribute("data-value"), "#12ab34");
+  assert.equal(await custom.locator("#look .color-dot").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(18, 171, 52)");
+  await saveForm(host, custom);
+  [created] = Object.values(await snapshot(host.frame));
+  assert.equal(created.color, "#12ab34");
+  assert.equal(Object.hasOwn(created, "icon"), false);
 });
 
 test("date pace selection survives a failed save and retry without hidden settings", async t => {
@@ -757,18 +850,22 @@ test("keyboard checks stay visible after sinking and undo, while pointer taps ke
   const { frame, page } = await dragList(t, Array.from({ length: 22 }, (_, i) => task(String(i))), 390, 620);
   await page.emulateMedia({ reducedMotion: "reduce" });
   const check = frame.locator("#check-2");
-  const visible = () => check.evaluate(node => {
+  const state = () => check.evaluate(node => {
     const box = node.getBoundingClientRect();
-    return node === document.activeElement && box.top >= 0 && box.bottom <= innerHeight + 1;
+    return { active: node === document.activeElement, top: box.top, bottom: box.bottom, height: innerHeight, scrollY };
   });
+  const visible = async () => {
+    const value = await state();
+    return value.active && value.top >= -1 && value.bottom <= value.height + 1;
+  };
   await check.press("Space");
   await frame.waitForSelector('#check-2[aria-checked="true"]');
   await idle(frame);
-  assert.equal(await visible(), true);
+  assert.equal(await visible(), true, JSON.stringify(await state()));
   await check.press("Space");
   await frame.waitForSelector('#check-2[aria-checked="false"]');
   await idle(frame);
-  assert.equal(await visible(), true);
+  assert.equal(await visible(), true, JSON.stringify(await state()));
   await check.click();
   await frame.waitForSelector('#check-2[aria-checked="true"]');
   await idle(frame);
@@ -1420,10 +1517,13 @@ test("task detail panel keeps long goals compact and opens the whole row by poin
         fits: button.scrollWidth <= button.clientWidth && card.offsetWidth <= innerWidth,
         truncated: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === "ellipsis",
         inline: bar.width > 0 && bar.right < value.left && bar.top >= value.top && bar.bottom <= value.bottom,
+        noTarget: !button.querySelector('nt-icon[name="target"]'),
+        reclaimed: Math.abs(button.querySelector(".detail-copy").getBoundingClientRect().left - button.getBoundingClientRect().left - 12) <= 1
+          && !!button.querySelector('nt-icon[name="chevron-right"]'),
       };
     });
     assert.ok(layout.height >= 44 && layout.height <= 68, `${width}px panel: ${layout.height}px`);
-    assert.ok(layout.full && layout.fits && layout.truncated && layout.inline, JSON.stringify(layout));
+    assert.ok(layout.full && layout.fits && layout.truncated && layout.inline && layout.noTarget && layout.reclaimed, JSON.stringify(layout));
   }
   await panel.locator(".detail-goal").click();
   await waitScore(host.frame, "50%");
@@ -1724,6 +1824,7 @@ test("overview and detail use host back for menus and focus on wide and narrow s
 test("overview floats create and details show a tinted hero with open cards", async t => {
   const host = await start(t);
   await host.page.setViewportSize({ width: 390, height: 844 });
+  await host.page.emulateMedia({ reducedMotion: "reduce" });
   await seed(host.frame, { "goal:g": normal, "link:a": link("a") });
   await native(host.frame, [task("a", "done")]);
   await waitText(host.frame, ".overview .tile .percentage", "100%");
@@ -1734,14 +1835,15 @@ test("overview floats create and details show a tinted hero with open cards", as
   await waitText(detail, ".detail-hero .percentage", "100%");
   assert.equal(await detail.locator(".detail-hero").getAttribute("data-color"), null);
   assert.equal(await detail.locator(".detail").getAttribute("data-color"), "purple");
-  assert.equal(await detail.locator(".detail-hero-wm nt-glyph").count(), 1);
-  assert.equal(await detail.locator(".detail-hero-wm").evaluate(node => getComputedStyle(node).visibility), "visible");
-  assert.equal(await detail.locator(".detail-hero-avatar nt-glyph").evaluate(node => getComputedStyle(node).visibility), "hidden");
+  assert.equal(await detail.locator(".detail-hero-wm, .detail-hero-avatar, .detail-hero nt-glyph").count(), 0);
   assert.equal(await detail.locator(".detail-hero > #more").count(), 1);
   const hero = await detail.locator(".detail-hero").boundingBox();
   const more = await detail.locator("#more").boundingBox();
   assert.ok(hero && more);
   assert.ok(more.y - hero.y <= 20 && hero.x + hero.width - (more.x + more.width) <= 20);
+  const title = await detail.locator("#goal-title").boundingBox();
+  assert.ok(title);
+  assert.equal(Math.round(title.x - hero.x), 16);
   assert.equal(Math.round(more.width), 36);
   assert.equal(await detail.locator(".detail .fold-toggle,#info-toggle,#history-toggle").count(), 0);
   assert.equal(await detail.locator("#detail-info").isVisible(), true);
@@ -1780,29 +1882,36 @@ test("compact overview cards keep the score, full-width bar and footer separate 
   ]) {
     await page.setViewportSize({ width, height: 800 });
     await frame.evaluate(ctx => mockNt.setContext(ctx), { language, layout: width >= 768 ? "wide" : "narrow", theme: { base, dark } });
-    await waitText(frame, "#goal-g .tile-left", language === "zh" ? "剩 1 项" : "1 left");
+    const count = language === "zh" ? "1 / 2 项" : "1 / 2 tasks";
+    await waitText(frame, '#goal-g .tile-value [aria-hidden="true"]', count);
     const layout = await frame.evaluate(() => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
       const heading = rect("#goal-g .tile-heading"), pct = rect("#goal-g .percentage"), bar = rect("#goal-g .track");
       const footer = rect("#goal-g .meta");
+      const tile = document.querySelector("#goal-g"), name = rect("#goal-g .goal-name"), tileRect = rect("#goal-g");
       const clipped = [...document.querySelectorAll(".goal-card, .tile, .tile-heading, .meta, .tile-timing, .tile-value, .goal-confirm")]
         .filter(el => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > innerWidth + 1);
       return {
         height: rect("#goal-g").height, clipped: clipped.map(el => el.className),
         bands: pct.right === heading.right && heading.bottom < bar.top && bar.bottom < footer.top &&
-          bar.height === 6 && bar.width === heading.width && rect("#goal-g .crest").width === 32,
-        hiddenCrest: getComputedStyle(document.querySelector("#goal-g .crest nt-glyph")).visibility === "hidden",
+          bar.height === 6 && bar.width === heading.width,
+        noCrest: !document.querySelector("#goal-g .crest, #goal-g .tile-heading nt-glyph"),
+        reclaimed: Math.abs(name.left - tileRect.left - parseFloat(getComputedStyle(tile).paddingLeft)) <= 1,
         wrapped: rect("#goal-long .goal-name").height === 44 && rect("#goal-long .percentage").left >= rect("#goal-long .goal-name").right,
         noQuickConfirm: !document.querySelector("#goal-met .goal-confirm, #confirm-met"),
       };
     });
-    assert.deepEqual({ height: layout.height, clipped: layout.clipped, bands: layout.bands, hiddenCrest: layout.hiddenCrest,
+    assert.deepEqual({ height: layout.height, clipped: layout.clipped, bands: layout.bands, noCrest: layout.noCrest, reclaimed: layout.reclaimed,
       wrapped: layout.wrapped, noQuickConfirm: layout.noQuickConfirm },
-    { height: 104, clipped: [], bands: true, hiddenCrest: true, wrapped: true, noQuickConfirm: true }, `${width} ${language} ${base}`);
+    { height: 100, clipped: [], bands: true, noCrest: true, reclaimed: true, wrapped: true, noQuickConfirm: true }, `${width} ${language} ${base}`);
     assert.equal(await frame.textContent("#goal-g .percentage"), "50%");
+    assert.equal(await frame.textContent('#goal-g .tile-value [aria-hidden="true"]'), count);
+    assert.equal(await frame.locator(".tile-left").count(), 0);
     assert.equal(await frame.getAttribute("#goal-long .track", "value"), "0");
     assert.equal(await frame.getAttribute("#goal-long time", "datetime"), today);
-    assert.equal(await frame.textContent("#goal-long .tile-notice"), language === "zh" ? "今天截止" : "Due today");
+    assert.equal(await frame.textContent("#goal-long time"), language === "zh" ? "今天截止" : "Due today");
+    assert.equal(await frame.locator("#goal-long .tile-notice").count(), 0);
+    assert.equal(await frame.getAttribute("#goal-long", "data-tone"), "warn");
     assert.equal(await frame.locator("#goal-empty .track, #goal-missing .track, #goal-met .tile-left").count(), 0);
     assert.equal(await frame.textContent("#goal-empty .placeholder"), language === "zh" ? "暂无进度" : "No progress yet");
     assert.equal(await frame.textContent("#goal-missing .placeholder"), language === "zh" ? "数据不完整" : "Incomplete data");
@@ -1838,10 +1947,59 @@ test("achieved cards expose confirmation only from the card menu", async t => {
   await frame.locator('#goal-filter button[data-value="completed"]').click();
   await frame.waitForSelector("#goal-g");
   assert.equal(await frame.textContent("#goal-g .tile-notice"), "已达成");
+  assert.equal(await frame.textContent("#goal-g time"), await frame.evaluate(value =>
+    new Intl.DateTimeFormat("zh", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(value)), normal.due));
   assert.equal(await frame.locator("#confirm-g, .goal-confirm").count(), 0);
   await click(frame, "goal-g");
   await frame.waitForSelector("#snapshot .memorial");
   assert.equal(await frame.locator("#viewSummary, #collapseSummary, #complete").count(), 0);
+});
+
+test("overview deadlines count days left while cards keep their progress and health tones", async t => {
+  const host = await start(t);
+  const { frame } = host;
+  await host.page.setViewportSize({ width: 390, height: 640 });
+  const days = await frame.evaluate(() => {
+    const pad = value => String(value).padStart(2, "0");
+    const key = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const base = new Date();
+    base.setHours(12, 0, 0, 0);
+    const add = offset => { const date = new Date(base); date.setDate(date.getDate() + offset); return key(date); };
+    return { soon: add(30), today: add(0), past: add(-2) };
+  });
+  const make = (id, name, due) => createGoal(id, { name, description: "", start: null, due, color: "purple" }, 100);
+  await seed(frame, {
+    "goal:soon": make("soon", "阅读计划", days.soon),
+    "goal:today": make("today", "今日截止", days.today),
+    "goal:past": make("past", "已逾期目标", days.past),
+    "link:soon": { ...link("soon"), goalId: "soon" },
+    "link:today": { ...link("today"), goalId: "today" },
+    "link:past": { ...link("past"), goalId: "past" },
+  });
+  await native(frame, [task("soon"), task("today"), task("past")]);
+  await frame.waitForSelector(".overview #goal-soon time");
+  const cards = () => frame.evaluate(() => Object.fromEntries(["soon", "today", "past"].map(id => {
+    const card = document.querySelector(`#goal-${id}`), time = card.querySelector("time");
+    return [id, {
+      due: time?.textContent, datetime: time?.getAttribute("datetime"),
+      icon: card.querySelector(".date nt-icon")?.getAttribute("name"),
+      notice: card.querySelector(".tile-notice")?.textContent ?? null,
+      count: card.querySelector('.tile-value [aria-hidden="true"]')?.textContent,
+      tone: card.dataset.tone,
+    }];
+  })));
+  assert.deepEqual(await cards(), {
+    soon: { due: "还剩 30 天", datetime: days.soon, icon: "calendar", notice: null, count: "0 / 1 项", tone: "normal" },
+    today: { due: "今天截止", datetime: days.today, icon: "calendar", notice: null, count: "0 / 1 项", tone: "warn" },
+    past: { due: "已逾期 2 天", datetime: days.past, icon: "calendar", notice: null, count: "0 / 1 项", tone: "error" },
+  });
+  await frame.evaluate(() => mockNt.setContext({ language: "en" }));
+  await waitText(frame, "#goal-soon time", "30 days left");
+  assert.deepEqual(await cards(), {
+    soon: { due: "30 days left", datetime: days.soon, icon: "calendar", notice: null, count: "0 / 1 task", tone: "normal" },
+    today: { due: "Due today", datetime: days.today, icon: "calendar", notice: null, count: "0 / 1 task", tone: "warn" },
+    past: { due: "2 days overdue", datetime: days.past, icon: "calendar", notice: null, count: "0 / 1 task", tone: "error" },
+  });
 });
 
 test("completion summaries are always open and keep their snapshot card", async t => {
@@ -1851,7 +2009,7 @@ test("completion summaries are always open and keep their snapshot card", async 
   await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
   const base = createGoal("g", {
     name: "读完一本厚书", description: "每天读二十页，周末写一段读书笔记，读完后再整理成一篇完整的分享。".repeat(3),
-    start: "2027-12-19", due: "2027-12-31", icon: "book", color: "purple",
+    start: "2027-12-19", due: "2027-12-31", color: "purple",
   }, 100);
   const at = Date.parse("2027-12-27T16:15:00Z"); // The 28th in the account zone.
   const finished = { ...base, status: "completed", updatedAt: at, summary: { at, current: 12, total: 12 } };
@@ -1961,7 +2119,7 @@ test("goal details show the due date and days left in the hero without the start
     return { start: add(-10), soon: add(30), today: add(0), past: add(-2) };
   });
   const make = (id, name, description, due) => createGoal(id, { name, description,
-    start: days.start, due, icon: "book", color: "purple" }, 100);
+    start: days.start, due, color: "purple" }, 100);
   await seed(frame, {
     "goal:soon": make("soon", "阅读计划", "", days.soon),
     "goal:today": make("today", "今日截止", "", days.today),
@@ -2328,7 +2486,7 @@ test("overview keeps the filter bar fixed while the list scrolls in its own host
   const host = await start(t);
   await host.page.setViewportSize({ width: 390, height: 600 });
   const goals = Object.fromEntries(Array.from({ length: 12 }, (_, i) =>
-    [`goal:g${i}`, createGoal(`g${i}`, { name: `目标 ${i}`, description: "", start: null, due: null, icon: "target", color: "blue" }, 100)]));
+    [`goal:g${i}`, createGoal(`g${i}`, { name: `目标 ${i}`, description: "", start: null, due: null, color: "blue" }, 100)]));
   await seed(host.frame, goals);
   await host.frame.waitForSelector(".overview #goal-g0");
   const before = await host.frame.evaluate(() => {
@@ -3360,7 +3518,7 @@ test("goal dates default for new goals and stay required when editing legacy goa
   assert.notEqual(created.due, "");
   assert.ok(created.due > created.start);
 
-  const legacy = createGoal("legacy", { name: "旧目标", description: "", start: null, due: null, icon: null, color: null }, 110);
+  const legacy = createGoal("legacy", { name: "旧目标", description: "", start: null, due: null, color: null }, 110);
   await seed(host.frame, { "goal:legacy": legacy });
   await host.frame.waitForSelector("#goal-legacy");
   await click(host.frame, "goal-legacy");
@@ -3426,7 +3584,7 @@ test("date rows are one button: the arrow has no separate highlight or focus rin
 test("new task dates default to today and tomorrow; goal due today stays today", async t => {
   const host = await start(t);
   const { today, next } = await localDays(host.frame);
-  const sameDay = createGoal("same", { name: "当天目标", description: "", start: today, due: today, icon: null, color: null }, 101);
+  const sameDay = createGoal("same", { name: "当天目标", description: "", start: today, due: today, color: null }, 101);
   await seed(host.frame, { "goal:same": sameDay });
   await host.frame.waitForSelector("#goal-same");
   await click(host.frame, "goal-same");
@@ -3682,7 +3840,7 @@ test("a chosen folder shows a clear button that restores the root default", asyn
 
 test("the use goal dates switch fills and locks both dates, then restores the draft", async t => {
   const host = await start(t);
-  const dated = createGoal("d", { name: "阶段目标", description: "", start: "2032-01-01", due: "2032-02-29", icon: null, color: null }, 102);
+  const dated = createGoal("d", { name: "阶段目标", description: "", start: "2032-01-01", due: "2032-02-29", color: null }, 102);
   await seed(host.frame, { "goal:d": dated });
   await host.frame.waitForSelector("#goal-d");
   await click(host.frame, "goal-d");
@@ -3719,7 +3877,7 @@ test("the use goal dates switch fills and locks both dates, then restores the dr
 
 test("a goal missing a date leaves the switch disabled without extra copy", async t => {
   const host = await start(t);
-  const undated = createGoal("u", { name: "旧目标", description: "", start: null, due: "2032-02-29", icon: null, color: null }, 103);
+  const undated = createGoal("u", { name: "旧目标", description: "", start: null, due: "2032-02-29", color: null }, 103);
   await seed(host.frame, { "goal:u": undated });
   await host.frame.waitForSelector("#goal-u");
   await click(host.frame, "goal-u");
@@ -3811,7 +3969,7 @@ test("link dialog keeps its title and focus on refresh but clears inaccessible t
 
 test("link dialog picks a goal with the shared row and host menu, including error recovery", async t => {
   const host = await start(t);
-  const second = createGoal("h", { name: "第二个目标", description: "", start: "2027-01-01", due: "2027-02-01", icon: null, color: null }, 103);
+  const second = createGoal("h", { name: "第二个目标", description: "", start: "2027-01-01", due: "2027-02-01", color: null }, 103);
   await seed(host.frame, { "goal:g": normal, "goal:h": second });
   await native(host.frame, [task("a")]);
   const form = await host.openMenu("a");

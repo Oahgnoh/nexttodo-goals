@@ -4,7 +4,7 @@ import { completeGoal, createGoal, goalStore, progressOf, reopenGoal } from "../
 import { groupLinks, inputsFor, moveLink, orderedLinks, samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
-const goal = id => createGoal(id, { name: id, description: "", icon: null, color: null, due: null, start: null }, now);
+const goal = id => createGoal(id, { name: id, description: "", color: null, due: null, start: null }, now);
 const book = goal("book"), review = goal("review");
 const completed = completeGoal(book, now + 2, { tasks: [{ id: "a", status: "done" }] });
 const link = (taskId, goalId = "book", role = "count") =>

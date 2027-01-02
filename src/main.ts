@@ -61,16 +61,6 @@ function slideIn(node: Element | null, dir: "next" | "prev") {
   node.addEventListener("animationend", () => node.classList.remove("switch-next", "switch-prev"), { once: true });
 }
 
-function crest(goal: Goal) {
-  const glyph = el("nt-glyph");
-  glyph.setAttribute("size", "19");
-  glyph.setAttribute("icon", goal.icon ?? "target");
-  if (goal.color) glyph.setAttribute("color", goal.color);
-  const badge = accentStyle(el("span", "crest", glyph), goal);
-  badge.setAttribute("aria-hidden", "true");
-  return badge;
-}
-
 function action(key: TextKey, symbol: string, click: () => void, variant: "filled" | "text" | "tonal" = "text", id: string = key) {
   const button = ntButton(variant, icon(symbol), el("span", "", t[key]));
   button.id = id;
@@ -174,18 +164,15 @@ function memorialCard(goal: Goal) {
 function taskAmount(current: number, total: number) {
   const count = el("span", "", `${current} / ${total} ${healthText.tasks(total)}`);
   count.setAttribute("aria-hidden", "true");
-  const amount = el("span", "tile-value", el("span", "sr-only", t.tasksDone(current, total)), count);
-  const left = total - current;
-  if (left > 0) amount.append(el("span", "tile-left", healthText.remaining(left)));
-  return amount;
+  return el("span", "tile-value", el("span", "sr-only", t.tasksDone(current, total)), count);
 }
 
-const shortDates = {
-  zh: new Intl.DateTimeFormat("zh", { month: "short", day: "numeric", timeZone: "UTC" }),
-  en: new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }),
-};
-function tileDue(value: string) {
-  return day(value, value.slice(0, 4) === board.clock.day.slice(0, 4) ? shortDates : fullDates);
+function tileDue(goal: Goal) {
+  const time = day(goal.due!);
+  if (goal.status === "completed") return time;
+  const left = calendarDaysBetween(board.clock.day, goal.due!);
+  time.textContent = left > 0 ? t.daysLeft(left) : left === 0 ? t.todayDue : t.overdueBy(-left);
+  return time;
 }
 
 function tileNotice({ goal, score }: OverviewCard) {
@@ -196,7 +183,12 @@ function tileNotice({ goal, score }: OverviewCard) {
   if (score.achieved) return { tone: "success", symbol: "check", text: t.readyPending, cls: "met" };
   const health = healthOf(goal, score, board);
   const alert = health && healthSummary(healthText, health);
-  if (alert) return { ...alert, cls: "health-summary" };
+  if (alert) {
+    // The countdown already says "today" or "overdue". Keep the alert tone,
+    // but don't repeat its text or icon beside the countdown.
+    if (goal.due && calendarDaysBetween(board.clock.day, goal.due) <= 0) return { ...alert, text: "" };
+    return { ...alert, cls: "health-summary" };
+  }
   if (hasReadyTask(goal, board)) return;
   const reason = blocked(goal, board, score);
   if (reason.key === "notLinked" || reason.key === "noneReady") return;
@@ -226,7 +218,7 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
 
 function tile(card: OverviewCard) {
   const { goal, score } = card;
-  const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
+  const title = el("span", "tile-heading", el("span", "goal-name", goal.name));
   const copy = el("span", "tile-copy", title);
   const meta = el("span", "meta");
   const { current, total, percent } = score;
@@ -240,8 +232,8 @@ function tile(card: OverviewCard) {
   }
   const notice = tileNotice(card);
   const timing = el("span", "tile-timing");
-  if (goal.due) timing.append(el("span", "date", icon("calendar"), tileDue(goal.due)));
-  if (notice) {
+  if (goal.due) timing.append(el("span", "date", icon("calendar"), tileDue(goal)));
+  if (notice?.text) {
     timing.append(el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text));
   }
   if (timing.hasChildNodes()) meta.append(timing);
@@ -511,24 +503,13 @@ function command(key: TextKey, symbol: string, click?: () => void, id: string = 
   return button;
 }
 
-function heroGlyph(goal: Goal, size: number) {
-  const glyph = el("nt-glyph");
-  glyph.setAttribute("size", String(size));
-  glyph.setAttribute("icon", goal.icon ?? "target");
-  return glyph;
-}
-
 function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLElement) {
   const hero = el("section", "detail-hero");
   hero.classList.toggle("no-date", !goal.due);
-  const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 136));
-  watermark.setAttribute("aria-hidden", "true");
-  const avatar = el("span", "detail-hero-avatar", heroGlyph(goal, 24));
-  avatar.setAttribute("aria-hidden", "true");
   const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
   const heading = el("div", "detail-hero-title", title, el("span", "detail-hero-badge", t[goal.status]));
-  const top = el("div", "detail-hero-top", avatar, heading);
+  const top = el("div", "detail-hero-top", heading);
   if (goal.due) {
     // Say which date this is: a lone date reads as either start or due.
     // Chinese puts the tag after the date, English reads naturally before it.
@@ -565,7 +546,7 @@ function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLEleme
       figure.append(el("span", "detail-hero-unit", summary));
     }
   }
-  hero.append(watermark, top, figure, more);
+  hero.append(top, figure, more);
   return hero;
 }
 

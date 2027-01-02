@@ -12,11 +12,6 @@
 }
 .regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tile-heading { display: flex; align-items: center; gap: 10px; }
-.tile-heading .crest {
-  width: 32px; height: 32px; border-radius: min(10px, var(--radius));
-  background: color-mix(in srgb, var(--tile-color) 11%, var(--nt-group));
-  visibility: hidden;
-}
 .tile-heading .goal-name { flex: 1; min-width: 0; font-size: 16px; line-height: 22px; }
 .tile-heading .percentage {
   flex: none; font-size: 22px; line-height: 26px; letter-spacing: -.02em; font-weight: 700;
@@ -35,8 +30,6 @@
 }
 .regular .meta { justify-content: space-between; margin: 0; line-height: 18px; }
 .tile-value { font-weight: 500; color: var(--nt-text); }
-.tile-left { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 400; }
-.tile-left::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .65; }
 .regular .tile .tile-notice, .regular .placeholder {
   display: flex; align-items: center; gap: var(--space-1); margin: 0; min-width: 0;
   font-size: var(--caption-size); line-height: inherit; font-weight: 500; color: var(--signal-text);

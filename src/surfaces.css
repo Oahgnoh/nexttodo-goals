@@ -37,7 +37,6 @@
   --radius-small: var(--nt-radius-small, 8px);
   --radius-button: var(--nt-radius-button, 8px);
   --radius-pill: 999px;
-  --radius-crest: 50%;
   --radius-card: calc(var(--radius) + 2px);
   --radius-hero: calc(var(--radius) + 6px);
 

@@ -1,8 +1,8 @@
 import { createGoal, editGoal, validDay, type Goal, type GoalFields } from "./goals";
 import { connect, dialogArgs, errorKey, newId, store, ui } from "./host";
 import { validId } from "./links";
-import { editorStrings, type EditorKey } from "./editor-strings";
-import { goalAccent } from "./accent";
+import { editorColorStrings, editorStrings, type EditorKey } from "./editor-strings";
+import { GOAL_ACCENTS, goalAccent } from "./accent";
 import { focusControl, type NtSegmented } from "./dom";
 import { pickDateWheel } from "./date-wheel";
 import { formatDayLabel } from "./date-label";
@@ -19,14 +19,20 @@ const pickStart = document.querySelector<HTMLButtonElement>("#pick-start")!;
 const pickDue = document.querySelector<HTMLButtonElement>("#pick-due")!;
 const pace = document.querySelector<NtSegmented>("#pace")!;
 const look = document.querySelector<HTMLButtonElement>("#look")!;
+const colorPanel = document.querySelector<HTMLElement>("#color-panel")!;
+const colorLabel = document.querySelector<HTMLElement>("#color-label")!;
+const colorOptions = document.querySelector<HTMLElement>("#color-options")!;
+const customColor = document.querySelector<HTMLInputElement>("#custom-color")!;
+const customColorLabel = document.querySelector<HTMLElement>("#custom-color-label")!;
 const save = document.getElementById("save")!;
 const cancel = document.getElementById("cancel")!;
 const error = document.getElementById("error")!;
 const footer = document.querySelector("footer")!;
 
 let previous: Goal | undefined;
-let appearance: Pick<GoalFields, "icon" | "color"> = { icon: null, color: null };
+let appearance: Pick<GoalFields, "color"> = { color: null };
 let t = editorStrings.zh;
+let colorT = editorColorStrings.zh;
 let language: "zh" | "en" = "zh";
 let dark = false;
 let layout: "narrow" | "wide" = "narrow";
@@ -34,6 +40,7 @@ let issue: EditorKey | null = null;
 let loading = false;
 let pending = false;
 let saved = false;
+let colorOpen = false;
 let startDay = "";
 let dueDay = "";
 let lastAttempt: { draft: string; next: Goal } | undefined;
@@ -65,6 +72,52 @@ function pickLabel(key: "start" | "due") {
   return t.pick + (language === "en" ? label.charAt(0).toLowerCase() + label.slice(1) : label);
 }
 
+function buildColors() {
+  for (const [name, hex] of Object.entries(GOAL_ACCENTS)) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "color-option";
+    option.dataset.color = name;
+    option.style.setProperty("--swatch", hex);
+    colorOptions.append(option);
+  }
+  const fallback = document.createElement("button");
+  fallback.type = "button";
+  fallback.className = "color-option";
+  fallback.dataset.color = "default";
+  fallback.style.setProperty("--swatch", "var(--nt-primary)");
+  colorOptions.prepend(fallback);
+}
+buildColors();
+
+type ColorName = keyof typeof editorColorStrings.zh.names;
+function colorName(value: string) {
+  if (value === "default") return colorT.defaultColor;
+  return colorT.names[value as ColorName] ?? colorT.customColor;
+}
+function colorValue() {
+  return appearance.color ?? "default";
+}
+function syncCustomColor() {
+  customColor.value = goalAccent(appearance) || GOAL_ACCENTS.blue;
+}
+function renderColors() {
+  colorLabel.textContent = colorT.title;
+  customColorLabel.textContent = colorT.customColor;
+  colorPanel.hidden = !colorOpen;
+  look.setAttribute("aria-expanded", String(colorOpen));
+  look.dataset.value = colorValue();
+  for (const option of colorOptions.querySelectorAll<HTMLButtonElement>("button[data-color]")) {
+    const label = colorName(option.dataset.color!);
+    option.setAttribute("aria-label", label);
+    option.title = label;
+    option.setAttribute("aria-pressed", String(colorValue() === option.dataset.color));
+  }
+  customColor.setAttribute("aria-label", colorT.customColor);
+  customColor.disabled = pending || saved;
+  if (!colorOpen) syncCustomColor();
+}
+
 function labels() {
   document.title = request?.create ? t.create : t.editTitle;
   for (const node of main.querySelectorAll<HTMLElement>("[data-text]")) {
@@ -73,12 +126,11 @@ function labels() {
   name.placeholder = t.placeholder;
   description.placeholder = t.optional;
   look.setAttribute("aria-label", t.look);
-  const glyph = look.querySelector("nt-glyph")!;
-  glyph.setAttribute("icon", appearance.icon ?? "target");
-  glyph.setAttribute("color", appearance.color ?? "");
+  look.title = t.look;
   const accent = goalAccent({ color: appearance.color });
   if (accent) look.style.setProperty("--goal-accent", accent);
   else look.style.removeProperty("--goal-accent");
+  renderColors();
   for (const [node, value] of [[start, startDay], [due, dueDay]] as const) {
     node.textContent = value ? formatDayLabel(value, language) : "";
     node.dataset.placeholder = t.dateUnset;
@@ -128,7 +180,7 @@ async function load() {
       startDay = owner.start ?? "";
       dueDay = owner.due ?? "";
       pace.value = owner.evenPace ? "even" : "deadlines";
-      appearance = { icon: owner.icon, color: owner.color };
+      appearance = { color: owner.color };
     } else {
       const today = dayString(new Date());
       startDay = today;
@@ -202,17 +254,42 @@ fields.addEventListener("keydown", event => {
     void submit();
   }
 });
-look.onclick = async () => {
-  try {
-    const label = Array.from(name.value.trim() || t.create).slice(0, 100).join("");
-    const result = await ui.pickLook({ name: label, ...appearance });
-    if (result) { resetIssue(); appearance = result; labels(); }
-  } catch (e) {
-    issue = errorKey(e);
-    if (issue === "unsupported") look.hidden = true;
-    labels();
-  }
+look.onclick = () => {
+  if (pending || saved) return;
+  colorOpen = !colorOpen;
+  labels();
 };
+colorOptions.addEventListener("click", event => {
+  if (pending || saved || !(event.target instanceof Element)) return;
+  const option = event.target.closest<HTMLButtonElement>("button[data-color]");
+  if (!option) return;
+  colorOpen = false;
+  appearance = { color: option.dataset.color === "default" ? null : option.dataset.color as GoalFields["color"] };
+  resetIssue();
+  labels();
+  look.focus({ preventScroll: true });
+});
+customColor.addEventListener("change", () => {
+  if (pending || saved || !colorOpen) return;
+  colorOpen = false;
+  appearance = { color: customColor.value as GoalFields["color"] };
+  resetIssue();
+  labels();
+  look.focus({ preventScroll: true });
+});
+document.addEventListener("pointerdown", event => {
+  if (!colorOpen || !(event.target instanceof Node)) return;
+  if (colorPanel.contains(event.target) || look.contains(event.target)) return;
+  colorOpen = false;
+  labels();
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !colorOpen) return;
+  event.preventDefault();
+  colorOpen = false;
+  labels();
+  look.focus({ preventScroll: true });
+});
 for (const control of [start, due]) {
   const key = control.id as "start" | "due";
   const picker = key === "start" ? pickStart : pickDue;
@@ -251,6 +328,7 @@ connect(main, ({ language: nextLanguage, layout: nextLayout, theme }) => {
   dark = theme.dark;
   layout = nextLayout === "wide" ? "wide" : "narrow";
   t = editorStrings[language];
+  colorT = editorColorStrings[language];
   labels();
 });
 void load();

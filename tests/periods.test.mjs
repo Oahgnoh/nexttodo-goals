@@ -11,7 +11,7 @@ import { dailyHistory } from "../src/history.ts";
 
 const now = Date.parse("2027-01-01T02:00:00Z");
 const today = "2027-01-01";
-const goal = createGoal("g", { name: "读书", description: "", start: today, due: "2027-12-31", icon: null, color: null }, now);
+const goal = createGoal("g", { name: "读书", description: "", start: today, due: "2027-12-31", color: null }, now);
 const task = (id, day = today) => ({ id, role: "count", repeating: false, status: "done", doneAt: Date.parse(`${day}T00:15:00+08:00`) });
 const link = ({ id, role }) => ({ version: 2, taskId: id, goalId: "g", role, linkedAt: now });
 function board(rows, zone = "Asia/Shanghai", at = now) {

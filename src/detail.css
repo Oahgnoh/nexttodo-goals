@@ -4,7 +4,7 @@ main { min-width: 0; color: var(--nt-text); overflow-wrap: anywhere; }
 main:empty { display: none; }
 main nt-card { display: block; margin: 0; }
 .detail-card {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
   box-sizing: border-box; width: 100%; min-height: var(--control); padding: var(--space-2) var(--space-3);
   border: 0; border-radius: var(--radius); box-shadow: none; background: transparent; cursor: pointer;
   color: inherit; font: inherit; text-align: start; white-space: normal; -webkit-tap-highlight-color: transparent;
@@ -12,12 +12,6 @@ main nt-card { display: block; margin: 0; }
 .detail-card:focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
 .detail-card:active { background: var(--nt-press); }
 @media (hover: hover) { .detail-card:hover { background: var(--nt-press); } }
-.detail-card nt-icon[name="target"] {
-  width: var(--space-8); height: var(--space-8); display: grid; place-items: center;
-  border-radius: var(--radius-crest);
-  color: var(--goal-accent, var(--nt-primary));
-  background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
-}
 .detail-card nt-icon[name="chevron-right"] { color: var(--nt-text-variant); }
 .detail-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 .detail-goal {

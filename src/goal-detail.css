@@ -1,4 +1,4 @@
-/* Goal detail: a coloured hero with an icon watermark, then quiet cards as in the community plugin. */
+/* Goal detail: a coloured hero, then quiet cards as in the community plugin. */
 .detail {
   --hero-color: var(--goal-accent, var(--nt-primary));
   --detail-gap: var(--space-4);
@@ -20,24 +20,10 @@
   box-shadow: 0 10px 24px -16px color-mix(in srgb, var(--hero-color) 62%, transparent),
     inset 0 1px 0 color-mix(in srgb, currentColor 36%, transparent);
 }
-.detail-hero-wm {
-  position: absolute; right: 22px; top: -25px; z-index: -1;
-  opacity: .085; transform: rotate(10deg); pointer-events: none;
-}
-.detail-hero-wm nt-glyph { display: block; }
 .detail-hero-top {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-items: center;
   gap: 4px 12px; padding-right: 42px;
 }
-.detail-hero-avatar {
-  grid-row: span 2; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%;
-  background: color-mix(in srgb, currentColor 16%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 30%, transparent);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  visibility: hidden;
-}
-.detail-hero:where(.no-date) .detail-hero-avatar { grid-row: auto; width: 38px; height: 38px; }
 .detail-hero-title { line-height: 26px; font-size: 0; text-wrap: balance; }
 .detail-hero-name {
   display: inline; vertical-align: middle; font-size: 20px; font-weight: 700;
@@ -424,10 +410,7 @@
 
 @media (max-width: 30rem) {
   .detail-hero { padding: 14px 16px; }
-  .detail-hero-wm { right: 4px; top: -12px; transform-origin: top right; transform: scale(.8) rotate(10deg); opacity: .065; }
-  .detail-hero-top { column-gap: 10px; padding-right: 38px; }
-  .detail-hero-avatar { width: 40px; height: 40px; }
-  .detail-hero-avatar nt-glyph { transform: scale(.92); }
+  .detail-hero-top { padding-right: 38px; }
   .detail-hero-title { line-height: 24px; }
   .detail-hero-name { font-size: 18px; }
   .detail-hero-badge { margin-inline-start: 7px; padding-inline: 8px; }
@@ -442,10 +425,9 @@
   .detail-card { padding: var(--space-4); }
 }
 @media (max-width: 360px) {
-  /* Give the date the whole row below both the avatar and the menu. */
+  /* Give the title room for the menu and the date the whole row below it. */
   .detail-hero { padding-inline: 13px; }
-  .detail-hero-top { column-gap: 8px; padding-right: 0; }
-  .detail-hero-avatar { grid-row: auto; width: 36px; height: 36px; }
+  .detail-hero-top { padding-right: 0; }
   .detail-hero-title { padding-right: 40px; }
   .detail-hero-name { font-size: 17px; }
   .detail-hero-badge { margin-inline-start: 5px; padding-inline: 6px; }
@@ -455,7 +437,6 @@
   .detail-hero-figure { gap: 8px; }
 }
 @media (max-width: 340px) {
-  .detail-hero .detail-hero-avatar { width: 32px; height: 32px; }
   .detail-hero-name { font-size: 16px; }
   .detail-hero-num:not(.text) { font-size: 26px; }
   .detail-hero-unit { font-size: 12px; }

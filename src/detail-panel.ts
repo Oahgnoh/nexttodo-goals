@@ -55,7 +55,7 @@ function draw() {
   const summary = el("span", "detail-progress", el("span", "", state));
   if (score.percent !== null) summary.append(progressBar(score.percent));
   summary.append(el("strong", "detail-value", progress));
-  const view = el("button", "detail-card", icon("target"), el("span", "detail-copy", name, summary), icon("chevron-right"));
+  const view = el("button", "detail-card", el("span", "detail-copy", name, summary), icon("chevron-right"));
   view.id = "view-goal";
   view.setAttribute("type", "button");
   view.setAttribute("aria-label", `${t.viewGoal}: ${goal.name}, ${state}, ${t.progress} ${progress}`);
