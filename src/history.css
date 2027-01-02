@@ -80,7 +80,7 @@
 .history-canvas:focus-visible { outline: var(--ring); outline-offset: 4px; }
 .history-tick { position: absolute; inset-inline: 0; height: 0; border-top: 1px dashed var(--divider); }
 .history-tick:first-child { border-top-style: solid; }
-.history-tick span { position: absolute; right: calc(100% + 9px); transform: translateY(-50%); }
+.history-tick span { position: absolute; right: calc(100% + 9px); transform: translateY(-50%); white-space: nowrap; }
 .history-bars { position: absolute; inset: 0; }
 .history-bar, .history-indicator {
   position: absolute; bottom: 0; width: var(--bar-width); min-height: 2px; transform: translateX(-50%);

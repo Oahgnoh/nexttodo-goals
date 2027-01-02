@@ -2443,6 +2443,66 @@ test("history phone labels keep full time slots, compact weekdays and unbroken c
   assert.equal(await writes(frame), 0);
 });
 
+test("history y-axis ticks keep multi-digit numbers horizontal and aligned", async t => {
+  const { frame, page } = await start(t, { contextOptions: { hasTouch: true } });
+  await page.clock.setFixedTime(new Date("2026-12-30T14:30Z"));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { rows, store } = dashboardFixture();
+  // Raise one day from 9 to 30 completions so the scale includes 10, 20 and 30.
+  for (let i = 0; i < 21; i++) {
+    const id = `high-${i}`;
+    rows.push({ ...task(id, "done"), title: `高值事项 ${i + 1}`, done_at: Date.parse("2026-12-24T10:00:00+08:00") });
+    store[`link:${id}`] = { ...link(id), goalId: "g0" };
+  }
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
+  await seed(frame, store);
+  await native(frame, rows);
+  await click(frame, "open-history");
+  await frame.waitForSelector('.history-bar[data-day="2026-12-24"]');
+  for (const [width, size, language] of [[320,16,"zh"],[320,20,"en"],[390,16,"zh"],[390,20,"zh"],[694,20,"en"],[1094,16,"zh"]]) {
+    await page.setViewportSize({ width, height: 640 });
+    await frame.evaluate(([size, language, wide]) => {
+      mockNt.setContext({ language, layout: wide ? "wide" : "narrow" });
+      document.documentElement.style.setProperty("--nt-font-size", `${size}px`);
+    }, [size, language, width >= 600]);
+    await frame.waitForSelector(`.history[lang="${language}"] .history-tick`);
+    await frame.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const axis = await frame.evaluate(() => {
+      const q = selector => document.querySelector(selector);
+      const canvas = q("#history-chart").getBoundingClientRect();
+      const plot = q(".history-plot").getBoundingClientRect();
+      const ticks = [...document.querySelectorAll(".history-tick")].map(tick => {
+        const label = tick.querySelector("span");
+        const rect = label.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const lines = [...range.getClientRects()].filter(row => row.width > 0);
+        return {
+          value: label.textContent, display: getComputedStyle(label).whiteSpace,
+          lines: lines.length, width: rect.width, height: rect.height,
+          right: rect.right, canvasLeft: canvas.left, left: rect.left, plotLeft: plot.left,
+          clipped: label.scrollWidth > label.clientWidth + 1 || label.scrollHeight > label.clientHeight + 1,
+        };
+      });
+      return { ticks, overflow: document.documentElement.scrollWidth - innerWidth,
+        scale: q(".history-plot").style.getPropertyValue("--digits") };
+    });
+    const context = `${width}/${size}/${language} ${JSON.stringify(axis)}`;
+    assert.deepEqual(axis.ticks.map(tick => tick.value), ["0", "10", "20", "30"], context);
+    assert.equal(axis.scale, "2", context);
+    for (const tick of axis.ticks) {
+      assert.equal(tick.lines, 1, context);
+      assert.equal(tick.display, "nowrap", context);
+      if (tick.value.length > 1) assert.ok(tick.width >= axis.ticks[0].width * 1.5, context);
+      assert.ok(tick.left >= axis.ticks[0].plotLeft - .5, context);
+      assert.ok(tick.right <= tick.canvasLeft - 1, context);
+      assert.ok(!tick.clipped, context);
+    }
+    assert.equal(axis.overflow, 0, context);
+  }
+  assert.equal(await writes(frame), 0);
+});
+
 test("history dashboard renders the same verified series across panes, touch views, themes and native return", async t => {
   const { frame, page } = await start(t);
   const out = process.env.GOALS_HISTORY_PREVIEWS;
