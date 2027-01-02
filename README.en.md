@@ -8,7 +8,7 @@ Link tasks across folders to see progress and deadlines in one place.
 2. **Link tasks.** Open the goal and choose New or Link. If “Prepare to move” has four tasks, checking off two brings progress to 50%.
 3. **Mark achieved.** At 100%, long-press the goal card and choose Mark achieved to save a snapshot. Later changes to tasks won't affect it.
 
-Select the chart icon on the overview to open Trends & history. Select a daily or weekly bar to filter completed tasks. Expand More stats for the average per active day, daily high and breakdowns.
+Open Trends & history from the chart icon on the overview. Choose the last 7, 30 or 90 days, or all time. Select a daily or weekly bar to filter the task list, and select it again to clear the filter. Expand More stats for the average per active day, daily high and breakdowns. Select × beside a goal name to return to all goals.
 
 **Tips**
 

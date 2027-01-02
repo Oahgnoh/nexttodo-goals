@@ -86,14 +86,12 @@ const dayText = async (frame, id) => ((await frame.locator(`#${id}`).textContent
 const dayLabel = (value, language = "zh") => formatDayLabel(value, language);
 const historyRange = (frame, value) => frame.locator(`#history-range button[data-value="${value}"]`);
 async function chooseRange(frame, value) {
-  if (await frame.isVisible("#history-mobile-range")) {
-    await frame.evaluate(value => mockNt.choose(String(value)), value);
-    await click(frame, "history-mobile-range");
-    await frame.waitForFunction(value => document.querySelector("#history-range").value === String(value), value);
-    const menu = await frame.evaluate(async () => (await mockNt.choiceCalls()).at(-1));
-    assert.equal(menu.at, "history-mobile-range");
-    assert.deepEqual(menu.options.map(o => o.value), ["7", "30", "90", "all"]);
-  } else await historyRange(frame, value).click();
+  const menus = await frame.evaluate(async () => (await mockNt.choiceCalls()).length);
+  const buttons = frame.locator("#history-range button");
+  assert.deepEqual(await buttons.evaluateAll(nodes => nodes.filter(n => n.offsetWidth).map(n => n.dataset.value)), ["7", "30", "90", "all"]);
+  await historyRange(frame, value).click();
+  assert.equal(await historyRange(frame, value).getAttribute("aria-pressed"), "true");
+  assert.equal(await frame.evaluate(async () => (await mockNt.choiceCalls()).length), menus);
   await frame.waitForSelector(".history-bar");
 }
 async function chooseGoal(frame, value) {
@@ -2616,11 +2614,10 @@ test("history phone labels keep full time slots, compact weekdays and unbroken c
         const rect = node.getBoundingClientRect();
         return { text: node.textContent, lines: rects(node).length, inside: inside(rect), fits: node.scrollWidth <= node.clientWidth + 1 };
       });
-      const controls = [".history-scope", ".history-mobile-range"].map(selector => {
-        const button = q(selector);
+      const controls = [q(".history-scope"), ...q("#history-range").shadowRoot.querySelectorAll("button")].map(button => {
         const rect = button.getBoundingClientRect();
-        return { selector, lines: textLines(button), inside: inPage(rect), fits: button.scrollWidth <= button.clientWidth + 1 };
-      }).filter(control => control.inside || control.lines);
+        return { name: button.innerText, lines: textLines(button), inside: inPage(rect), fits: button.scrollWidth <= button.clientWidth + 1 };
+      });
       const readout = q(".history-insight [role=status]");
       const help = q(".history-help");
       const cell = q(".heat-cell");
@@ -2647,6 +2644,7 @@ test("history phone labels keep full time slots, compact weekdays and unbroken c
       assert.equal(time.lines, 1, context);
       assert.ok(time.inside && time.fits, context);
     }
+    assert.equal(layout.controls.length, 5, context);
     for (const control of layout.controls) {
       assert.equal(control.lines, 1, context);
       assert.ok(control.inside && control.fits, context);
@@ -2830,13 +2828,17 @@ test("history dashboard renders the same verified series across panes, touch vie
   await frame.waitForSelector('.history-bar[data-day="2026-12-24"]');
   const values = () => frame.locator(".history-stats dd").allInnerTexts();
   assert.deepEqual(await values(), ["96 项", "23 天"]);
+  assert.deepEqual(await frame.locator(".history-stats dt").allInnerTexts(), ["完成事项", "活跃天数"]);
+  assert.equal(await frame.locator(".history-bar-value").count(), 0);
   assert.equal(await frame.innerText(".history-change"), "比前 30 天多 16 项");
   assert.equal(await frame.locator(".history-mini,.history-line,.history-ring,.history-secondary,.history-key,.heat-cell").count(), 0);
   const breakdown = value => frame.locator(`#history-breakdown-mode button[data-value="${value}"]`).click();
   const groupBy = value => frame.locator(`#history-mode button[data-value="${value}"]`).click();
   await click(frame, "history-more");
   assert.match(await frame.innerText(".history-secondary"), /4\.2 项.*9 项.*12月24日/s);
+  assert.equal(await frame.innerText("#history-more"), "收起统计");
   assert.deepEqual(await frame.locator(".history-key b").allInnerTexts(), ["36", "24", "16", "12", "8"]);
+  assert.deepEqual(await frame.locator(".history-share").allInnerTexts(), ["37.5%", "25%", "16.7%", "12.5%", "8.3%"]);
   assert.equal(await frame.locator(".history-track").first().evaluate(n => n.style.getPropertyValue("--share")), "37.5%");
   await breakdown("time");
   assert.equal(await frame.locator(".history-key").count(), 0);
@@ -2878,10 +2880,26 @@ test("history dashboard renders the same verified series across panes, touch vie
   await groupBy("week");
   await frame.waitForSelector(".history-bar");
   assert.equal(await frame.locator(".history-bar").count(), 5);
+  assert.equal(await frame.locator(".history-bar-value:visible").count(), 5);
+  assert.equal(await frame.locator(".history-bar-value").nth(3).innerText(), "30");
   await frame.locator(".history-bar").nth(3).click();
   assert.match(await frame.getAttribute("#history-chart", "aria-valuetext"), /2026-12-21 – 2026-12-27 · 30 项/);
+  assert.equal(await frame.locator(".history-bar-value:visible").count(), 5);
+  const readout = await frame.evaluate(() => {
+    const tip = document.querySelector(".history-bubble").getBoundingClientRect();
+    const summary = document.querySelector(".history-summary").getBoundingClientRect();
+    const values = [...document.querySelectorAll(".history-bar-value")];
+    return { summary: summary.bottom, top: tip.top, bottom: tip.bottom, values: values.map(n => n.getBoundingClientRect().top),
+      singleLine: values.every(n => n.clientHeight <= parseFloat(getComputedStyle(n).lineHeight) + 1) };
+  });
+  assert.ok(readout.singleLine, JSON.stringify(readout));
+  assert.ok(readout.top >= readout.summary && Math.min(...readout.values) >= readout.bottom, JSON.stringify(readout));
   assert.deepEqual(await values(), ["96 项", "23 天"]);
   assert.equal(await frame.innerText(".history-change"), "比前 30 天多 16 项");
+  await frame.locator("#history-chart").press("Enter");
+  assert.ok(await frame.locator(".history-records").evaluate(n => document.activeElement === n));
+  assert.ok(await frame.evaluate(() => document.querySelector(".history-filter").getBoundingClientRect().top >=
+    document.querySelector(".history-pages").getBoundingClientRect().bottom));
   await click(frame, "history-clear");
   assert.equal(await focus(frame), "history-chart");
   await groupBy("day");
@@ -2896,6 +2914,11 @@ test("history dashboard renders the same verified series across panes, touch vie
   await click(frame, "history-more");
   await frame.locator(".history-track").first().click();
   assert.equal((await values())[0], "36 项");
+  await click(frame, "history-reset-goal");
+  assert.equal(await focus(frame), "history-goal");
+  assert.equal(await frame.locator("#history-goal").evaluate(node => node.value), ":all");
+  assert.ok(await frame.isHidden("#history-reset-goal"));
+  assert.deepEqual(await values(), ["96 项", "23 天"]);
   assert.equal(await frame.evaluate(() => mockNt.back()), true);
   // 390×844 device minus the host header/status and bottom navigation.
   await resize(390, 660);

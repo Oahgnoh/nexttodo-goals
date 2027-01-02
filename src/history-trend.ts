@@ -73,12 +73,18 @@ export function trend(a: Analysis, state: TrendState, t: Copy,
       }
     });
     canvas.style.setProperty("--bar-width", `${Math.min(32, width / resolution * .61)}px`);
+    const fontSize = parseFloat(getComputedStyle(axis).fontSize);
+    // Label sparse series only when every value fits its own slot. Keep
+    // sampled columns unlabelled: their height represents a peak, not a sum.
+    const showValues = rows.length <= 7 && width / length >= (String(maximum).length + 1) * fontSize;
+    chart.classList.toggle("labelled", showValues);
     const frag = document.createDocumentFragment();
     for (const { index: i, min } of columns.values()) {
       const bar = el("span", "history-bar");
       bar.dataset.day = rows[i].day;
       bar.style.left = `${pos(positions[i]) * 100}%`;
       bar.style.height = height(rows[i].value);
+      if (showValues) bar.append(el("span", "history-bar-value", String(rows[i].value)));
       if (min < rows[i].value) {
         const mark = el("i");
         mark.style.bottom = `${min * 100 / rows[i].value}%`;
@@ -87,7 +93,7 @@ export function trend(a: Analysis, state: TrendState, t: Copy,
       frag.append(bar);
     }
     bars.replaceChildren(frag);
-    const limit = Math.max(2, Math.floor(width / ((crossYear ? 5.7 : 3.7) * parseFloat(getComputedStyle(axis).fontSize))));
+    const limit = Math.max(2, Math.floor(width / ((crossYear ? 5.7 : 3.7) * fontSize)));
     const count = Math.min(width < 360 ? 5 : 7, limit, length);
     axis.replaceChildren();
     for (let i = 0; i < count; i++) {
@@ -103,9 +109,12 @@ export function trend(a: Analysis, state: TrendState, t: Copy,
   let index = rows.findIndex(p => p.day === state.day);
   const view = el("button", "history-view");
   view.id = "history-view-records";
+  view.setAttribute("aria-controls", "history-days");
   view.onclick = openLog;
-  const clear = el("button", "history-clear", mark("x", 15), t.clear);
+  const clear = el("button", "history-clear", mark("x", 16), el("span", "", t.clear));
   clear.id = "history-clear";
+  clear.title = t.clear;
+  clear.setAttribute("aria-label", t.clear);
   clear.onclick = () => { pick(-1); canvas.focus({ preventScroll: true }); };
   const instruction = el("span", "history-pick", t.pick);
   const selection = el("div", "history-selection", view, clear);
@@ -117,7 +126,7 @@ export function trend(a: Analysis, state: TrendState, t: Copy,
     const left = pos(positions[i]);
     bubble.textContent = `${compact(i)} · ${t.count(point.value)}`;
     bubble.style.setProperty("--at", `${left * 100}%`);
-    bubble.style.bottom = `calc(${height(point.value)} + 6px)`;
+    bubble.style.setProperty("--point-height", height(point.value));
   }
   function update() {
     const point = rows[index];
@@ -184,6 +193,7 @@ export function trend(a: Analysis, state: TrendState, t: Copy,
       case "ArrowLeft": case "ArrowDown": pick(index < 0 ? rows.length - 1 : index - 1); break;
       case "Home": case "Escape": pick(-1); break;
       case "End": pick(rows.length - 1); break;
+      case "Enter": if (index >= 0) openLog(); break;
       default: return;
     }
     event.preventDefault();

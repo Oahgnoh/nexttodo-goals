@@ -5,12 +5,16 @@ import { enter, mark, percent, shortDate, type Copy, type Language } from "./his
 // Only two numbers compete with the chart. The comparison always follows the
 // selected window, not the selected bar or a separate rolling seven days.
 export function summary(a: Analysis, range: WindowSize, incomplete: boolean, t: Copy) {
-  const value = el("div", "history-value", el("dt", incomplete ? "" : "sr-only", incomplete ? t.subtotal : t.total),
-    el("dd", "", String(a.total), " ", el("span", "", t.tasks(a.total))));
-  const active = el("div", "history-active", el("dt", "", t.active), el("dd", "", t.days(a.active)));
+  const metric = (cls: string, label: string, value: number, unit: string) =>
+    el("div", cls, el("dt", "", label), el("dd", "", String(value), " ", el("span", "", unit)));
+  const value = metric("history-value", incomplete ? t.subtotal : t.total, a.total, t.tasks(a.total));
+  const active = metric("history-active", t.active, a.active, t.days(a.active));
   const row = el("div", "history-summary", el("dl", "history-stats", value, active));
   row.setAttribute("aria-live", "polite");
-  if (range !== "all" && a.change !== undefined) row.append(el("p", "history-change", t.compare(range, a.change)));
+  if (range !== "all" && a.change !== undefined) {
+    const direction = a.change === 0 ? "steady" : a.change > 0 ? "trend" : "decline";
+    row.append(el("p", "history-change", mark(direction), t.compare(range, a.change)));
+  }
   return row;
 }
 
@@ -21,7 +25,8 @@ export function moreStats(a: Analysis, t: Copy, language: Language, state: Stats
   // One day has no meaningful daily average, peak or recurring time pattern.
   if (a.active === 1 && !byGoal) return;
   const label = byGoal ? t.distribution : t.byWeekday;
-  const button = el("button", "history-more", a.active === 1 ? label : t.more, mark("down", 15));
+  const caption = el("span");
+  const button = el("button", "history-more", caption, mark("down", 15));
   button.id = "history-more";
   const content = el("div", "history-extra-content");
   const panel = el("div", "history-extra", content);
@@ -53,6 +58,7 @@ export function moreStats(a: Analysis, t: Copy, language: Language, state: Stats
   function toggle(open: boolean) {
     state.expanded = open;
     if (open && !content.hasChildNodes()) build();
+    caption.textContent = open ? t.collapse : a.active === 1 ? label : t.more;
     button.setAttribute("aria-expanded", String(open));
     panel.inert = !open;
   }
@@ -94,8 +100,10 @@ function distribution(a: Analysis, t: Copy, goalName: (id: string) => string,
     const track = el("span", "history-track", el("i"));
     track.style.setProperty("--share", `${row.percent}%`);
     track.style.setProperty("--key", goalId ? color(goalId) : "var(--nt-text-variant)");
-    const button = el("button", "history-key", el("bdi", "", name), track, el("b", "", String(count)), mark("right", 15));
-    button.title = `${name} · ${t.count(count)} · ${percent(row.percent)}`;
+    const share = percent(row.percent);
+    const button = el("button", "history-key", el("bdi", "", name), track, el("b", "", String(count)),
+      el("span", "history-share", share), mark("right", 15));
+    button.title = `${name} · ${t.count(count)} · ${share}`;
     button.setAttribute("aria-label", button.title);
     button.onclick = () => goalId ? select(goalId) : toggle(true);
     return button;

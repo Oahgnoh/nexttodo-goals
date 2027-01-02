@@ -49,17 +49,17 @@ export function historyPage(board: Board, state: State, language: Language, open
   const name = el("bdi", "history-goal-name");
   const scope = el("button", "history-scope", mark("grid"), name, mark("down", 15)) as HTMLButtonElement;
   scope.id = "history-goal";
+  const resetGoal = tool("history-reset-goal", "x", t.resetGoal, () => changeGoal(allGoals));
+  const goalsFilter = el("div", "history-goals", scope, resetGoal);
   const dates = el("span", "history-dates");
   const ranges = el("nt-segmented", "history-ranges") as NtSegmented;
   ranges.id = "history-range";
   ranges.setAttribute("aria-label", t.range);
   for (const n of windows) ranges.append(new Option(n === "all" ? t.all : t.short(n), String(n)));
-  const mobileRange = el("button", "history-mobile-range");
-  mobileRange.id = "history-mobile-range";
   const help = el("button", "history-help", mark("info", 17), el("span", "", t.info));
   help.id = "history-help";
   help.setAttribute("aria-label", t.info);
-  const head = el("div", "history-head", scope, dates, ranges, mobileRange, help);
+  const head = el("div", "history-head", goalsFilter, dates, ranges, help);
   const notice = el("div", "history-info");
   notice.id = "history-info";
   const error = el("p", "alert");
@@ -88,25 +88,24 @@ export function historyPage(board: Board, state: State, language: Language, open
   let data: ReturnType<typeof dailyHistory> | undefined;
   let analysis: Analysis;
   let chart: ReturnType<typeof trend>;
-  function choose(button: HTMLElement, options: { value: string; label: string }[], current: () => string, select: (id: string) => void) {
-    button.setAttribute("aria-haspopup", "menu");
-    button.setAttribute("aria-expanded", "false");
-    button.onclick = async () => {
-      if (button.getAttribute("aria-expanded") === "true") return;
-      button.setAttribute("aria-expanded", "true");
-      error.hidden = true;
-      try {
-        const id = await ui.choose(options, { at: button, value: current() });
-        if (button.isConnected && id && id !== current() && options.some(o => o.value === id)) select(id);
-      } catch (e) {
-        error.textContent = labels[errorKey(e)];
-        error.hidden = false;
-      } finally {
-        button.setAttribute("aria-expanded", "false");
-      }
-    };
-  }
+  scope.setAttribute("aria-haspopup", "menu");
+  scope.setAttribute("aria-expanded", "false");
+  scope.onclick = async () => {
+    if (scope.getAttribute("aria-expanded") === "true") return;
+    scope.setAttribute("aria-expanded", "true");
+    error.hidden = true;
+    try {
+      const id = await ui.choose(choices, { at: scope, value: state.goalId });
+      if (scope.isConnected && id && id !== state.goalId && choices.some(o => o.value === id)) changeGoal(id);
+    } catch (e) {
+      error.textContent = labels[errorKey(e)];
+      error.hidden = false;
+    } finally {
+      scope.setAttribute("aria-expanded", "false");
+    }
+  };
   function changeGoal(id: string) {
+    error.hidden = true;
     Object.assign(state, { goalId: id, day: "", page: 0, expanded: false, timing: false });
     data = undefined;
     render();
@@ -121,9 +120,6 @@ export function historyPage(board: Board, state: State, language: Language, open
     render();
     enter(body);
   }
-  const rangeText = (range: WindowSize) => range === "all" ? t.allTime : t.recent(range);
-  choose(scope, choices, () => state.goalId, changeGoal);
-  choose(mobileRange, windows.map(n => ({ value: String(n), label: rangeText(n) })), () => String(state.range), changeRange);
   ranges.onchange = () => changeRange(ranges.value);
 
   function showRecords(days: DayPoint[], direction = 0) {
@@ -141,7 +137,7 @@ export function historyPage(board: Board, state: State, language: Language, open
       const move = (delta: number) => {
         chart.pick(i + delta);
         const id = delta > 0 ? "history-forward" : "history-backward";
-        const target = records.querySelector<HTMLElement>(`#${id}:enabled`) ?? records.querySelector<HTMLElement>("#history-reset");
+        const target = records.querySelector<HTMLElement>(`#${id}:enabled`) ?? records.querySelector<HTMLElement>(".history-filter button:enabled");
         target?.focus({ preventScroll: true });
       };
       const prev = tool("history-backward", "left", week ? t.prevWeek : t.previous, () => move(-1));
@@ -152,9 +148,10 @@ export function historyPage(board: Board, state: State, language: Language, open
         chart.pick(-1);
         page.querySelector<HTMLElement>("#history-chart")?.focus();
       });
-      filter.append(prev, el("span", "", `${label} · ${t.count(total)}`), next, reset);
+      const selected = el("span", "history-selected-date", label, el("span", "", t.count(total)));
+      selected.setAttribute("role", "status");
+      filter.append(prev, selected, next, reset);
     }
-    head.append(filter);
     if (last) {
       const move = (to: number) => {
         state.page = to;
@@ -195,7 +192,7 @@ export function historyPage(board: Board, state: State, language: Language, open
       }
       list.append(heading, items);
     }
-    records.replaceChildren(head, list);
+    records.replaceChildren(head, filter, list);
     if (direction) enter(list, direction);
   }
   function drawTrend(incomplete: boolean) {
@@ -243,13 +240,12 @@ export function historyPage(board: Board, state: State, language: Language, open
     notice.replaceChildren();
     const goal = goals.get(state.goalId);
     scope.value = state.goalId;
+    resetGoal.hidden = !goal;
     name.textContent = names.get(state.goalId) ?? t.allGoals;
     scope.title = goal ? `${name.textContent} · ${labels[goal.status]}` : t.allGoals;
     scope.setAttribute("aria-label", `${t.scope} · ${scope.title}`);
     page.style.setProperty("--goal-accent", color(state.goalId));
     ranges.value = String(state.range);
-    mobileRange.replaceChildren(rangeText(state.range), mark("down", 15));
-    mobileRange.setAttribute("aria-label", `${t.range} · ${rangeText(state.range)}`);
     data ??= dailyHistory(goal ?? board.goals, board);
     analysis = analyze(data, board.clock.day, state.range);
     const { from, to, visible } = analysis.view;

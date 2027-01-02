@@ -4,10 +4,10 @@ import type { strings } from "./strings";
 
 export type Language = keyof typeof strings;
 export const zh = {
-  scope: "选择目标", allGoals: "全部目标", range: "时间范围", all: "全部", allTime: "全部时间", recent: (n: number) => `近 ${n} 天`,
-  short: (n: number) => `${n}天`, more: "更多统计", breakdown: "查看分布",
-  total: "完成事项", subtotal: "已核实小计", active: "活跃", average: "活跃日均", peak: "单日最高",
-  tasks: (_n: number) => "项", days: (n: number) => `${n} 天`, count: (n: number) => `${n} 项`,
+  scope: "选择目标", allGoals: "全部目标", resetGoal: "显示全部目标", range: "时间范围", all: "全部",
+  short: (n: number) => `${n}天`, more: "更多统计", collapse: "收起统计", breakdown: "查看分布",
+  total: "完成事项", subtotal: "已核实小计", active: "活跃天数", average: "活跃日均", peak: "单日最高",
+  tasks: (_n: number) => "项", days: (_n: number) => "天", count: (n: number) => `${n} 项`,
   compare: (n: number, d: number) => d ? `比前 ${n} 天${d > 0 ? "多" : "少"} ${Math.abs(d)} 项` : `与前 ${n} 天持平`,
   trend: "完成趋势", daily: "按日", weekly: "按周", unit: "统计粒度", view: (n: number) => `查看 ${n} 项`,
   pick: "点选柱形筛选记录", clear: "取消筛选", noRecord: "无可核实记录", filter: "按完成日期筛选", weekFilter: "按完成周筛选",
@@ -27,9 +27,9 @@ export const zh = {
 };
 export type Copy = typeof zh;
 export const en: Copy = {
-  scope: "Select a goal", allGoals: "All goals", range: "Date range", all: "All", allTime: "All time", recent: n => `Last ${n} days`, short: n => `${n}d`,
-  more: "More stats", breakdown: "Breakdown", total: "Completed", subtotal: "Verified subtotal", active: "Active on", average: "Per active day", peak: "Daily high",
-  tasks: n => n === 1 ? "task" : "tasks", days: n => `${n} day${n === 1 ? "" : "s"}`, count: n => `${n} task${n === 1 ? "" : "s"}`,
+  scope: "Select a goal", allGoals: "All goals", resetGoal: "Show all goals", range: "Date range", all: "All", short: n => `${n}d`,
+  more: "More stats", collapse: "Hide stats", breakdown: "Breakdown", total: "Completed", subtotal: "Verified subtotal", active: "Active days", average: "Per active day", peak: "Daily high",
+  tasks: n => n === 1 ? "task" : "tasks", days: n => n === 1 ? "day" : "days", count: n => `${n} task${n === 1 ? "" : "s"}`,
   compare: (n, d) => d ? `${Math.abs(d)} ${d > 0 ? "more" : "fewer"} than the prior ${n} days` : `Same as the prior ${n} days`,
   trend: "Completion trend", daily: "Daily", weekly: "Weekly", unit: "Group by", view: n => `View ${n}`,
   pick: "Select a bar to filter tasks", clear: "Clear filter", noRecord: "No verified records", filter: "Filter by completion date", weekFilter: "Filter by week",
@@ -66,6 +66,7 @@ const paths = {
   info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 7.7v.1",
   calendar: "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h1m3 0h1m3 0h.1M8 17h1m3 0h1",
   check: "m5 12 4.5 4.5L19 7", trend: "m3 17 6-6 4 4 8-9m-6 0h6v6",
+  decline: "m3 7 6 6 4-4 8 9m-6 0h6v-6", steady: "M4 12h16",
   clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2", warning: "M2 20 12 3l10 17ZM12 10v4m0 3v.1",
 };
 export function mark(name: keyof typeof paths, size = 16) {
