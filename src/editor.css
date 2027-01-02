@@ -1,34 +1,3 @@
 #editor { max-width: 34rem; }
 #fields { display: flex; flex-direction: column; }
 .tracking { margin-top: 6px; }
-
-.editor-color-panel {
-  display: grid; gap: 10px; margin: -4px 0 14px; padding: 12px;
-  border-radius: var(--nt-radius); background: var(--nt-group);
-  box-shadow: var(--nt-card-edge, var(--card-edge));
-}
-.color-label { font-size: 13px; font-weight: 600; color: var(--nt-text-variant); }
-.color-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 2px; }
-.color-option {
-  width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0;
-  justify-self: center; border-radius: 50%;
-}
-.color-option::before {
-  content: ""; width: 28px; height: 28px; border-radius: 50%; background: var(--swatch);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nt-text) 16%, transparent);
-}
-.color-option[aria-pressed="true"]::before {
-  box-shadow: 0 0 0 2px var(--nt-group), 0 0 0 4px var(--nt-text);
-}
-.color-option:disabled { opacity: .45; cursor: default; }
-.color-custom {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  min-height: 44px; font-size: 14px; color: var(--nt-text); cursor: pointer;
-}
-.color-custom input[type="color"] {
-  width: 48px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 8px;
-  overflow: hidden; background: none; cursor: pointer;
-}
-.color-custom input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-.color-custom input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 8px; }
-.color-custom input[type="color"]:disabled { opacity: .45; cursor: default; }

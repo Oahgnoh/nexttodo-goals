@@ -5,7 +5,7 @@ import { resolveCreate, taskCreation, writableFolder } from "../src/creation.ts"
 import { samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
-const goal = createGoal("g", { name: "阅读", color: null, description: "", start: null, due: null }, now);
+const goal = createGoal("g", { name: "阅读", icon: null, color: null, description: "", start: null, due: null }, now);
 const completed = completeGoal(goal, now + 1, { tasks: [{ id: "previous", status: "done" }] });
 const root = { id: "root", parent_id: null, name: "parent" };
 const folder = { id: "chosen", parent_id: root.id, name: "private folder" };
@@ -214,7 +214,7 @@ test("S05 stale recovery never overwrites a moved link, a newer journal or an un
   await assert.rejects(resolve(item, "cleanup"), { code: "conflict" });
   assert.equal(records.has("link:id2"), false);
   const other = { ...item.link, goalId: "other" };
-  records.set("goal:other", createGoal("other", { name: "其他", color: null, description: "", start: null, due: null }, now));
+  records.set("goal:other", createGoal("other", { name: "其他", icon: null, color: null, description: "", start: null, due: null }, now));
   records.set("link:id2", other);
   await assert.rejects(resolve(item), { code: "conflict" });
   records.set("create:id1", { ...item, version: 9 });

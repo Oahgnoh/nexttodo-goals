@@ -11,7 +11,7 @@ export type Appearance = Pick<Context, "language" | "layout"> & {
 };
 
 // Native writes are explicit actions in creation and linked tasks, never board recovery.
-export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickDate" | "pickTask" | "pickFolder" | "choose" | "open" | "sound" | "toast"> = nt.ui;
+export const ui: Pick<Nt["ui"], "dialog" | "close" | "onBack" | "confirm" | "pickLook" | "pickDate" | "pickTask" | "pickFolder" | "choose" | "open" | "sound" | "toast"> = nt.ui;
 export const store = goalStore(nt.storage, readTask);
 export const createDialog = () => taskCreation(nt, store);
 export async function recoverCreate(item: PendingCreate, action: "link" | "cleanup" | "dismiss") {

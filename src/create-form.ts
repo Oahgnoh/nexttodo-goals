@@ -29,6 +29,7 @@ const error = document.querySelector<HTMLElement>("#create-error")!;
 const destinationText = document.querySelector<HTMLElement>("#create-destination")!;
 const destinationName = document.querySelector<HTMLElement>("#create-destination-name")!;
 const heroTile = document.querySelector<HTMLElement>("#create-goal-tile")!;
+const heroGlyph = heroTile.querySelector("nt-glyph")!;
 const dateRows = [start, due].map(control => control.closest<HTMLElement>(".field-row")!);
 
 let t = createStrings.zh;
@@ -150,6 +151,7 @@ async function load() {
     destination = await creation.destination(args.goalId);
     destinationName.textContent = destination.name;
     destinationText.hidden = false;
+    heroGlyph.setAttribute("icon", destination.icon ?? "target");
     const accent = goalAccent(destination);
     if (accent) heroTile.style.setProperty("--goal-accent", accent);
     const today = localDay();

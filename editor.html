@@ -9,7 +9,7 @@
     <main id="editor" class="surface-enter">
       <div id="fields" hidden>
         <div class="hero">
-          <button id="look" type="button" class="hero-tile" aria-haspopup="true" aria-expanded="false" aria-controls="color-panel"><span class="color-dot" aria-hidden="true"></span></button>
+          <button id="look" type="button" class="hero-tile"><nt-glyph icon="target" size="28"></nt-glyph></button>
           <div class="hero-main">
             <label class="sr-only" for="name" data-text="name"></label>
             <input id="name" class="name-input" type="text" autocomplete="off" enterkeyhint="done" required />
@@ -18,11 +18,6 @@
               <strong id="mode" data-text="tasks"></strong>
             </div>
           </div>
-        </div>
-        <div id="color-panel" class="editor-color-panel" hidden>
-          <strong id="color-label" class="color-label"></strong>
-          <div id="color-options" class="color-options" role="group" aria-labelledby="color-label"></div>
-          <label class="color-custom" for="custom-color"><span id="custom-color-label"></span><input id="custom-color" type="color"></label>
         </div>
         <div class="fields">
           <button id="pick-start" type="button" class="field-row date-row" aria-haspopup="dialog">

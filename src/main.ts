@@ -503,9 +503,18 @@ function command(key: TextKey, symbol: string, click?: () => void, id: string = 
   return button;
 }
 
+function heroGlyph(goal: Goal, size: number) {
+  const glyph = el("nt-glyph");
+  glyph.setAttribute("size", String(size));
+  glyph.setAttribute("icon", goal.icon ?? "target");
+  return glyph;
+}
+
 function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLElement) {
   const hero = el("section", "detail-hero");
   hero.classList.toggle("no-date", !goal.due);
+  const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 136));
+  watermark.setAttribute("aria-hidden", "true");
   const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
   const heading = el("div", "detail-hero-title", title, el("span", "detail-hero-badge", t[goal.status]));
@@ -546,7 +555,7 @@ function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLEleme
       figure.append(el("span", "detail-hero-unit", summary));
     }
   }
-  hero.append(top, figure, more);
+  hero.append(watermark, top, figure, more);
   return hero;
 }
 

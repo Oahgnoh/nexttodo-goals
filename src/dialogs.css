@@ -23,10 +23,6 @@ button.hero-tile:active {
   }
 }
 button.hero-tile:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
-.hero-tile .color-dot {
-  width: 30px; height: 30px; border-radius: 50%;
-  background: var(--goal-accent, var(--nt-primary));
-}
 .hero-main { flex: 1 1 auto; min-width: 0; }
 .hero-title {
   margin: 0; font-family: var(--nt-title-font, var(--nt-font));
