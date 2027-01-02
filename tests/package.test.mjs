@@ -1735,6 +1735,8 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator(".detail-hero").getAttribute("data-color"), null);
   assert.equal(await detail.locator(".detail").getAttribute("data-color"), "purple");
   assert.equal(await detail.locator(".detail-hero-wm nt-glyph").count(), 1);
+  assert.equal(await detail.locator(".detail-hero-wm").evaluate(node => getComputedStyle(node).visibility), "visible");
+  assert.equal(await detail.locator(".detail-hero-avatar nt-glyph").evaluate(node => getComputedStyle(node).visibility), "hidden");
   assert.equal(await detail.locator(".detail-hero > #more").count(), 1);
   const hero = await detail.locator(".detail-hero").boundingBox();
   const more = await detail.locator("#more").boundingBox();
@@ -1789,12 +1791,14 @@ test("compact overview cards keep the score, full-width bar and footer separate 
         height: rect("#goal-g").height, clipped: clipped.map(el => el.className),
         bands: pct.right === heading.right && heading.bottom < bar.top && bar.bottom < footer.top &&
           bar.height === 6 && bar.width === heading.width && rect("#goal-g .crest").width === 32,
+        hiddenCrest: getComputedStyle(document.querySelector("#goal-g .crest nt-glyph")).visibility === "hidden",
         wrapped: rect("#goal-long .goal-name").height === 44 && rect("#goal-long .percentage").left >= rect("#goal-long .goal-name").right,
         noQuickConfirm: !document.querySelector("#goal-met .goal-confirm, #confirm-met"),
       };
     });
-    assert.deepEqual({ height: layout.height, clipped: layout.clipped, bands: layout.bands, wrapped: layout.wrapped, noQuickConfirm: layout.noQuickConfirm },
-      { height: 104, clipped: [], bands: true, wrapped: true, noQuickConfirm: true }, `${width} ${language} ${base}`);
+    assert.deepEqual({ height: layout.height, clipped: layout.clipped, bands: layout.bands, hiddenCrest: layout.hiddenCrest,
+      wrapped: layout.wrapped, noQuickConfirm: layout.noQuickConfirm },
+    { height: 104, clipped: [], bands: true, hiddenCrest: true, wrapped: true, noQuickConfirm: true }, `${width} ${language} ${base}`);
     assert.equal(await frame.textContent("#goal-g .percentage"), "50%");
     assert.equal(await frame.getAttribute("#goal-long .track", "value"), "0");
     assert.equal(await frame.getAttribute("#goal-long time", "datetime"), today);

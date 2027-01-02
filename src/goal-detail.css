@@ -35,6 +35,7 @@
   border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 30%, transparent);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  visibility: hidden;
 }
 .detail-hero:where(.no-date) .detail-hero-avatar { grid-row: auto; width: 38px; height: 38px; }
 .detail-hero-title { line-height: 26px; font-size: 0; text-wrap: balance; }

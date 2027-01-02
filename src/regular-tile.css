@@ -15,6 +15,7 @@
 .tile-heading .crest {
   width: 32px; height: 32px; border-radius: min(10px, var(--radius));
   background: color-mix(in srgb, var(--tile-color) 11%, var(--nt-group));
+  visibility: hidden;
 }
 .tile-heading .goal-name { flex: 1; min-width: 0; font-size: 16px; line-height: 22px; }
 .tile-heading .percentage {
