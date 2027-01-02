@@ -1686,7 +1686,7 @@ test("compact overview cards keep the score, full-width bar and footer separate 
   assert.equal(await frame.locator(".detail, #goal-met").count(), 0);
 });
 
-test("card confirm button uses the same primary colours as the detail confirm action", async t => {
+test("card confirm button is a tonal pill with a compact hit target across themes", async t => {
   const host = await start(t);
   const { frame } = host;
   await host.page.setViewportSize({ width: 390, height: 844 });
@@ -1694,9 +1694,42 @@ test("card confirm button uses the same primary colours as the detail confirm ac
   await native(frame, [task("a", "done")]);
   await frame.waitForSelector(".overview #confirm-g");
   const card = await frame.locator("#confirm-g").evaluate(node => {
+    const css = getComputedStyle(node), hit = getComputedStyle(node, "::after");
+    node.focus();
+    return { background: css.backgroundColor, color: css.color, radius: css.borderRadius,
+      height: Math.round(node.getBoundingClientRect().height), hitHeight: parseFloat(hit.height),
+      focus: document.activeElement === node, aria: node.getAttribute("aria-label"), title: node.getAttribute("title") };
+  });
+  assert.equal(card.background, "rgb(214, 230, 255)");
+  assert.equal(card.color, "rgb(20, 45, 88)");
+  assert.equal(card.radius, "999px");
+  assert.equal(card.height, 28);
+  assert.ok(card.hitHeight >= 44, JSON.stringify(card));
+  assert.equal(card.focus, true);
+  assert.equal(card.aria, "确认达成 · 阅读计划");
+  assert.equal(card.title, "确认达成");
+
+  await host.page.setViewportSize({ width: 256, height: 844 });
+  await frame.waitForFunction(() => Math.round(document.querySelector("#confirm-g").getBoundingClientRect().width) === 44);
+  const compact = await frame.locator("#confirm-g").evaluate(node => {
+    const hit = getComputedStyle(node, "::after");
+    return { width: Math.round(node.getBoundingClientRect().width), labelDisplay: getComputedStyle(node.querySelector("span")).display,
+      hitHeight: parseFloat(hit.height), aria: node.getAttribute("aria-label"), title: node.getAttribute("title") };
+  });
+  assert.deepEqual({ width: compact.width, labelDisplay: compact.labelDisplay }, { width: 44, labelDisplay: "none" });
+  assert.ok(compact.hitHeight >= 44, `${compact.hitHeight}`);
+  assert.equal(compact.aria, "确认达成 · 阅读计划");
+  assert.equal(compact.title, "确认达成");
+
+  // The card uses the tonal container in both palettes while the detail action
+  // keeps its filled primary treatment.
+  await frame.evaluate(() => mockNt.setContext({ theme: { dark: true } }));
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#confirm-g")).backgroundColor === "rgb(37, 67, 108)");
+  const darkCard = await frame.locator("#confirm-g").evaluate(node => {
     const css = getComputedStyle(node);
     return { background: css.backgroundColor, color: css.color };
   });
+  assert.deepEqual(darkCard, { background: "rgb(37, 67, 108)", color: "rgb(255, 255, 255)" });
   await click(frame, "goal-g");
   await frame.waitForSelector("#complete");
   const detail = await frame.locator("#complete").evaluate(node => {
@@ -1704,20 +1737,7 @@ test("card confirm button uses the same primary colours as the detail confirm ac
     const css = getComputedStyle(button);
     return { background: css.backgroundColor, color: css.color };
   });
-  assert.deepEqual(card, detail);
-  assert.equal(card.background, "rgb(40, 91, 160)");
-  assert.equal(card.color, "rgb(255, 255, 255)");
-  assert.notEqual(card.background, "rgb(214, 230, 255)");
-
-  // Both follow the dark palette through the same tokens.
-  await frame.evaluate(() => mockNt.setContext({ theme: { dark: true } }));
-  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#complete").shadowRoot.querySelector("button")).backgroundColor === "rgb(171, 202, 255)");
-  const darkDetail = await frame.locator("#complete").evaluate(node => {
-    const css = getComputedStyle(node.shadowRoot.querySelector("button"));
-    return { background: css.backgroundColor, color: css.color };
-  });
-  assert.equal(darkDetail.background, "rgb(171, 202, 255)");
-  assert.equal(darkDetail.color, "rgb(20, 45, 88)");
+  assert.deepEqual(detail, { background: "rgb(171, 202, 255)", color: "rgb(20, 45, 88)" });
 });
 
 test("expanding the completion summary keeps the page still and keeps focus on the toggle", async t => {
