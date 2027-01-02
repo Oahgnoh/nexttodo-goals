@@ -3,7 +3,7 @@ import test from "node:test";
 import { completeGoal, createGoal, reopenGoal } from "../src/goals.ts";
 import { createBackgroundSync, shortGoalName, taskBadge, writeTaskBadge } from "../src/background-sync.ts";
 
-const goal = (id, name) => createGoal(id, { name, description: "", icon: null, color: null, start: null, due: null }, 1);
+const goal = (id, name) => createGoal(id, { name, description: "", color: null, start: null, due: null }, 1);
 const link = (taskId, goalId = "g") => ({ version: 2, taskId, goalId, role: "action", linkedAt: 1 });
 const badge = text => ({ text, color: "primary" });
 

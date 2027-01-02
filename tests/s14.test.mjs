@@ -8,7 +8,7 @@ import { createBackgroundSync } from "../src/background-sync.ts";
 
 const day = "2028-02-29", later = "2028-03-01";
 const goal = (id, due = day) => createGoal(id, {
-  name: `私人目标 ${id}`, description: "", start: null, due, color: null, icon: null,
+  name: `私人目标 ${id}`, description: "", start: null, due, color: null,
 }, 1);
 const link = (taskId, role = "count") => ({ version: 2, taskId, goalId: "g", role, linkedAt: 1 });
 const mark = text => ({ text, color: "primary" });

@@ -4,9 +4,9 @@ import {
   completeGoal, createGoal, editGoal, goalStore, isGoal, progressOf, reopenGoal, transition, validate,
 } from "../src/goals.ts";
 
-const fields = { name: "  读书  ", description: "", icon: null, color: null, start: null, due: null };
+const fields = { name: "  读书  ", description: "", color: null, start: null, due: null };
 const first = Object.freeze(createGoal("a", fields, 10));
-const second = createGoal("b", { ...fields, name: "写作", color: "purple", icon: "pen" }, 20);
+const second = createGoal("b", { ...fields, name: "写作", color: "purple" }, 20);
 const empty = { incomplete: new Set(), cleanup: [], creates: [], links: new Map(), orders: new Map(), invalidLinks: new Set() };
 const conflict = { code: "conflict" };
 const invalid = { code: "invalid" };
@@ -61,7 +61,7 @@ test("edit only form fields; only pause and resume can change the live state", (
   const paused = transition(first, "pause", 11);
   assert.deepEqual(paused, { ...first, status: "paused", updatedAt: 11 });
   const name = "长中文目标".repeat(120);
-  const changes = { name, description: "正文\n第二行", icon: "book", color: "#dDeeFF", start: null, due: "2026-10-10" };
+  const changes = { name, description: "正文\n第二行", color: "#dDeeFF", start: null, due: "2026-10-10" };
   const edited = editGoal(paused, { ...second, ...changes, version: 9, archivedAt: 8, summary: { at: 8, current: 1, total: 1 } }, 12);
   assert.deepEqual(edited, { ...paused, ...changes, updatedAt: 12 });
   assert.equal(edited.status, "paused");
@@ -244,10 +244,30 @@ test("legacy snapshot backup survives a lost reply; never overwrite a conflictin
   assert.deepEqual(changed.writes, ["legacy:a:13"]);
 });
 
+test("retired goal icons are tolerated on read and removed by the next explicit save", async () => {
+  const withIcon = { ...first, icon: "book" };
+  const entries = [["goal:a", withIcon]];
+  const { store, map, writes } = memory(entries);
+  assert.equal(isGoal(withIcon, "a"), false);
+  const loaded = await store.get("a");
+  assert.deepEqual(loaded, first);
+  assert.equal(Object.hasOwn(loaded, "icon"), false);
+  assert.equal(isGoal(loaded, "a"), true);
+  assert.deepEqual(await store.list(), { ...empty, goals: [first], invalid: 0 });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(map.get("goal:a"), withIcon);
+  const next = editGoal(loaded, { ...fields, name: "新名称", color: loaded.color }, 11);
+  await store.save(next, loaded);
+  assert.deepEqual(map.get("goal:a"), next);
+  assert.equal(Object.hasOwn(map.get("goal:a"), "icon"), false);
+  await store.remove(next);
+  assert.deepEqual([...map], []);
+});
+
 test("bad records and unknown versions are counted but never modified", async () => {
   const legacy = { archivedAt: 12, updatedAt: 13, summary: { at: 12, current: 1, total: 2 } };
   const bad = [false, [], {}, { id: "different" }, { version: 0 }, { version: 9 }, { name: " " }, { status: "unknown" },
-    { color: "#fff" }, { icon: "unknown" }, { description: 4 }, { extra: true }, { due: "2027-02-29" }, { updatedAt: 5 },
+    { color: "#fff" }, { icon: 4 }, { description: 4 }, { extra: true }, { due: "2027-02-29" }, { updatedAt: 5 },
     { archivedAt: "yesterday" }, { status: "completed" }, { summary: { at: 10, current: 1, total: 1 } },
     { ...legacy, status: "unknown" }, { ...legacy, status: "completed" }, { ...legacy, version: 4 },
     { ...legacy, archivedAt: 9 }, { ...legacy, archivedAt: 14 }, { ...legacy, summary: null },

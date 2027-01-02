@@ -10,7 +10,7 @@ import { healthOf } from "../src/health.ts";
 const now = Date.parse("2026-12-29T02:30:00Z");
 const zone = "Asia/Shanghai";
 const date = "2026-12-29";
-const goal = id => createGoal(id, { name: id, icon: null, color: null, description: "", start: null, due: null }, now);
+const goal = id => createGoal(id, { name: id, color: null, description: "", start: null, due: null }, now);
 const root = goal("g");
 const completed = g => completeGoal(g, now, { tasks: [{ id: g.id, status: "done" }] });
 const task = (id, status = "ready", due = null) => ({ id, title: `title-${id}`, folder_id: null, status, due, assignees: [] });

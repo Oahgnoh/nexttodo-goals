@@ -6,7 +6,7 @@ import { shiftDay } from "../src/periods.ts";
 import { groupLinks, taskView } from "../src/links.ts";
 
 const today = "2028-03-01", now = Date.parse("2028-03-01T12:00:00+08:00");
-const goal = createGoal("g", { name: "测试", start: null, due: null, color: null, icon: null, description: "" }, now);
+const goal = createGoal("g", { name: "测试", start: null, due: null, color: null, description: "" }, now);
 const done = (id, day = today, time = "09:00") => taskView({ id, title: id, status: "done", done_at: Date.parse(`${day}T${time}:00+08:00`) });
 const link = (taskId, role = "count", goalId = "g") => ({ version: 2, taskId, role, goalId, linkedAt: now });
 function board(visible = [], links = visible.map(t => link(t.id))) {
