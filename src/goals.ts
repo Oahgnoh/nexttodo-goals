@@ -20,12 +20,14 @@ export type Goal = GoalFields & {
   id: string;
   version: 3;
   status: "active" | "paused" | "completed";
-  archivedAt: number | null;
+  archivedAt: null; // Reserved by the v3 storage format.
   createdAt: number;
   updatedAt: number;
   summary: Summary | null;
 };
-export type Transition = "pause" | "resume" | "archive" | "restore";
+type StoredGoal = Omit<Goal, "archivedAt"> & { archivedAt: number | null };
+type LegacySnapshot = Pick<Goal, "id" | "status" | "summary"> & { version: 1; archivedAt: number };
+export type Transition = "pause" | "resume";
 function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "unavailable" | "unfinished"): never {
   throw Object.assign(new Error(code), { code });
 }
@@ -52,8 +54,9 @@ function timestamp(value: number) {
   return Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15;
 }
 
-function validSummary(goal: Goal) {
+function validSummary(goal: Pick<StoredGoal, "summary" | "status" | "archivedAt" | "createdAt" | "updatedAt">) {
   const { summary, status, archivedAt } = goal;
+  if (status !== "active" && status !== "paused" && status !== "completed") return false;
   if (status !== "completed" && archivedAt === null) return summary === null;
   if (!summary || Object.keys(summary).length !== 3) return false;
   const { at, current, total } = summary;
@@ -64,10 +67,10 @@ function validSummary(goal: Goal) {
     (status === "completed" ? current === total : current <= total);
 }
 
-export function isGoal(value: unknown, id: string): value is Goal {
+function isStoredGoal(value: unknown, id: string): value is StoredGoal {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const goal = value as Goal;
-  const { version, description, color, icon, createdAt, updatedAt, archivedAt, status } = goal;
+  const goal = value as StoredGoal;
+  const { version, description, color, icon, createdAt, updatedAt, archivedAt } = goal;
   if (version !== 3 || !validId(id) || goal.id !== id || validate(goal)) return false;
   const hasPace = Object.hasOwn(goal, "evenPace");
   if (Object.keys(goal).length !== (hasPace ? 14 : 13) || (hasPace && typeof goal.evenPace !== "boolean")) return false;
@@ -75,7 +78,26 @@ export function isGoal(value: unknown, id: string): value is Goal {
   if (color !== null && !colors.has(color) && !(typeof color === "string" && /^#[a-f\d]{6}$/i.test(color))) return false;
   if (!timestamp(createdAt) || !timestamp(updatedAt) || updatedAt < createdAt) return false;
   if (archivedAt !== null && (!timestamp(archivedAt) || archivedAt < createdAt || archivedAt > updatedAt)) return false;
-  return (status === "active" || status === "paused" || status === "completed") && validSummary(goal);
+  return validSummary(goal);
+}
+
+function validBackup(value: unknown, id: string, key: string) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 5) return false;
+  const backup = value as LegacySnapshot;
+  return backup.version === 1 && backup.id === id && timestamp(backup.archivedAt) &&
+    key === `legacy:${id}:${backup.archivedAt}` && validSummary({ ...backup, createdAt: 0, updatedAt: backup.archivedAt });
+}
+
+export function isGoal(value: unknown, id: string): value is Goal {
+  return isStoredGoal(value, id) && value.archivedAt === null;
+}
+
+// Read older v3 records without rewriting storage during a refresh or sync.
+// An old archive must never start work again or turn a 100% score into a confirmation.
+function liveGoal(value: StoredGoal): Goal {
+  if (value.archivedAt === null) return value as Goal;
+  return value.status === "completed" ? { ...value, archivedAt: null } :
+    { ...value, archivedAt: null, status: "paused", summary: null };
 }
 
 function checked(goal: Goal): Goal {
@@ -94,7 +116,7 @@ export function createGoal(id: string, fields: GoalFields, now: number): Goal {
 }
 
 export function editGoal(goal: Goal, fields: GoalFields, now: number): Goal {
-  if (goal.archivedAt !== null || goal.status === "completed") fail("conflict");
+  if (goal.status === "completed") fail("conflict");
   return checked({ ...goal, ...editable(fields), updatedAt: Math.max(now, goal.updatedAt) });
 }
 
@@ -106,36 +128,24 @@ export function viewOf(goal: Goal, source: References): Score {
   return progressOf(goal, goal.summary ? undefined : inputsFor(goal.id, source));
 }
 
-function snapshot(input: Input, at: number, completing = false): Summary {
-  const { state, achieved, current, total } = measure(input);
-  if (state === "incomplete" || (completing && !achieved)) fail("conflict");
-  return { at, current, total };
-}
-
-export function transition(goal: Goal, action: Transition, now: number, inputs: Input = {}): Goal {
+export function transition(goal: Goal, action: Transition, now: number): Goal {
   const updatedAt = Math.max(now, goal.updatedAt);
-  if (goal.archivedAt !== null) {
-    if (action !== "restore") fail("conflict");
-    return checked({ ...goal, archivedAt: null, updatedAt, summary: goal.status === "completed" ? goal.summary : null });
-  }
-  if (action === "archive") {
-    const summary = goal.summary ?? snapshot(inputs, updatedAt);
-    return checked({ ...goal, archivedAt: updatedAt, updatedAt, summary });
-  }
   if (action === "pause" && goal.status === "active") return checked({ ...goal, status: "paused", updatedAt });
   if (action === "resume" && goal.status === "paused") return checked({ ...goal, status: "active", updatedAt });
   fail("conflict");
 }
 
 export function completeGoal(goal: Goal, now: number, inputs: Input = {}): Goal {
-  if (goal.status !== "active" || goal.archivedAt !== null) fail("conflict");
+  if (goal.status !== "active") fail("conflict");
+  const { achieved, current, total } = measure(inputs);
+  if (!achieved) fail("conflict");
   const updatedAt = Math.max(now, goal.updatedAt);
-  const summary = snapshot(inputs, updatedAt, true);
+  const summary = { at: updatedAt, current, total };
   return checked({ ...goal, status: "completed", updatedAt, summary });
 }
 
 export function reopenGoal(goal: Goal, now: number): Goal {
-  if (goal.status !== "completed" || goal.archivedAt !== null) fail("conflict");
+  if (goal.status !== "completed") fail("conflict");
   return checked({ ...goal, status: "active", summary: null, updatedAt: Math.max(now, goal.updatedAt) });
 }
 
@@ -194,7 +204,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
         }
       } else {
         const id = key.slice(prefix.length);
-        if (isGoal(record, id)) goals.push(record);
+        if (isStoredGoal(record, id)) goals.push(liveGoal(record));
         else if (deleting(record, id)) cleanup.push(id);
         else invalid++;
       }
@@ -209,10 +219,15 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     return { goals, invalid, incomplete, cleanup, links, orders, invalidLinks, creates };
   }
 
-  async function get(id: string): Promise<Goal | undefined> {
+  async function stored(id: string): Promise<StoredGoal | undefined> {
     const record = await storage.get(prefix + id);
     if (record === undefined) return undefined;
-    return isGoal(record, id) ? record : fail("conflict");
+    return isStoredGoal(record, id) ? record : fail("conflict");
+  }
+
+  async function get(id: string): Promise<Goal | undefined> {
+    const record = await stored(id);
+    return record && liveGoal(record);
   }
 
   async function checkNoCreate(goalId: string) {
@@ -246,13 +261,25 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     return write(async () => {
       checked(next);
       if (previous && (previous.id !== next.id || previous.createdAt !== next.createdAt)) fail("conflict");
-      const current = await get(next.id);
+      const raw = await stored(next.id);
+      const current = raw && liveGoal(raw);
       if (current && same(current, next)) return; // Retry after a lost acknowledgement.
       if (!current && previous) fail("not_found");
       if (current && (!previous || !same(current, previous))) fail("conflict");
       if (next.summary && !current?.summary) {
         await checkNoCreate(next.id);
-        if (!same(await get(next.id), current)) fail("conflict");
+        if (!same(await stored(next.id), raw)) fail("conflict");
+      }
+      // Only a first explicit change to an old archive needs a backup. Keep the
+      // original counts out of live progress, and never duplicate notes or tasks.
+      if (raw && raw.archivedAt !== null) {
+        const { id, archivedAt, status, summary } = raw;
+        const key = `legacy:${id}:${archivedAt}`;
+        const backup: LegacySnapshot = { version: 1, id, archivedAt, status, summary };
+        const prior = await storage.get(key);
+        if (prior === undefined) await storage.set(key, backup);
+        else if (!same(prior, backup)) fail("conflict");
+        if (!same(await stored(id), raw)) fail("conflict");
       }
       await storage.set(prefix + next.id, next);
     });
@@ -311,11 +338,18 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
   // Check ownership before marking a goal for deletion.
   async function ownedRecords(id: string) {
     const orderKey = orderPrefix + id;
-    const keys = (await storage.keys()).filter(key => key.startsWith(linkPrefix) || key === orderKey);
+    const legacyPrefix = `legacy:${id}:`;
+    const keys = (await storage.keys()).filter(key => key.startsWith(linkPrefix) || key === orderKey || key.startsWith(legacyPrefix));
     const rows = await Promise.all(keys.map(key => storage.get(key)));
     const records = new Map<string, Json>();
     rows.forEach((row, i) => {
       const key = keys[i];
+      if (key.startsWith(legacyPrefix)) {
+        if (row === undefined) return;
+        if (!validBackup(row, id, key)) fail("conflict");
+        records.set(key, row);
+        return;
+      }
       if (key === orderKey) {
         if (row === undefined) return;
         if (!isLinkOrder(row)) fail("conflict");
@@ -343,12 +377,12 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
 
   function remove(previous: Goal) {
     return write(async () => {
-      const current = await get(previous.id);
-      if (!current) fail("not_found");
-      if (!same(current, previous)) fail("conflict");
+      const raw = await stored(previous.id);
+      if (!raw) fail("not_found");
+      if (!same(liveGoal(raw), previous)) fail("conflict");
       await checkNoCreate(previous.id);
       const owned = await ownedRecords(previous.id);
-      if (!same(await get(previous.id), previous)) fail("conflict");
+      if (!same(await stored(previous.id), raw)) fail("conflict");
       if (!owned.size) return storage.remove(prefix + previous.id);
       await storage.set(prefix + previous.id, { version: 3, id: previous.id, deleting: true });
       await finishRemoval(previous.id);

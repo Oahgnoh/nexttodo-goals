@@ -77,7 +77,7 @@ export function blocked(goal: Goal, source: TaskSource, score: Score) {
 
 // A visible ready task in an active goal means work can be done right now.
 export function hasReadyTask(goal: Goal, source: TaskSource) {
-  if (goal.status !== "active" || goal.archivedAt !== null) return false;
+  if (goal.status !== "active") return false;
   for (const link of source.byGoal.get(goal.id) ?? []) {
     const task = source.tasks.get(link.taskId);
     if (task?.status === "ready" && !task.restricted) return true;

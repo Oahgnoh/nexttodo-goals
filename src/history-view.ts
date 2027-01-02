@@ -6,7 +6,6 @@ import { moreStats, summary, type StatsState } from "./history-charts";
 import { trend, type TrendState } from "./history-trend";
 import { en, enter, mark, monthDay, shortDate, tool, zh, type Language } from "./history-ui";
 import { errorKey, ui, type Board } from "./host";
-import { category } from "./overview";
 import { strings } from "./strings";
 import "./history.css";
 
@@ -43,7 +42,7 @@ export function historyPage(board: Board, state: State, language: Language, open
   for (const goal of goals.values()) {
     const name = counts.get(goal.name)! > 1 ? `${goal.name} · ${goal.id}` : goal.name;
     names.set(goal.id, name);
-    choices.push({ value: goal.id, label: `${name} · ${labels[category(goal)]}` });
+    choices.push({ value: goal.id, label: `${name} · ${labels[goal.status]}` });
   }
   const dark = document.getElementById("goals")?.style.colorScheme === "dark";
   const color = (id: string) => swatch(goalAccent(goals.get(id)), dark);
@@ -245,7 +244,7 @@ export function historyPage(board: Board, state: State, language: Language, open
     const goal = goals.get(state.goalId);
     scope.value = state.goalId;
     name.textContent = names.get(state.goalId) ?? t.allGoals;
-    scope.title = goal ? `${name.textContent} · ${labels[category(goal)]}` : t.allGoals;
+    scope.title = goal ? `${name.textContent} · ${labels[goal.status]}` : t.allGoals;
     scope.setAttribute("aria-label", `${t.scope} · ${scope.title}`);
     page.style.setProperty("--goal-accent", color(state.goalId));
     ranges.value = String(state.range);

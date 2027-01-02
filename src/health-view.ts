@@ -32,8 +32,7 @@ export function scoreText(t: { incomplete: string; unset: string }, score: Score
 // A position's own score takes precedence over any schedule indication.
 export function progressTone(goal: Goal, score: Score, schedule = "normal") {
   if (score.state === "incomplete") return "error";
-  if (goal.status === "paused" || (goal.archivedAt !== null && goal.status !== "completed")) return "muted";
-  if (score.state === "unset") return "muted";
+  if (goal.status === "paused" || score.state === "unset") return "muted";
   return score.achieved ? "success" : schedule;
 }
 

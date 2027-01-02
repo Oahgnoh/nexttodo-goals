@@ -12,6 +12,7 @@ Select the chart icon on the overview to open Trends & history. Select a daily o
 
 **Tips**
 
+- The overview groups goals into Active, Paused and Completed. Pausing a goal keeps its progress up to date. To resume, long-press or right-click its card and choose Resume.
 - Each task can belong to one goal. Progress is the percentage of one-time tasks completed, excluding dropped and deleted tasks.
 - Turn on Pace check to compare progress with time elapsed. A 🎯 on the calendar marks a goal deadline.
 - If task creation is interrupted, follow the recovery prompt instead of creating another task.

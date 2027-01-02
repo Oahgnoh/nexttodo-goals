@@ -2,10 +2,9 @@ import { viewOf, type Goal } from "./goals.ts";
 import type { Board } from "./host.ts";
 import type { Score } from "./progress.ts";
 
-export type Filter = Goal["status"] | "archived";
+export type Filter = Goal["status"];
 export type OverviewCard = { goal: Goal; score: Score };
 export type ListTools = { query: string; order: "default" | "due" | "name" };
-export const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
 
 // Only the local list is filtered/sorted. Keep the board and its tie order intact.
 export function matchingCards(cards: OverviewCard[], tools: ListTools, language: string) {
@@ -22,12 +21,11 @@ export function matchingCards(cards: OverviewCard[], tools: ListTools, language:
 }
 
 export function overviewPlan(board: Board, filter: Filter) {
-  const counts = { active: 0, paused: 0, completed: 0, archived: 0 };
+  const counts = { active: 0, paused: 0, completed: 0 };
   const cards: OverviewCard[] = [];
   for (const goal of board.goals) {
-    const status = category(goal);
-    counts[status]++;
-    if (status !== filter) continue;
+    counts[goal.status]++;
+    if (goal.status !== filter) continue;
     cards.push({ goal, score: viewOf(goal, board) });
   }
   return { counts, cards };

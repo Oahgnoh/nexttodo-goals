@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGoal, completeGoal, goalStore, transition } from "../src/goals.ts";
+import { createGoal, completeGoal, goalStore, reopenGoal, transition } from "../src/goals.ts";
 import { groupLinks, taskView } from "../src/links.ts";
 import { folderGoals } from "../src/folder.ts";
 import { deadlines } from "../src/marks.ts";
@@ -66,7 +66,7 @@ test("S14 each folder counts direct visible links once; overall respects hidden 
   assert.deepEqual(db, before);
 });
 
-test("S14 paused deadlines remain; confirmed goal keeps its snapshot only in the folder; archive hides both", () => {
+test("S14 paused deadlines remain; reopening restores the deadline and live folder score", () => {
   const g = goal("g");
   const completed = completeGoal(g, 3, { tasks: [{ id: "a", role: "count", status: "done" }] });
   assert.deepEqual(completed.summary, { at: 3, current: 1, total: 1 });
@@ -74,9 +74,9 @@ test("S14 paused deadlines remain; confirmed goal keeps its snapshot only in the
     tasks: new Map([["a", { folderId: "work", status: "ready" }]]), incomplete: new Set(), deleted: new Set() };
   assert.equal(folderGoals("work", board)[0].score.percent, 100);
   assert.equal(deadlines(board.goals).size, 0);
-  board.goals = [transition(completed, "archive", 4)];
-  assert.deepEqual(folderGoals("work", board), []);
-  assert.equal(deadlines(board.goals).size, 0);
+  board.goals = [reopenGoal(completed, 4)];
+  assert.equal(folderGoals("work", board)[0].score.percent, 0);
+  assert.deepEqual([...deadlines(board.goals)], [[day, mark("🎯")]]);
   const paused = transition(g, "pause", 2);
   assert.deepEqual([...deadlines([paused, goal("other", later)])], [[day, mark("🎯")], [later, mark("🎯")]]);
   assert.equal(folderGoals("work", { ...board, goals: [paused] })[0].score.percent, 0);
@@ -112,7 +112,7 @@ test("S14 stale marks are cleared without reading journals or unrelated data or 
   assert.equal(own.size, 0);
 });
 
-test("S14 shared calendar table: reschedule, archive, restore and delete only change this plugin's rows", async () => {
+test("S14 shared calendar table: reschedule, complete, reopen and delete only change this plugin's rows", async () => {
   const { db, nt, own, sync } = fixture();
   const foreign = new Map([[day, mark("other")], [later, mark("tag")]]);
   const original = structuredClone(foreign);
@@ -133,10 +133,11 @@ test("S14 shared calendar table: reschedule, archive, restore and delete only ch
   db.set("goal:g", { ...g, due: later });
   await sync(false);
   assert.deepEqual(batches.at(-1), { [day]: mark("🎯"), [later]: mark("🎯") });
-  db.set("goal:g", transition(g, "archive", 2));
+  const completed = completeGoal(db.get("goal:g"), 2, { tasks: [{ id: "a", status: "done" }] });
+  db.set("goal:g", completed);
   await sync(false);
   assert.deepEqual(batches.at(-1), { [later]: null });
-  db.set("goal:g", g);
+  db.set("goal:g", { ...reopenGoal(completed, 3), due: day });
   await sync(false);
   assert.deepEqual(batches.at(-1), { [day]: mark("🎯2") });
   assert.equal(own.has(later), false);

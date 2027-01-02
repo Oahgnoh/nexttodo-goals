@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { actionClock, annotateTasks, blocked, hasReadyTask, waitingFor } from "../src/task-state.ts";
 import { groupLinks, taskView } from "../src/links.ts";
-import { createGoal, viewOf } from "../src/goals.ts";
+import { completeGoal, createGoal, reopenGoal, transition, viewOf } from "../src/goals.ts";
 import { detailAction, detailDestination } from "../src/detail-action.ts";
 import { overviewPlan } from "../src/overview.ts";
 import { healthOf } from "../src/health.ts";
@@ -12,6 +12,7 @@ const zone = "Asia/Shanghai";
 const date = "2026-12-29";
 const goal = id => createGoal(id, { name: id, icon: null, color: null, description: "", start: null, due: null }, now);
 const root = goal("g");
+const completed = g => completeGoal(g, now, { tasks: [{ id: g.id, status: "done" }] });
 const task = (id, status = "ready", due = null) => ({ id, title: `title-${id}`, folder_id: null, status, due, assignees: [] });
 const link = (taskId, goalId = "g") => ({ taskId, goalId, role: "action", version: 2, linkedAt: now });
 const wait = { state: "ready", achieved: false };
@@ -23,12 +24,12 @@ test("UI03 accept existing goal items and only read-only section destinations", 
 
 test("UX02 recovery and incomplete reads precede lifecycle, completion and ready states", () => {
   const choose = (patch, state = {}, score = { achieved: true }) => detailAction({ ...root, ...patch }, score, state);
-  const frozen = { archivedAt: now, status: "completed" };
+  const frozen = completed(root);
   assert.equal(choose(frozen, { recovering: true }), "recover");
   assert.equal(choose(frozen, { restricted: true }), "retry");
   assert.equal(choose({ status: "paused" }, {}, { state: "incomplete" }), "retry");
-  assert.equal(choose(frozen), "restore");
-  assert.equal(choose({ status: "completed" }), "viewSummary");
+  assert.equal(choose(frozen, {}, { state: "incomplete" }), "retry");
+  assert.equal(choose(frozen), "viewSummary");
   assert.equal(choose({ status: "paused" }), "resume");
   assert.equal(choose({}), "complete");
 });
@@ -93,9 +94,10 @@ test("S07 no guessed names for scoped or repeating predecessors; time is explana
 
 test("S07 only visible ready tasks in active goals count as available work", () => {
   const s = board([task("a"), task("w", "waiting"), task("p", "paused"), task("d", "done"), task("x", "dropped")]);
-  for (const change of [{ status: "paused" }, { status: "completed" }, { archivedAt: now }]) {
-    assert.equal(hasReadyTask({ ...root, ...change }, s), false);
-  }
+  const frozen = completed(root);
+  assert.equal(hasReadyTask(transition(root, "pause", now), s), false);
+  assert.equal(hasReadyTask(frozen, s), false);
+  assert.equal(hasReadyTask(reopenGoal(frozen, now), s), true);
   assert.equal(hasReadyTask(root, s), true);
   s.tasks.delete("a");
   assert.equal(blocked(root, s, wait).key, "hiddenTask");
@@ -190,7 +192,7 @@ test("UI01 outlook uses inclusive calendar days and live tasks without numeric p
 test("UX04 overview lists every matching goal once", () => {
   const source = overviewBoard();
   const { counts, cards } = overviewPlan(source, "active");
-  assert.equal(counts.active, 4);
+  assert.deepEqual(counts, { active: 4, paused: 0, completed: 0 });
   assert.equal("focus" in overviewPlan(source, "active"), false);
   assert.deepEqual(cards.map(c => c.goal.id), ["e", "c", "d", "a"]);
   assert.equal("steps" in overviewPlan(source, "active"), false);
@@ -206,11 +208,13 @@ test("UX04 overview keeps incomplete scores and splits goals by status", () => {
   source.incomplete.add("c");
   assert.equal(active().cards.find(c => c.goal.id === "c").score.state, "incomplete");
   source.incomplete.clear();
-  for (const status of ["paused", "completed", "archived"]) {
-    source.goals[1] = { ...goal("c"), ...(status === "archived" ? { archivedAt: now } : { status }) };
-    const other = overviewPlan(source, status);
-    assert.equal(other.counts.active, 3);
+  for (const g of [transition(goal("c"), "pause", now), completed(goal("c"))]) {
+    source.goals[1] = g;
+    const other = overviewPlan(source, g.status);
+    assert.deepEqual(other.counts, { active: 3, paused: 0, completed: 0, [g.status]: 1 });
     assert.deepEqual(other.cards.map(c => c.goal.id), ["c"]);
+    assert.equal(other.cards[0].score.percent, g.status === "completed" ? 100 : 0);
+    assert.deepEqual(active().cards.map(c => c.goal.id), ["e", "d", "a"]);
   }
 });
 

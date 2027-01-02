@@ -48,7 +48,7 @@ function draw() {
     return;
   }
   const { link, goal, score } = current;
-  const state = goal.archivedAt !== null ? t.archived : t[goal.status];
+  const state = t[goal.status];
   const progress = scoreText(t, score);
   const name = el("span", "detail-goal", goal.name);
   name.title = goal.name;

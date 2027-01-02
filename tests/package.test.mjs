@@ -35,7 +35,7 @@ const waitScore = (frame, text) => waitText(frame, ".detail-hero .percentage", t
 
 async function click(frame, id) {
   const target = frame.locator(`#${id}`);
-  if (["edit", "pause", "archive", "remove", "reopen", "focus-card", "restore", "resume",
+  if (["edit", "pause", "remove", "reopen", "focus-card", "resume",
     "createTask", "linkTask"].includes(id)) {
     const trigger = await target.evaluate(node => node.closest("[hidden] [role=menu]")?.getAttribute("aria-labelledby"));
     if (trigger) await frame.locator(`#${trigger}`).click();
@@ -171,6 +171,7 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   }
   for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
     assert.doesNotMatch(text, /累计数量|更新数值|重复打卡|拆分子目标|稍后设置|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/);
+    assert.doesNotMatch(text, /没有归档的目标|归档摘要|还原后将回到归档前|还原已归档的目标|No archived goals|Archive snapshot|Restoring returns this goal|restore an archived goal/i);
   }
   for (const [path, bytes] of Object.entries(files)) {
     if (manifest.screenshots.includes(path) || ["README.md", "README.en.md"].includes(path)) continue;
@@ -278,6 +279,8 @@ test("new and edit goal forms persist only the current goal fields", async t => 
   assert.equal(await edit.inputValue("#description"), "每周五");
   await edit.fill("#name", longName);
   await edit.fill("#description", "改后的说明");
+  // Let the newly mounted editor finish sliding in before the pointer click.
+  await edit.locator("#editor").evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)));
   await saveForm(host, edit);
   assert.equal(await host.frame.innerText("h1"), longName);
   assert.equal(await host.frame.textContent(".notes p"), "改后的说明");
@@ -1019,7 +1022,7 @@ test("interrupted task creation resumes with one direct link and no second nativ
   assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [[op]]);
 });
 
-test("link, complete, archive and reopen a task goal with a compact frozen snapshot", async t => {
+test("link, complete, reopen, pause and resume a task goal with a compact frozen snapshot", async t => {
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal, "link:a": link("a") });
   await native(host.frame, [task("a")]);
@@ -1028,10 +1031,13 @@ test("link, complete, archive and reopen a task goal with a compact frozen snaps
   await waitScore(host.frame, "0%");
   await native(host.frame, [task("a", "done")]);
   await waitScore(host.frame, "100%");
+  await act(host.frame, "complete");
+  assert.equal(await writes(host.frame), 0);
   await act(host.frame, "complete", true);
   const stored = await snapshot(host.frame);
   const done = stored["goal:g"];
   assert.equal(done.status, "completed");
+  assert.equal(done.archivedAt, null);
   assert.deepEqual(done.summary, { at: done.updatedAt, current: 1, total: 1 });
   assert.deepEqual(stored, { "goal:g": done, "link:a": link("a") });
   await native(host.frame, [task("a")]);
@@ -1040,19 +1046,28 @@ test("link, complete, archive and reopen a task goal with a compact frozen snaps
   assert.equal(await host.frame.locator("#linked-tasks .task-tools").count(), 0);
   assert.equal(await host.frame.locator("#manage-link-a").isVisible(), true);
   await waitScore(host.frame, "100%");
-  await act(host.frame, "archive");
-  assert.equal((await snapshot(host.frame))["goal:g"].archivedAt !== null, true);
-  await act(host.frame, "restore");
-  assert.equal((await snapshot(host.frame))["goal:g"].status, "completed");
+  await click(host.frame, "more");
+  assert.deepEqual(await host.frame.locator("#more-menu button").allInnerTexts(), ["重开目标", "删除目标"]);
+  await act(host.frame, "reopen");
+  assert.deepEqual(await snapshot(host.frame), stored);
+  assert.equal(await writes(host.frame), 1);
   await act(host.frame, "reopen", true);
-  assert.equal((await snapshot(host.frame))["goal:g"].summary, null);
-  await waitScore(host.frame, "0%");
-  await act(host.frame, "archive");
-  const archived = (await snapshot(host.frame))["goal:g"];
-  assert.notEqual(archived.archivedAt, null);
-  assert.deepEqual(archived.summary, { at: archived.archivedAt, current: 0, total: 1 });
-  await act(host.frame, "restore");
-  assert.equal((await snapshot(host.frame))["goal:g"].archivedAt, null);
+  const reopened = (await snapshot(host.frame))["goal:g"];
+  assert.deepEqual(reopened, { ...normal, updatedAt: reopened.updatedAt });
+  assert.equal(await host.frame.innerText(".detail-hero .percentage"), "0%");
+  await act(host.frame, "pause");
+  const paused = (await snapshot(host.frame))["goal:g"];
+  assert.deepEqual(paused, { ...normal, status: "paused", updatedAt: paused.updatedAt });
+  assert.equal(await host.frame.isDisabled("#check-a"), true);
+  await native(host.frame, [task("a", "done")]);
+  await waitScore(host.frame, "100%");
+  assert.equal(await host.frame.locator("#snapshot, #complete").count(), 0);
+  assert.deepEqual(await host.frame.locator("#more-menu button").evaluateAll(nodes => nodes.map(n => n.id)), ["edit", "remove"]);
+  assert.equal(await host.frame.isVisible(".detail-action #resume"), true);
+  await act(host.frame, "resume");
+  await host.frame.waitForSelector("#complete");
+  const resumed = await snapshot(host.frame);
+  assert.deepEqual(resumed, { "goal:g": { ...normal, updatedAt: resumed["goal:g"].updatedAt }, "link:a": link("a") });
 });
 
 test("task progress follows current authorized status, handles deletion and scope recovery without writes", async t => {
@@ -1221,7 +1236,7 @@ test("goal card hold opens the detail menu without navigating, even after a touc
   const menu = frame.locator(".overview #more-menu");
   await menu.waitFor();
   await touch("touchEnd");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["编辑", "暂停", "归档", "删除目标"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["编辑", "暂停", "删除目标"]);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-g9");
   assert.equal(await focus(frame), "edit");
   const bounds = await menu.boundingBox();
@@ -1245,8 +1260,8 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   const second = { ...normal, id: "h", name: "Second goal", start: "2027-01-01" };
   const others = Object.fromEntries(Array.from({ length: 12 }, (_, i) =>
     [`goal:a${i}`, { ...normal, id: `a${i}`, name: `Goal ${i}` }]));
-  await seed(frame, { ...others, "goal:g": normal, "goal:h": second, "link:a": link("a") });
-  await native(frame, [task("a", "done")]);
+  await seed(frame, { ...others, "goal:g": normal, "goal:h": second, "link:a": link("a"), "link:b": { ...link("b"), goalId: "h" } });
+  await native(frame, [task("a", "done"), task("b", "done")]);
   await frame.waitForSelector("#confirm-g");
   const card = frame.locator("#goal-h");
   const menu = frame.locator(".overview #more-menu");
@@ -1256,7 +1271,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await page.mouse.down();
   await menu.waitFor();
   await page.mouse.up();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Archive", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Delete goal"]);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
   assert.equal(await frame.locator("#edit").count(), 1);
   await page.mouse.click(2, 2);
@@ -1272,7 +1287,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await card.locator(".goal-name").click({ button: "right" });
   assert.equal(await frame.evaluate(() => window.nativeMenuPrevented), true);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Archive", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Delete goal"]);
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
   const form = await open(host, "edit");
   assert.equal(await form.inputValue("#name"), "Second goal");
@@ -1288,20 +1303,31 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   assert.equal(await focus(frame), "goal-a0");
   await frame.locator('#goal-filter button[data-value="paused"]').click();
   await show();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Archive", "Delete goal"]);
-  await act(frame, "archive");
-  const archived = (await snapshot(frame))["goal:h"];
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Resume", "Delete goal"]);
+  assert.equal(await frame.locator("#confirm-h").count(), 0);
+  await act(frame, "resume");
+  assert.equal((await snapshot(frame))["goal:h"].status, "active");
+  assert.equal(await card.count(), 0);
   assert.equal(await focus(frame), "goal-filter");
-  assert.notEqual(archived.archivedAt, null);
-  assert.equal(archived.summary.at, archived.archivedAt);
-  await frame.locator('#goal-filter button[data-value="archived"]').click();
+  await frame.locator('#goal-filter button[data-value="active"]').click();
+  await waitText(frame, "#goal-h", "Revised goal");
+  await act(frame, "confirm-h", true);
+  const completed = await snapshot(frame);
+  assert.equal(completed["goal:h"].status, "completed");
+  assert.equal(completed["goal:h"].archivedAt, null);
+  assert.deepEqual(completed["goal:h"].summary, { at: completed["goal:h"].updatedAt, current: 1, total: 1 });
+  await frame.locator('#goal-filter button[data-value="completed"]').click();
   await show();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Reopen goal", "Delete goal"]);
+  const beforeDelete = await writes(frame);
   await act(frame, "remove");
-  assert.deepEqual((await snapshot(frame))["goal:h"], archived);
+  assert.deepEqual(await snapshot(frame), completed);
+  assert.equal(await writes(frame), beforeDelete);
+  assert.equal(await focus(frame), "goal-h");
   await show();
   await act(frame, "remove", true);
   assert.deepEqual(await snapshot(frame), { ...others, "goal:g": normal, "link:a": link("a") });
+  assert.equal(await focus(frame), "goal-filter");
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
   await frame.locator('#goal-filter button[data-value="active"]').click();
   await native(frame, [], true);
@@ -1312,6 +1338,13 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   assert.equal(await focus(frame), "goal-g");
   await click(frame, "goal-g");
   assert.equal(await frame.innerText(".detail h1"), normal.name);
+  await act(frame, "pause");
+  await frame.waitForSelector(".detail-action #retry");
+  await click(frame, "more");
+  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["Edit", "Resume", "Delete goal"]);
+  await act(frame, "resume");
+  assert.equal((await snapshot(frame))["goal:g"].status, "active");
+  assert.equal(await frame.locator("#complete").count(), 0);
 });
 
 test("overview and detail use host back for menus and focus on wide and narrow screens", async t => {
@@ -1327,9 +1360,9 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     const seg = frame.locator("#goal-filter");
     assert.equal(await seg.evaluate(node => node.tagName), "NT-SEGMENTED");
     assert.equal(await seg.evaluate(node => node.getAttribute("value")), "active");
-    const full = language === "zh" ? ["进行中", "已暂停", "已完成", "已归档"] : ["Active", "Paused", "Completed", "Archived"];
+    const full = language === "zh" ? ["进行中", "已暂停", "已完成"] : ["Active", "Paused", "Completed"];
     assert.deepEqual(await seg.locator("option").evaluateAll(options => options.map(o => o.title)), full);
-    assert.deepEqual(await seg.locator("button").allInnerTexts(), width === 320 ? ["进行", "暂停", "完成", "归档"] : full);
+    assert.deepEqual(await seg.locator("button").allInnerTexts(), full);
     await frame.evaluate(() => { window.__seg = document.querySelector("#goal-filter"); });
     const paused = seg.locator('button[data-value="paused"]');
     await paused.focus();
@@ -1347,6 +1380,8 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await click(frame, "more");
     assert.ok(await frame.isVisible("#more-menu #edit"));
+    assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), language === "zh" ?
+      ["编辑", "暂停", "删除目标"] : ["Edit", "Pause", "Delete goal"]);
     const menu = await frame.locator("#more-menu").evaluate(node => {
       for (const animation of node.getAnimations()) animation.finish();
       const css = getComputedStyle(node);
@@ -1382,6 +1417,10 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     assert.equal(await focus(frame), "goal-g");
     assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
   }
+  await host.page.setViewportSize({ width: 256, height: 568 });
+  await frame.waitForFunction(() => document.querySelector("#goal-filter option")?.textContent === "进行");
+  assert.deepEqual(await frame.locator("#goal-filter button").allInnerTexts(), ["进行", "暂停", "完成"]);
+  assert.deepEqual(await frame.locator("#goal-filter option").evaluateAll(options => options.map(o => o.title)), ["进行中", "已暂停", "已完成"]);
   assert.equal(await writes(frame), 0);
 });
 
@@ -1911,6 +1950,9 @@ test("overview matches Countdown's top bar without scaling the native tabs", asy
       await frame.waitForFunction(w => innerWidth === w, width);
       for (const language of ["zh", "en"]) {
         await frame.evaluate(context => mockNt.setContext(context), { language, layout: width > 600 ? "wide" : "narrow" });
+        if (width === 320 && language === "zh") {
+          assert.deepEqual(await frame.locator("#goal-filter button").allInnerTexts(), ["进行中", "已暂停", "已完成"]);
+        }
         const metrics = await frame.locator("#goal-filter").evaluate(seg => {
           const bar = seg.closest(".overview-bar").getBoundingClientRect();
           const tabs = seg.getBoundingClientRect();
@@ -2203,8 +2245,9 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   const { frame } = host;
   await host.page.clock.setFixedTime(new Date("2028-03-01T05:30:00Z"));
   const summary = { at: 100, current: 8, total: 8 };
+  // Legacy archives: only a confirmed completion keeps its snapshot, even at 100%.
   const records = { "goal:g": normal, "goal:p": { ...normal, name: "练琴", id: "p", status: "paused" },
-    "goal:c": { ...normal, name: "旅行", id: "c", status: "completed", summary },
+    "goal:c": { ...normal, name: "旅行", id: "c", status: "completed", archivedAt: 120, updatedAt: 120, summary },
     "goal:r": { ...normal, name: "跑步", id: "r", archivedAt: 100, summary } };
   const rows = ["g", "p", "c", "r"].map((id, i) => {
     records[`link:${id}`] = { ...link(id), goalId: id };
@@ -2224,7 +2267,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.deepEqual(menu, { at: "history-goal", value: ":all", options: [
     { value: ":all", label: "全部目标" }, { value: "c", label: "旅行 · 已完成" },
     { value: "g", label: "阅读计划 · 进行中" }, { value: "p", label: "练琴 · 已暂停" },
-    { value: "r", label: "跑步 · 已归档" },
+    { value: "r", label: "跑步 · 已暂停" },
   ] });
   await waitText(frame, ".history-value", "3 项");
   await chooseRange(frame, 7);
@@ -2253,7 +2296,10 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   await click(frame, "history-show-all");
   assert.equal(await historyRange(frame, "all").getAttribute("aria-pressed"), "true");
   assert.match(await frame.innerText(".history-value"), /1 项/);
+  assert.doesNotMatch(await frame.innerText("#history-info"), /冻结/);
+  await chooseGoal(frame, "c");
   assert.match(await frame.innerText("#history-info"), /冻结/);
+  assert.deepEqual(await snapshot(frame), records);
   await chooseGoal(frame, ":all");
   assert.match(await frame.innerText(".history-value"), /4 项/);
   assert.equal(await frame.getAttribute("#history-more", "aria-expanded"), "false");
@@ -3348,8 +3394,10 @@ test("link dialog directs users without goals to the localized plugin entry", as
   await native(host.frame, [task("a")]);
   const form = await host.openMenu("a");
   await waitText(form, "#link-notice", `请前往「${manifest.name.zh}」`);
+  assert.equal(await form.innerText("#link-notice"), `没有可关联的目标。请前往「${manifest.name.zh}」新建目标或重开已完成的目标。`);
   await form.evaluate(() => mockNt.setContext({ language: "en" }));
   await waitText(form, "#link-notice", `In ${manifest.name.en},`);
+  assert.equal(await form.innerText("#link-notice"), `No goals available. In ${manifest.name.en}, create a goal or reopen a completed goal.`);
   assert.equal(await writes(host.frame), 0);
 });
 

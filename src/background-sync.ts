@@ -22,7 +22,7 @@ export async function writeTaskBadge(nt: Pick<Nt, "badges">, taskId: string, nam
 
 function targets(goals: Goal[], links: Iterable<Link>) {
   const names = new Map<string, string>();
-  for (const goal of goals) if (goal.archivedAt === null) names.set(goal.id, shortGoalName(goal.name));
+  for (const goal of goals) names.set(goal.id, shortGoalName(goal.name));
   const wanted = new Map<string, string>();
   for (const link of links) {
     const name = names.get(link.goalId);

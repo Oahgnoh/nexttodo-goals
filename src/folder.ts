@@ -8,7 +8,6 @@ type Source = References & { goals: Goal[] };
 export function folderGoals(folder: string | undefined, board?: Source) {
   if (!folder || !board) return [];
   return board.goals.flatMap(goal => {
-    if (goal.archivedAt !== null) return [];
     let count = 0;
     for (const link of board.byGoal.get(goal.id) ?? []) {
       if (board.tasks.get(link.taskId)?.folderId === folder) count++;

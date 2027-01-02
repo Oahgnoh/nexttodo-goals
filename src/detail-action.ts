@@ -12,7 +12,6 @@ export function detailDestination(item: string) {
 export function detailAction(goal: Goal, score: Score, state: { recovering: boolean; restricted: boolean }) {
   if (state.recovering) return "recover";
   if (state.restricted || score.state === "incomplete") return "retry";
-  if (goal.archivedAt !== null) return "restore";
   if (goal.status === "completed") return "viewSummary";
   if (goal.status === "paused") return "resume";
   if (score.achieved) return "complete";

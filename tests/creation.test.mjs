@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGoal, goalStore, transition } from "../src/goals.ts";
+import { completeGoal, createGoal, goalStore } from "../src/goals.ts";
 import { resolveCreate, taskCreation, writableFolder } from "../src/creation.ts";
 import { samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
 const goal = createGoal("g", { name: "阅读", icon: null, color: null, description: "", start: null, due: null }, now);
+const completed = completeGoal(goal, now + 1, { tasks: [{ id: "previous", status: "done" }] });
 const root = { id: "root", parent_id: null, name: "parent" };
 const folder = { id: "chosen", parent_id: root.id, name: "private folder" };
 const draft = { goalId: "g", role: "count", folderId: folder.id, title: " private title ", start: "2028-02-28", due: "2028-02-29" };
@@ -110,7 +111,7 @@ test("S05 reject invalid destinations, changed access and a failed or unacknowle
     await assert.rejects(creation.submit({ ...draft, ...patch }));
     assert.deepEqual(events, []);
   }
-  for (const problem of ["archive", "removed", "denied", "quota", "lost"]) {
+  for (const problem of ["completed", "removed", "denied", "quota", "lost"]) {
     const { storage, creation, records, attempts, data } = fixture();
     const { set } = storage;
     storage.set = async (key, value) => {
@@ -118,7 +119,7 @@ test("S05 reject invalid destinations, changed access and a failed or unacknowle
       await set(key, value);
       if (problem === "lost") throw error("failed");
       if (problem === "denied") data.folders = [];
-      if (problem === "archive") records.set("goal:g", transition(goal, "archive", now + 1));
+      if (problem === "completed") records.set("goal:g", completed);
       if (problem === "removed") records.delete("goal:g");
     };
     await assert.rejects(creation.submit(draft));
@@ -166,7 +167,8 @@ test("S05 link or checkpoint failure survives restart; lost replies and cleanup 
       const [item] = (await store.list()).creates;
       assert.doesNotMatch(JSON.stringify(item), /private|2028-02-29/);
       await assert.rejects(store.remove(goal), { code: "unfinished" });
-      await assert.rejects(store.save(transition(goal, "archive", now + 1), goal), { code: "unfinished" });
+      await assert.rejects(store.save(completed, goal), { code: "unfinished" });
+      assert.deepEqual(records.get("goal:g"), goal);
       storage.set = set;
       storage.remove = remove;
       data.tasks[0].title = "renamed after commit";

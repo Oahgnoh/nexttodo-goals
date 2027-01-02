@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { completeGoal, createGoal, goalStore, progressOf, reopenGoal, transition } from "../src/goals.ts";
+import { completeGoal, createGoal, goalStore, progressOf, reopenGoal } from "../src/goals.ts";
 import { groupLinks, inputsFor, moveLink, orderedLinks, samePosition, taskView } from "../src/links.ts";
 
 const now = 1_795_000_000_000;
 const goal = id => createGoal(id, { name: id, description: "", icon: null, color: null, due: null, start: null }, now);
 const book = goal("book"), review = goal("review");
+const completed = completeGoal(book, now + 2, { tasks: [{ id: "a", status: "done" }] });
 const link = (taskId, goalId = "book", role = "count") =>
   ({ version: 2, taskId, goalId, role, linkedAt: now + 1 });
 const task = (id, status = "ready", folder_id = "inbox", due = null) =>
@@ -106,7 +107,7 @@ test("linked task order refuses stale, malformed, foreign or frozen positions wi
   await assert.rejects(store.saveOrder("book", [a, b]), conflict);
   await assert.rejects(store.saveOrder("book", [a, a], prior), { code: "invalid" });
   await assert.rejects(store.saveOrder("review", [a, b]), { code: "invalid" });
-  data.set("goal:book", transition(book, "archive", now + 2));
+  data.set("goal:book", completed);
   await assert.rejects(store.saveOrder("book", [a, b], prior), conflict);
   data.set("goal:book", book);
   data.set("link:b", link("b", "review"));
@@ -128,7 +129,7 @@ test("validate live permission, task type, owner and exact schema before writing
   for (const patch of [{ title: "private" }, { version: 9 }, { linkedAt: NaN }, { role: "other" }, { taskId: "" }, { goalId: "a:b" }]) {
     await assert.rejects(store.saveLink({ ...link("a"), ...patch }), { code: "invalid" });
   }
-  data.set("goal:book", transition(book, "archive", now + 2));
+  data.set("goal:book", completed);
   for (const role of ["count", "action"]) {
     await assert.rejects(store.saveLink(link("a", "missing", role)), conflict);
     await assert.rejects(store.saveLink(link("a", "book", role)), conflict);

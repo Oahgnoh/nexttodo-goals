@@ -2,7 +2,7 @@ import { completeGoal, reopenGoal, same, transition, viewOf, type Goal, type Tra
 import { goalAccent } from "./accent";
 import { colorRoles } from "./task-color";
 import type { Score } from "./progress";
-import { category, matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
+import { matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
 import { boardReader, connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
@@ -15,7 +15,7 @@ import { taskFilters, taskList, taskFeedback, type TaskFilter } from "./task-lis
 import { canCheck, taskUpdate } from "./task-check";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
-import { narrowEnglishStatus, strings, type TextKey } from "./strings";
+import { strings, type TextKey } from "./strings";
 import "./style.css";
 import "./regular-tile.css";
 import "./goal-detail.css";
@@ -229,8 +229,7 @@ function tileDue(value: string) {
 function tileNotice({ goal, score }: OverviewCard) {
   if (score.state === "incomplete") return; // Already displayed instead of the amount.
   if (board.creates.some(item => item.link.goalId === goal.id)) return { tone: "warn", symbol: "rotate-ccw", text: t.unfinished };
-  if (goal.summary) return goal.status === "completed" ? { tone: "success", symbol: "check", text: t.completedOn } :
-    { tone: "muted", symbol: "folder", text: t.archivedOn };
+  if (goal.summary) return { tone: "success", symbol: "check", text: t.completedOn };
   if (goal.status === "paused") return { tone: "muted", symbol: "pause", text: t.paused };
   if (score.achieved) return { tone: "success", symbol: "check", text: t.readyPending, cls: "met" };
   const health = healthOf(goal, score, board);
@@ -321,16 +320,12 @@ function fitStatusFilter() {
   // status switch doesn't replace the host's buttons mid-animation.
   const room = bar.clientWidth - (bar.hasAttribute("data-searchable") ? 2 : 1) * 44; // 36px tool + 8px gap
   const en = nt.context.language === "en";
-  // Four equal tabs: each has 28px of padding, plus 4px around the group.
-  const short = room < (en ? 312 : 284);
-  const compact = nt.context.layout !== "wide" || room < 416;
+  // Three equal tabs: each has 28px of padding, plus 4px around the group.
+  // The full Chinese labels fit at 320px even with both tools visible.
+  const short = room < (en ? 240 : 214);
   for (const option of seg.querySelectorAll("option")) {
     const key = option.value as Filter;
-    let label = t[key];
-    if (en && room < 264) label = narrowEnglishStatus[key];
-    else if (short) label = t.compactStatus[key];
-    else if (en && key === "completed" && compact) label = t.compactStatus.completed;
-    else if (en && key === "archived" && room < 360) label = t.compactStatus.archived;
+    const label = short || (en && key === "completed" && room < 320) ? t.compactStatus[key] : t[key];
     if (option.textContent !== label) option.textContent = label;
   }
 }
@@ -476,7 +471,7 @@ function overview() {
     if (listTools) searchableList(scroll, cards, listTools);
     else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card))); scroll.append(list); }
     else if (!counts[filter]) {
-      const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
+      const empty = { active: t.noActive, paused: t.noPaused, completed: t.noCompleted };
       list = el("nt-empty", "", empty[filter]);
       scroll.append(list);
     }
@@ -574,7 +569,7 @@ async function checkTask(link: Link, task: TaskView, button: HTMLElement) {
   if (!button.isConnected || selected !== goalId) return;
   const goal = fresh.goals.find(g => g.id === goalId);
   const current = fresh.tasks.get(taskId);
-  if (!goal || goal.summary || goal.archivedAt !== null || goal.status !== "active" || !current ||
+  if (!goal || goal.status !== "active" || !current ||
       !same(fresh.links.get(taskId), link) || !same(current, task) || !canCheck(current)) {
     await refresh();
     await ui.toast(t.taskChanged);
@@ -620,7 +615,7 @@ function heroGlyph(goal: Goal, size: number) {
   return glyph;
 }
 
-function detailHero(goal: Goal, status: string, score: Score, suppress: boolean, more: HTMLElement) {
+function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLElement) {
   const hero = el("section", "detail-hero");
   const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 160));
   watermark.setAttribute("aria-hidden", "true");
@@ -628,7 +623,7 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   avatar.setAttribute("aria-hidden", "true");
   const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
-  const badges = el("div", "detail-hero-badges", el("span", "detail-hero-badge", status));
+  const badges = el("div", "detail-hero-badges", el("span", "detail-hero-badge", t[goal.status]));
   const heading = el("div", "detail-hero-title", title, badges);
   const top = el("div", "detail-hero-top", avatar, heading);
   const text = suppress ? t.incomplete : scoreText(t, score);
@@ -649,8 +644,7 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
     const dueDay = day(goal.due);
     if (nt.context.language === "en") extra.append(dueTag, dueDay);
     else extra.append(dueDay, dueTag);
-    const stillHeading = !goal.summary && goal.status !== "completed" && goal.archivedAt === null;
-    if (stillHeading) {
+    if (goal.status !== "completed") {
       const left = Math.round((Date.parse(goal.due + "T00:00Z") - Date.parse(board.clock.day + "T00:00Z")) / 86_400_000);
       const note = left > 0 ? t.daysLeft(left) : left === 0 ? t.todayDue : t.overdueBy(-left);
       extra.append(el("span", "detail-hero-left", note));
@@ -668,7 +662,6 @@ function locate(id: string) {
 }
 
 function goalActions({ goal, score }: OverviewCard, execute = run) {
-  const archived = goal.archivedAt !== null;
   const links = board.byGoal.get(goal.id) ?? [];
   const pending = board.creates.filter(p => p.link.goalId === goal.id);
   const recovering = pending.length > 0;
@@ -676,54 +669,36 @@ function goalActions({ goal, score }: OverviewCard, execute = run) {
   const restricted = invisible || board.incomplete.has(goal.id);
   const primary = detailAction(goal, score, { recovering, restricted });
   const blockedView = primary === "recover" || primary === "retry";
-  // Don't archive a score based on changed links or a stale task snapshot.
-  async function freeze() {
-    const fresh = await loadBoard();
-    if (!same(links, fresh.byGoal.get(goal.id) ?? []) || fresh.readError ||
-        !same(score, viewOf(goal, fresh))) {
-      throw Object.assign(new Error(), { code: "conflict" });
-    }
-    const inputs = inputsFor(goal.id, fresh);
-    const next = transition(goal, "archive", Date.now(), inputs);
-    await store.save(next, goal);
-    await refresh();
-  }
   function change(key: Transition, symbol: string, menu = true) {
     return (menu ? command : action)(key, symbol, () => void execute(async () => {
-      if (key === "archive" && !goal.summary) return freeze();
       await store.save(transition(goal, key, Date.now()), goal);
       await refresh();
     }));
   }
   const commands: HTMLElement[] = [];
   if (!goal.summary) commands.push(command("edit", "pencil", () => void execute(() => edit(goal))));
-  if (archived) {
-    if (blockedView) commands.push(change("restore", "rotate-ccw"));
-  } else {
-    if (goal.status === "active") commands.push(change("pause", "pause"));
-    if (goal.status === "paused" && blockedView) commands.push(change("resume", "play"));
-    if (goal.status === "completed") commands.push(command("reopen", "rotate-ccw", () => void execute(async () => {
-      if (!await ui.confirm(t.reopenPrompt)) return;
-      await store.save(reopenGoal(goal, Date.now()), goal);
-      summaryExpanded = false;
-      celebrateId = undefined;
-      await refresh();
-    })));
-    if (!blockedView) commands.push(change("archive", "flag"));
-  }
+  if (goal.status === "active") commands.push(change("pause", "pause"));
+  // Cards have no primary Resume button. Don't duplicate it on the detail page.
+  if (goal.status === "paused" && (!selected || blockedView)) commands.push(change("resume", "play"));
+  if (goal.status === "completed") commands.push(command("reopen", "rotate-ccw", () => void execute(async () => {
+    if (!await ui.confirm(t.reopenPrompt)) return;
+    await store.save(reopenGoal(goal, Date.now()), goal);
+    summaryExpanded = false;
+    celebrateId = undefined;
+    await refresh();
+  })));
   commands.push(command("remove", "trash-2", () => void execute(async () => {
     if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
     try { await store.remove(goal); }
     finally { await refresh(); }
   })));
-  return { archived, links, pending, invisible, primary, blockedView, change, commands };
+  return { links, pending, invisible, primary, blockedView, change, commands };
 }
 
 function details(goal: Goal) {
   const score = viewOf(goal, board);
-  const { archived, links, pending, invisible, primary, blockedView, change, commands } = goalActions({ goal, score });
+  const { links, pending, invisible, primary, blockedView, change, commands } = goalActions({ goal, score });
   const health = !blockedView ? healthOf(goal, score, board) : undefined;
-  const status = archived ? `${t.archived} · ${t[goal.status]}` : t[goal.status];
   const suppress = !goal.summary && blockedView;
   const more = el("button", "detail-hero-more") as HTMLButtonElement;
   more.id = "more";
@@ -735,7 +710,7 @@ function details(goal: Goal) {
   more.append(dots);
   const page = accentStyle(el("section", "detail"), goal);
   page.dataset.tone = suppress ? "error" : progressTone(goal, score, health && healthSummary(healthText, health)?.tone);
-  page.append(detailHero(goal, status, score, suppress, more));
+  page.append(detailHero(goal, score, suppress, more));
   const panel = el("section", "detail-card detail-action");
 
   const create = canCreate(goal) ? () => void run(() => newTask(goal.id)) : undefined;
@@ -756,7 +731,6 @@ function details(goal: Goal) {
       highlight(action("retry", "rotate-ccw", () => void refresh()));
       break;
     }
-    case "restore": highlight(change("restore", "rotate-ccw", false)); break;
     case "resume": highlight(change("resume", "play", false)); break;
     case "viewSummary": {
       const show = action(summaryExpanded ? "collapseSummary" : "viewSummary", "file-text", () => {
@@ -796,12 +770,11 @@ function details(goal: Goal) {
     const summary = el("div", "snapshot");
     summary.id = "snapshot";
     summary.tabIndex = -1;
-    if (goal.status === "completed" && (summaryExpanded || archived)) summary.append(memorialCard(goal, score));
-    else summary.append(goal.status === "completed" ? t.completedOn : t.archivedOn, " · ", stamp(goal.summary.at));
+    if (summaryExpanded) summary.append(memorialCard(goal, score));
+    else summary.append(t.completedOn, " · ", stamp(goal.summary.at));
     panel.append(summary);
   }
-  if (archived) panel.append(el("p", "muted", t.archiveNote));
-  if (!blockedView && !goal.summary && goal.status === "active" && !score.achieved) {
+  if (!blockedView && goal.status === "active" && !score.achieved) {
     if (!hasReadyTask(goal, board)) {
       const reason = blocked(goal, board, score);
       if (reason.key !== "notLinked") panel.append(el("p", "step-hint", reasonText(t, reason)));
@@ -830,7 +803,7 @@ function details(goal: Goal) {
         await refresh();
       }),
       checking: checking?.filter === taskFilter ? checking.taskId : undefined,
-      check: goal.summary || archived || goal.status !== "active" ? undefined :
+      check: goal.status !== "active" ? undefined :
         (link, task, button) => void run(() => checkTask(link, task, button)),
       filter: (key, focusId) => {
         if (key === taskFilter) return;
@@ -898,7 +871,7 @@ function openGoal(goal: Goal, section?: string) {
   summaryExpanded = false;
   taskFilter = defaultTaskFilter;
   selected = goal.id;
-  filter = category(goal);
+  filter = goal.status;
   enterPage();
   // Recovery and access warnings take precedence over a requested section.
   if (!section || main.querySelector(".alert, .recovery")) return;
@@ -918,8 +891,8 @@ function draw() {
   const focusId = document.activeElement?.id;
   const records = board?.goals;
   const active = records?.find((g) => g.id === selected);
-  if (active && filter !== category(active)) {
-    filter = category(active);
+  if (active && filter !== active.status) {
+    filter = active.status;
     listTools = undefined;
     listOffset = 0;
   }

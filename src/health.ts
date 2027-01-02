@@ -53,9 +53,9 @@ function idleGap(since: string, start: string | null, openDay: string) {
   if (idle >= 7) return { since, days: idle };
 }
 
-// No schedule judgment for frozen, complete or unverified goals.
+// No schedule judgment for paused, complete or unverified goals.
 export function healthOf(goal: Goal, score: Score, source: Source): Health | undefined {
-  if (goal.status !== "active" || goal.archivedAt !== null || score.achieved || score.ratio === null) return;
+  if (goal.status !== "active" || score.achieved || score.ratio === null) return;
   const { start, due } = goal;
   const today = source.clock.day;
   const phase = start && today < start ? "upcoming" : due && today > due ? "overdue" : "active";

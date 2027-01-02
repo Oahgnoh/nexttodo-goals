@@ -57,24 +57,22 @@ test("trim names and validate optional calendar days without timezone rollover",
   assert.throws(() => editGoal(first, { ...fields, due: "2026-02-30" }, 11), invalid);
 });
 
-test("edit only form fields and keep the prior state through archive/restore", () => {
+test("edit only form fields; only pause and resume can change the live state", () => {
   const paused = transition(first, "pause", 11);
+  assert.deepEqual(paused, { ...first, status: "paused", updatedAt: 11 });
   const name = "长中文目标".repeat(120);
   const changes = { name, description: "正文\n第二行", icon: "book", color: "#dDeeFF", start: null, due: "2026-10-10" };
   const edited = editGoal(paused, { ...second, ...changes, version: 9, archivedAt: 8, summary: { at: 8, current: 1, total: 1 } }, 12);
   assert.deepEqual(edited, { ...paused, ...changes, updatedAt: 12 });
   assert.equal(edited.status, "paused");
   assert.throws(() => transition(paused, "pause", 12), conflict);
-  for (const action of ["resume", "restore", "complete"]) assert.throws(() => transition(first, action, 12), conflict);
-  for (const goal of [edited, first]) {
-    const archived = transition(goal, "archive", 13);
-    assert.deepEqual(archived, { ...goal, archivedAt: 13, updatedAt: 13, summary: { at: 13, current: null, total: null } });
-    for (const action of ["archive", "pause", "resume"]) assert.throws(() => transition(archived, action, 14), conflict);
-    assert.throws(() => editGoal(archived, fields, 14), conflict);
-    assert.throws(() => completeGoal(archived, 14, achieved), conflict);
-    assert.deepEqual(transition(archived, "restore", 14), { ...goal, updatedAt: 14 });
+  assert.throws(() => transition(first, "resume", 12), conflict);
+  for (const goal of [first, edited, completeGoal(first, 13, achieved)]) {
+    for (const action of ["archive", "restore", "complete", "reopen", "unknown"]) {
+      assert.throws(() => transition(goal, action, 14), conflict);
+    }
   }
-  assert.equal(transition(edited, "resume", 15).status, "active");
+  assert.deepEqual(transition(edited, "resume", 15), { ...edited, status: "active", updatedAt: 15 });
 });
 
 test("only a fully achieved active goal can complete; preserve the snapshot until explicit reopen", () => {
@@ -89,25 +87,22 @@ test("only a fully achieved active goal can complete; preserve the snapshot unti
   assert.equal(progressOf(done, items).percent, 100);
   assert.throws(() => editGoal(done, fields, 13), conflict);
   assert.throws(() => transition(done, "pause", 13), conflict);
+  assert.throws(() => transition(done, "resume", 13), conflict);
   assert.throws(() => completeGoal(done, 13, achieved), conflict);
   assert.throws(() => reopenGoal(first, 13), conflict);
-  const archived = transition(done, "archive", 13);
-  assert.throws(() => reopenGoal(archived, 14), conflict);
-  const restored = transition(archived, "restore", 14);
-  assert.deepEqual(restored, { ...done, updatedAt: 14 });
-  const reopened = reopenGoal(restored, 15);
+  const reopened = reopenGoal(done, 15);
   assert.deepEqual(reopened, { ...first, updatedAt: 15 });
   assert.equal(progressOf(reopened, items).percent, 0);
-  const paused = transition(first, "pause", 16);
-  const saved = transition(paused, "archive", 17, inputs("done", "waiting"));
-  assert.equal(progressOf(saved).percent, 50);
-  assert.deepEqual(saved.summary, { at: 17, current: 1, total: 2 });
-  const live = transition(saved, "restore", 18);
-  assert.equal(live.status, "paused");
+  const paused = transition(reopened, "pause", 16);
+  assert.throws(() => reopenGoal(paused, 17), conflict);
+  assert.equal(paused.summary, null);
+  assert.equal(progressOf(paused, inputs("done", "waiting")).percent, 50);
+  const live = transition(paused, "resume", 18);
+  assert.deepEqual(live, { ...first, updatedAt: 18 });
   assert.equal(progressOf(live, items).percent, 0);
 });
 
-test("fixture-only scored data follows live, paused, confirmed, archived and reopened views", () => {
+test("fixture-only scored data follows live, paused, confirmed and reopened views", () => {
   const data = inputs("done", "waiting", "waiting", "ready");
   const [a, b, c, d] = data.tasks;
   const score = goal => progressOf(goal, data);
@@ -125,16 +120,15 @@ test("fixture-only scored data follows live, paused, confirmed, archived and reo
   c.status = "invisible";
   assert.equal(score(first).percent, null);
   assert.throws(finish, conflict);
-  assert.throws(() => transition(first, "archive", 16, data), conflict);
+  assert.equal(score(paused).state, "incomplete");
   c.status = d.status = "done";
   const done = finish();
   assert.doesNotMatch(JSON.stringify(done), /private|taskId/);
   assert.deepEqual(done.summary, { at: 18, current: 4, total: 4 });
   c.status = d.status = "waiting";
-  const archived = transition(done, "archive", 19, data);
-  assert.equal(archived.summary.at, 18);
-  assert.equal(score(archived).percent, 100);
-  const reopened = reopenGoal(transition(archived, "restore", 20), 21);
+  assert.equal(done.summary.at, 18);
+  assert.equal(score(done).percent, 100);
+  const reopened = reopenGoal(done, 21);
   assert.equal(score(reopened).percent, 50);
   a.status = "ready";
   assert.equal(score(reopened).percent, 25);
@@ -143,12 +137,13 @@ test("fixture-only scored data follows live, paused, confirmed, archived and reo
 test("freeze exact task totals and reject rounded or incomplete success", () => {
   const data = inputs(...Array(199).fill("done"), "waiting");
   assert.equal(progressOf(first, data).percent, 99);
-  const frozen = transition(first, "archive", 11, data);
-  assert.deepEqual(progressOf(frozen), progressOf(first, data));
+  assert.deepEqual(progressOf(transition(first, "pause", 11), data), progressOf(first, data));
   assert.throws(() => completeGoal(first, 12, data), conflict);
   data.tasks[199].status = "done";
   assert.throws(() => completeGoal(first, 12, { ...data, incomplete: true }), conflict);
   const done = completeGoal(first, 12, data);
+  assert.deepEqual(done.summary, { at: 12, current: 200, total: 200 });
+  assert.deepEqual(progressOf(done), progressOf(first, data));
   data.tasks.length = 1;
   assert.equal(progressOf(done, data).current, 200);
   assert.equal(progressOf(reopenGoal(done, 13), data).current, 1);
@@ -173,10 +168,94 @@ test("one key per goal, reload from storage, duplicate saves and isolated remova
   await assert.rejects(loaded.remove(next), { code: "not_found" });
 });
 
+test("read legacy v3 snapshots without writes; save or remove the normalized goal explicitly", async () => {
+  const confirmed = { at: 11, current: 2, total: 2 };
+  for (const [status, summary] of [
+    ["active", { at: 13, current: 1, total: 2 }],
+    ["paused", { at: 13, current: null, total: null }],
+    ["completed", confirmed],
+  ]) {
+    const base = { ...first, evenPace: true, updatedAt: 14 };
+    const legacy = { ...base, status, summary, archivedAt: 13 };
+    const expected = status === "completed" ? { ...base, status, summary: confirmed } : { ...base, status: "paused" };
+    const entries = [["goal:a", legacy], ["goal:b", second]];
+    const { store, writes, map } = memory(entries);
+    assert.equal(isGoal(legacy, "a"), false);
+    assert.deepEqual(await store.list(), { ...empty, goals: [expected, second], invalid: 0 });
+    const loaded = await store.get("a");
+    assert.deepEqual(loaded, expected);
+    assert.equal(isGoal(loaded, "a"), true);
+    assert.equal(progressOf(loaded, inputs("ready")).percent, status === "completed" ? 100 : 0);
+    await assert.rejects(store.save(legacy, loaded), invalid);
+    assert.deepEqual(writes, []);
+    assert.deepEqual([...map], entries);
+
+    const active = status === "completed" ? reopenGoal(loaded, 15) : transition(loaded, "resume", 15);
+    await store.save(active, loaded);
+    assert.deepEqual(map.get("goal:a"), { ...base, updatedAt: 15 });
+    assert.deepEqual(await store.get("a"), active);
+    await assert.rejects(store.remove(loaded), conflict);
+    assert.deepEqual(writes, ["legacy:a:13", "goal:a"]);
+    assert.deepEqual(map.get("legacy:a:13"), { version: 1, id: "a", archivedAt: 13, status, summary });
+    assert.deepEqual(await store.list(), { ...empty, goals: [active, second], invalid: 0 });
+    await store.remove(active);
+    assert.deepEqual([...map], [["goal:b", second]]);
+
+    const fresh = memory(entries);
+    await fresh.store.remove((await fresh.store.list()).goals[0]);
+    assert.deepEqual(fresh.writes, ["goal:a"]);
+    assert.deepEqual([...fresh.map], [["goal:b", second]]);
+  }
+});
+
+test("legacy snapshot backup survives a lost reply; never overwrite a conflicting backup or a concurrent edit", async () => {
+  const legacy = { ...first, archivedAt: 13, updatedAt: 13, summary: { at: 13, current: 2, total: 2 } };
+  const entries = [["goal:a", legacy], ["link:t", action]];
+  const { store, map, writes, storage } = memory(entries);
+  const loaded = await store.get("a");
+  assert.equal(loaded.status, "paused");
+  const next = editGoal(loaded, { ...fields, name: "新名称" }, 14);
+  const { set } = storage;
+  storage.set = async (...args) => { await set(...args); throw new Error("lost reply"); };
+  await assert.rejects(store.save(next, loaded), /lost reply/);
+  assert.deepEqual(map.get("goal:a"), legacy);
+  storage.set = set;
+  await goalStore(storage).save(next, loaded);
+  assert.deepEqual(writes, ["legacy:a:13", "goal:a"]);
+  assert.deepEqual(map.get("link:t"), action);
+  assert.equal(progressOf(await store.get("a"), inputs("ready")).percent, 0);
+
+  const changed = memory(entries);
+  const write = changed.storage.set;
+  changed.storage.set = async (...args) => {
+    await write(...args);
+    changed.map.set("goal:a", { ...legacy, summary: { ...legacy.summary, current: 1 } });
+  };
+  await assert.rejects(changed.store.save(next, loaded), conflict);
+  await assert.rejects(changed.store.save(next, loaded), conflict);
+  assert.deepEqual(changed.writes, ["legacy:a:13"]);
+  assert.equal(changed.map.get("legacy:a:13").summary.current, 2);
+  assert.equal(changed.map.get("goal:a").summary.current, 1);
+  const backup = changed.map.get("legacy:a:13");
+  for (const patch of [{ version: 2 }, { extra: true }, { id: "b" }, { archivedAt: 15 }, { summary: null }]) {
+    changed.map.set("legacy:a:13", { ...backup, ...patch });
+    await assert.rejects(changed.store.remove(loaded), conflict);
+  }
+  assert.deepEqual(changed.writes, ["legacy:a:13"]);
+});
+
 test("bad records and unknown versions are counted but never modified", async () => {
+  const legacy = { archivedAt: 12, updatedAt: 13, summary: { at: 12, current: 1, total: 2 } };
   const bad = [false, [], {}, { id: "different" }, { version: 0 }, { version: 9 }, { name: " " }, { status: "unknown" },
     { color: "#fff" }, { icon: "unknown" }, { description: 4 }, { extra: true }, { due: "2027-02-29" }, { updatedAt: 5 },
     { archivedAt: "yesterday" }, { status: "completed" }, { summary: { at: 10, current: 1, total: 1 } },
+    { ...legacy, status: "unknown" }, { ...legacy, status: "completed" }, { ...legacy, version: 4 },
+    { ...legacy, archivedAt: 9 }, { ...legacy, archivedAt: 14 }, { ...legacy, summary: null },
+    { ...legacy, status: "paused", summary: { ...legacy.summary, at: 11 } },
+    { ...legacy, status: "completed", summary: { at: 13, current: 2, total: 2 } },
+    ...[{ extra: true }, { current: null }, { total: null }, { current: 3 }, { current: -1 }, { current: 0.5 },
+      { total: 1.5 }, { current: Infinity }, { total: NaN }, { current: 0, total: 0 },
+      { current: 0, total: Number.MAX_SAFE_INTEGER + 1 }].map(patch => ({ ...legacy, summary: { ...legacy.summary, ...patch } })),
     { evenPace: "yes" }, { deleting: true }, { createdAt: -1 }, { updatedAt: Infinity }];
   const entries = bad.map((record, i) => [`goal:${i}`, record && !Array.isArray(record) && Object.keys(record).length
     ? { ...first, id: String(i), ...record } : record]);
@@ -210,7 +289,7 @@ test("same-millisecond edits and stale deletes do not overwrite newer data", asy
   assert.equal(map.get("goal:a").status, "paused");
 });
 
-test("persist only the frozen counts through completion, reopen and archive", async () => {
+test("persist only the frozen counts on completion; reopening and pausing keep progress live", async () => {
   const { store, storage, map } = memory([["goal:a", first], ["link:t", action], ["focus:card", focus]]);
   const done = completeGoal(first, 11, achieved);
   await store.save(done, first);
@@ -220,10 +299,10 @@ test("persist only the frozen counts through completion, reopen and archive", as
   const active = reopenGoal(loaded, 12);
   await store.save(active, loaded);
   assert.equal(progressOf(await store.get("a")).state, "unset");
-  const frozen = transition(active, "archive", 13);
-  await store.save(frozen, active);
-  assert.equal(progressOf(await store.get("a"), achieved).state, "unset");
-  assert.deepEqual([...map], [["goal:a", frozen], ["link:t", action], ["focus:card", focus]]);
+  const paused = transition(active, "pause", 13);
+  await store.save(paused, active);
+  assert.equal(progressOf(await store.get("a"), achieved).percent, 100);
+  assert.deepEqual([...map], [["goal:a", { ...first, status: "paused", updatedAt: 13 }], ["link:t", action], ["focus:card", focus]]);
 });
 
 test("reject malformed writes and stale edits when the stored goal has changed or disappeared", async () => {
@@ -245,9 +324,10 @@ test("UX01 guard confirmation against interrupted task creation and malformed or
     const { store, map, writes } = memory([["goal:a", first]]);
     map.set("create:op", { ...journal, step });
     await assert.rejects(store.save(completeGoal(first, 11, achieved), first), { code: "unfinished" });
-    await assert.rejects(store.save(transition(first, "archive", 11), first), { code: "unfinished" });
     await assert.rejects(store.remove(first), { code: "unfinished" });
     assert.deepEqual(writes, []);
+    assert.deepEqual(map.get("goal:a"), first);
+    assert.deepEqual(map.get("create:op"), { ...journal, step });
   }
   for (const patch of [{ version: 9 }, { taskId: "other" }, { taskId: "" }, { role: "unknown" }, { linkedAt: -1 }]) {
     const { store, writes } = memory([["goal:a", first], ["link:t", { ...action, ...patch }]]);
@@ -304,18 +384,15 @@ test("UX01 read errors fail closed, throttled edits retry and lost replies never
 
 test("validate frozen counts, confirmation state and snapshot dates", () => {
   const done = completeGoal(first, 12, achieved);
-  const archived = transition(first, "archive", 12, inputs("ready"));
-  for (const goal of [done, archived]) {
-    assert.equal(isGoal(goal, "a"), true);
-    for (const patch of [{ at: 0 }, { at: 13 }, { extra: true }, { current: null }, { total: null },
-      { current: Infinity }, { total: NaN }, { current: 2 }, { current: -1 }, { current: 0.5 }, { total: 1.5 },
-      { current: 0, total: 0 }, { current: Number.MAX_SAFE_INTEGER + 1, total: Number.MAX_SAFE_INTEGER + 1 }]) {
-      assert.equal(isGoal({ ...goal, summary: { ...goal.summary, ...patch } }, "a"), false);
-    }
+  assert.equal(isGoal(done, "a"), true);
+  for (const patch of [{ at: 0 }, { at: 13 }, { extra: true }, { current: null }, { total: null },
+    { current: Infinity }, { total: NaN }, { current: 2 }, { current: -1 }, { current: 0.5 }, { total: 1.5 },
+    { current: 0 }, { current: 0, total: 0 }, { current: null, total: null },
+    { current: Number.MAX_SAFE_INTEGER + 1, total: Number.MAX_SAFE_INTEGER + 1 }]) {
+    assert.equal(isGoal({ ...done, summary: { ...done.summary, ...patch } }, "a"), false);
   }
-  assert.equal(isGoal({ ...done, summary: archived.summary }, "a"), false);
-  assert.equal(isGoal({ ...done, summary: { at: 12, current: null, total: null } }, "a"), false);
-  assert.equal(isGoal({ ...archived, summary: { ...archived.summary, at: 11 } }, "a"), false);
+  for (const status of ["active", "paused"]) assert.equal(isGoal({ ...done, status }, "a"), false);
+  assert.equal(isGoal({ ...done, summary: null }, "a"), false);
 });
 
 test("listing and deleting a goal neither read nor remove unrelated records", async () => {

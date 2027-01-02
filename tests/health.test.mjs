@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGoal, editGoal, isGoal, progressOf, transition } from "../src/goals.ts";
+import { completeGoal, createGoal, editGoal, isGoal, progressOf, reopenGoal, transition } from "../src/goals.ts";
 import { advice, healthOf } from "../src/health.ts";
 import { healthStrings, healthSummary } from "../src/health-view.ts";
 import { groupLinks, inputsFor, taskView } from "../src/links.ts";
@@ -84,7 +84,10 @@ test("S10 inclusive start and deadline, 3 vs 4 days, not started, overdue, same 
 });
 
 test("S10 quiet for paused, frozen, achieved, empty, incomplete and lost scopes", () => {
-  for (const action of ["pause", "archive"]) assert.equal(check(transition(even, action, at(today))), undefined);
+  assert.equal(check(transition(even, "pause", at(today))), undefined);
+  const completed = completeGoal(even, at(today), { tasks: counted(1, 1) });
+  assert.equal(check(completed), undefined);
+  assert.equal(check(reopenGoal(completed, at(today))).comparison.status, "behind");
   assert.equal(check(even, { tasks: [done("a")] }), undefined);
   for (const tasks of [[], [{ ...open, due: { repeat: {} } }]]) {
     assert.equal(check(even, { tasks }), undefined);

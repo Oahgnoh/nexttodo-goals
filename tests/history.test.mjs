@@ -53,10 +53,10 @@ test("S16 task sources sort by newest instant then ID, independent of snapshot o
   assert.deepEqual(days(board(rows.slice(1, 3))), [[today, 2]]);
 });
 
-test("S16 only this goal's links contribute; an archive never invents activity or percentages", () => {
+test("S16 only this goal's links contribute; a completion snapshot never invents activity or percentages", () => {
   const source = board([done("a"), done("b", "2028-02-29")], [link("a"), link("b", "count", "other")]);
   const trace = history(source);
-  const frozen = { ...goal, archivedAt: now, summary: { at: now, current: 98, total: 120 } };
+  const frozen = { ...goal, status: "completed", summary: { at: now, current: 120, total: 120 } };
   assert.deepEqual(dailyHistory(frozen, source), trace);
   assert.deepEqual(values(trace), [[today, 1]]);
   assert.deepEqual(values(dailyHistory({ ...goal, id: "other" }, source)), [["2028-02-29", 1]]);
@@ -67,7 +67,7 @@ test("S16 only this goal's links contribute; an archive never invents activity o
 test("all goals merge same-day tasks in time order across statuses, never snapshots or orphan links", () => {
   const summary = { at: now, current: 99, total: 99 };
   const goals = [goal, { ...goal, id: "p", status: "paused", name: "暂停" },
-    { ...goal, id: "c", status: "completed", summary }, { ...goal, id: "r", archivedAt: now, summary }];
+    { ...goal, id: "c", status: "completed", summary }, { ...goal, id: "r", status: "completed", summary }];
   const rows = [done("a"), done("b", today, "11:00"), done("c", "2028-02-29"), done("d", "2027-12-31"), done("orphan")];
   const source = board(rows, rows.map((task, i) => link(task.id, "count", goals[i]?.id ?? "missing")));
   const before = structuredClone(source);

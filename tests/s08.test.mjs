@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGoal, transition } from "../src/goals.ts";
+import { completeGoal, createGoal, reopenGoal } from "../src/goals.ts";
 import { createBackgroundSync, shortGoalName, taskBadge, writeTaskBadge } from "../src/background-sync.ts";
 
 const goal = (id, name) => createGoal(id, { name, description: "", icon: null, color: null, start: null, due: null }, 1);
@@ -75,10 +75,18 @@ test("S08 2,501 links: one read per owner, linear delta, no full native polling,
   await sync(false);
   assert.deepEqual(batches.at(-1), { t0: badge("改名目标") });
   t.mock.timers.tick(60_000); // Five background writes in the first minute.
-  records.set("goal:b", transition(records.get("goal:b"), "archive", 2));
+  const completed = completeGoal(records.get("goal:b"), 2, { tasks: [{ id: "t0", status: "done" }] });
+  records.set("goal:b", completed);
+  await sync(false);
+  assert.equal(batches.length, 5);
+  assert.deepEqual(own.get("t0"), badge("改名目标"));
+  records.set("goal:b", reopenGoal(completed, 3));
+  await sync(false);
+  assert.equal(batches.length, 5);
+  records.delete("link:t0");
   await sync(false);
   assert.deepEqual(batches.at(-1), { t0: null });
-  records.set("goal:b", transition(records.get("goal:b"), "restore", 3));
+  records.set("link:t0", link("t0", "b"));
   await sync(false);
   assert.deepEqual(batches.at(-1), { t0: badge("改名目标") });
   records.set("goal:b", { version: 3, id: "b", deleting: true });

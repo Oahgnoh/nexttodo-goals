@@ -75,12 +75,6 @@ dt { font-size: var(--body-size); font-weight: 500; }
 @media (max-width: 360px) {
   .filter-seg { font-size: var(--caption-size); }
 }
-@media (max-width: 331px) {
-  /* Fit four two-character tabs and both tools at 320px, keeping 44px touch targets. */
-  #goals[data-layout] .overview-bar { padding-inline: var(--space-1); }
-  .status-filter { gap: var(--space-1); }
-  .overview-tool + .overview-tool { margin-inline-start: var(--space-1); }
-}
 .overview .overview-tool {
   position: relative; flex: none; display: grid; place-items: center;
   width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0;

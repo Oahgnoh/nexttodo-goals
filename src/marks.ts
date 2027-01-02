@@ -11,7 +11,7 @@ function label(count: number): Mark {
 export function deadlines(goals: Goal[]) {
   const days = new Map<string, number>();
   for (const goal of goals) {
-    if (goal.archivedAt !== null || goal.status === "completed" || !goal.due) continue;
+    if (goal.status === "completed" || !goal.due) continue;
     days.set(goal.due, (days.get(goal.due) ?? 0) + 1);
   }
   // Stable selection at the host's per-plugin limit, independent of key order.

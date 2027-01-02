@@ -3,7 +3,7 @@ import test from "node:test";
 import { nextDay, shiftDay, validDay } from "../src/periods.ts";
 import { formatDayLabel } from "../src/date-label.ts";
 import { measure } from "../src/progress.ts";
-import { completeGoal, createGoal, editGoal, goalStore, isGoal, progressOf, transition } from "../src/goals.ts";
+import { completeGoal, createGoal, editGoal, goalStore, isGoal, progressOf, reopenGoal, transition } from "../src/goals.ts";
 import { inputsFor, groupLinks } from "../src/links.ts";
 import { actionClock } from "../src/task-state.ts";
 import { healthOf } from "../src/health.ts";
@@ -132,17 +132,17 @@ test("S11 activity never auto-completes a goal while any counted task is open", 
   assert.throws(() => completeGoal(goal, now, inputs), { code: "conflict" });
 });
 
-test("S11 archives retain only counts and time; restore and pause derive live task progress", () => {
+test("S11 completion retains only counts and time; reopen and pause derive live task progress", () => {
   const input = { tasks: [task("a"), task("b"), task("c")] };
-  const frozen = transition(goal, "archive", now, input);
+  const frozen = completeGoal(goal, now, input);
   assert.ok(isGoal(frozen, goal.id));
   assert.deepEqual(frozen.summary, { at: now, current: 3, total: 3 });
   assert.doesNotMatch(JSON.stringify(frozen), /completionDays|task_id|doneAt|again/);
   input.tasks[0].status = "waiting";
   assert.equal(progressOf(frozen, input).current, 3);
-  const restored = transition(frozen, "restore", now);
-  assert.equal(progressOf(restored, input).current, 2);
-  assert.equal(progressOf(transition(goal, "pause", now), input).current, 2);
+  const reopened = reopenGoal(frozen, now);
+  assert.equal(progressOf(reopened, input).current, 2);
+  assert.equal(progressOf(transition(reopened, "pause", now), input).current, 2);
 });
 
 test("S11 store accepts repeat links without counting them, and host repeat dates cannot trigger a stall", async () => {
