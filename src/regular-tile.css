@@ -1,92 +1,74 @@
-/* Split cards: a compact detail cover above the host's neutral surface. */
+/* Only ordinary cards. Keep each card at its own content height in a wide row. */
 .overview .grid { align-items: start; }
 .regular {
   display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
+  --crest-size: var(--control);
 }
 .regular > button {
-  grid-area: 1 / 1; --tile-pad: 18px; --confirm-size: 96px;
+  grid-area: 1 / 1;
+  --confirm-size: var(--control);
+  --confirm-space: 0px;
 }
-.regular .tile {
-  --hero-color: var(--goal-accent, var(--nt-primary));
-  --tile-accent: color-mix(in srgb, var(--hero-color) 72%, var(--nt-text));
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; width: 100%; min-width: 0;
-  text-align: start; padding: 0; border-radius: var(--radius-hero); font-variant-numeric: tabular-nums;
-  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
-}
-:root[data-nt-scheme=dark] .tile { --tile-accent: color-mix(in srgb, var(--hero-color) 50%, var(--nt-text)); }
-.regular .tile:focus-visible { outline-offset: var(--ring-offset); }
-
-/* The gradient, icon treatment and badge fill are shared with the detail hero. */
-.tile-heading {
-  display: flex; align-items: center; gap: 11px; min-width: 0; padding: 15px var(--tile-pad);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 38%, transparent);
-}
-.tile-watermark { right: -6px; top: -20px; }
-.tile-avatar { flex: none; width: 46px; height: 46px; }
-.tile-title { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; min-width: 0; gap: 5px; }
-.goal-name {
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  max-width: 100%; overflow-wrap: anywhere; font-family: var(--nt-title-font, var(--nt-font));
-  font-weight: 800; font-size: 18px; line-height: 1.35; letter-spacing: -.01em;
-}
-.tile-notice {
-  display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; min-width: 0;
-  padding: 4px 9px; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere;
-}
-
-.tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: 12px var(--tile-pad) 15px; }
-.tile-progress { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 5px 9px; }
-.tile-value {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 7px;
-  min-width: 0; font-size: var(--caption-size); line-height: 1.45; font-weight: 600;
-}
-.tile-remaining { color: var(--nt-text-variant); font-weight: 400; }
-.tile-remaining::before { content: "·"; margin-inline-end: 7px; }
-.tile-progress .percentage {
-  font-size: 30px; font-weight: 800; line-height: 1.08; letter-spacing: -.045em;
-  margin-inline-start: auto; color: var(--tile-accent); white-space: nowrap;
-}
-.tile-copy .track {
-  --signal: var(--hero-color); --nt-press: color-mix(in srgb, var(--hero-color) 13%, var(--nt-group));
-  margin-top: 9px; height: 7px; border-radius: var(--radius-pill); overflow: hidden;
-}
-.tile-value.placeholder { align-items: center; font-size: var(--body-size); color: var(--signal-text); }
-.tile-value.placeholder nt-icon { color: var(--signal); }
-.tile-footer { display: flex; align-items: center; margin-top: 13px; min-height: 20px; }
-.tile-extra {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 5px; min-width: 0;
-  font-size: var(--caption-size); line-height: 1.45; color: var(--nt-text-variant);
-}
-.tile-extra nt-icon { transform: scale(.85); }
-.tile-due { font-weight: 600; }
-.tile-left { font-weight: 700; color: var(--tile-accent); }
-.tile-left::before { content: "·"; margin-inline-end: 5px; }
-
-/* Keep confirmation a separate tab stop, with a 44px hit area even when the date wraps. */
-.regular:has(> .goal-confirm) .tile-footer {
-  min-height: 32px; margin-top: 10px; margin-bottom: -3px; padding-inline-end: calc(var(--confirm-size) + var(--space-2));
-}
+.regular:has(> .goal-confirm) > button { --confirm-space: calc(var(--confirm-size) + var(--space-2)); }
 .regular > .goal-confirm {
-  position: relative; place-self: end; z-index: 1; margin: 0 var(--tile-pad) 12px 0;
-  width: var(--confirm-size); min-height: 32px; gap: var(--space-1); font-size: var(--caption-size); font-weight: 600;
-  border-radius: var(--radius-button); background: var(--nt-primary); color: var(--nt-on-primary);
+  width: var(--confirm-size); margin-inline-end: var(--card-pad);
+  place-self: start end; z-index: 1; margin-top: var(--card-pad); min-height: var(--control);
+  border: 0; padding: 0; gap: var(--space-1); font-size: var(--caption-size); line-height: 1.3;
+  border-radius: var(--radius-button); font-weight: 600;
+  /* Same primary colours as the detail page's confirm action, so the card
+     button reads as the main next step in both themes. */
+  background-color: var(--nt-primary); color: var(--nt-on-primary);
 }
-.regular > .goal-confirm::after { content: ""; position: absolute; inset: -6px 0; }
 .regular > .goal-confirm:focus-visible { outline-color: var(--nt-primary); }
 .regular > .goal-confirm:active { filter: brightness(.88); }
 @media (hover: hover) { .regular > .goal-confirm:hover { filter: brightness(.94); } }
-@container (max-width: 355px) {
-  .regular > button { --tile-pad: 15px; --confirm-size: 88px; }
-  .tile-avatar { width: 42px; height: 42px; }
-  .goal-name { font-size: 17px; }
+.regular .tile {
+  height: auto; padding: var(--card-pad);
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  font-variant-numeric: tabular-nums; border-radius: var(--radius);
 }
-@container (max-width: 325px) {
-  .goal-name { font-size: 16px; }
-  .tile-value:not(.placeholder), .tile-extra { font-size: 12px; }
-  .tile-progress .percentage { font-size: 27px; }
+.regular .tile:focus-visible { outline-offset: var(--ring-offset); }
+.regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.tile-heading { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control); }
+.tile-heading .crest { width: var(--crest-size); height: var(--crest-size); border-radius: var(--radius-crest); }
+.tile-heading .goal-name { min-width: 0; }
+
+/* Reserve the end of the heading for sibling controls, in tab order. */
+.regular .tile-heading { padding-inline-end: var(--confirm-space); }
+.regular .goal-confirm span { display: var(--confirm-text, none); }
+@container (min-width: 17rem) {
+  .regular > button { --confirm-size: 88px; --confirm-text: block; }
 }
-@container (max-width: 271px) {
-  .regular > button { --tile-pad: 12px; --confirm-size: var(--control); }
-  .goal-confirm span { display: none; }
-  .tile-heading { gap: var(--space-2); }
+@container (min-width: 20rem) {
+  .regular > button { --confirm-size: 96px; }
+}
+@container (max-width: 16rem) {
+  .regular:has(> .goal-confirm) .crest { display: none; }
+}
+
+.regular .tile-progress {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-1) var(--space-2); font-size: var(--aux-size); line-height: 1.35;
+}
+.regular .tile-progress .met { order: 3; flex-basis: 100%; margin-top: 0; }
+.regular .tile-progress .percentage {
+  font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; margin-inline-start: auto;
+}
+.regular .track { margin: 0; height: 8px; }
+.regular .tile-value {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--space-2);
+  min-width: 0; font-size: var(--aux-size); line-height: 1.4; font-weight: 400; color: var(--nt-text-variant);
+}
+.regular .tile-left { color: var(--nt-text-variant); font-size: var(--caption-size); font-weight: 400; }
+.regular .meta {
+  gap: var(--space-1) var(--space-3); margin: 0; line-height: 1.4; font-size: var(--caption-size);
+}
+.regular .tile .tile-notice, .regular .placeholder {
+  display: flex; align-items: center; gap: var(--space-1); margin: 0; overflow: visible;
+  font-size: var(--aux-size); line-height: 1.4; font-weight: 500; color: var(--signal-text);
+}
+.regular :is(.tile-notice, .placeholder) nt-icon { color: var(--signal); }
+.regular .tile-notice:not(.step-hint) { margin-inline-start: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .regular .goal-name { transition: color var(--motion); }
 }

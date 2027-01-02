@@ -60,6 +60,16 @@ function slideIn(node: Element | null, dir: "next" | "prev") {
   node.addEventListener("animationend", () => node.classList.remove("switch-next", "switch-prev"), { once: true });
 }
 
+function crest(goal: Goal) {
+  const glyph = el("nt-glyph");
+  glyph.setAttribute("size", "25");
+  glyph.setAttribute("icon", goal.icon ?? "target");
+  if (goal.color) glyph.setAttribute("color", goal.color);
+  const badge = accentStyle(el("span", "crest", glyph), goal);
+  badge.setAttribute("aria-hidden", "true");
+  return badge;
+}
+
 function action(key: TextKey, symbol: string, click: () => void, variant: "filled" | "text" | "tonal" = "text", id: string = key) {
   const button = ntButton(variant, icon(symbol), el("span", "", t[key]));
   button.id = id;
@@ -195,11 +205,11 @@ function memorialCard(goal: Goal, score: Score) {
 function taskAmount(cls: string, current: number, total: number) {
   const amount = el("span", cls, t.tasksDone(current, total));
   const left = total - current;
-  if (left > 0) amount.append(el("span", "tile-remaining", `${healthText.remaining} ${left} ${healthText.tasks(left)}`));
+  if (left > 0) amount.append(el("span", "tile-left", `${healthText.remaining} ${left} ${healthText.tasks(left)}`));
   return amount;
 }
 
-function tileProgress(copy: HTMLElement, score: Score) {
+function tileProgress(copy: HTMLElement, score: Score, pending?: HTMLElement) {
   const { current, total, percent } = score;
   if (current === null || total === null || percent === null) {
     const symbol = score.state === "incomplete" ? "triangle-alert" : "circle";
@@ -208,6 +218,7 @@ function tileProgress(copy: HTMLElement, score: Score) {
   }
   const value = taskAmount("tile-value", current, total);
   const row = el("span", "tile-progress", value, el("span", "percentage", `${percent}%`));
+  if (pending) row.append(pending);
   copy.append(row, track(percent));
 }
 
@@ -216,16 +227,15 @@ function tileNotice({ goal, score }: OverviewCard) {
   if (board.creates.some(item => item.link.goalId === goal.id)) return { tone: "warn", symbol: "rotate-ccw", text: t.unfinished };
   if (goal.summary) return goal.status === "completed" ? { tone: "success", symbol: "check", text: t.completedOn } :
     { tone: "muted", symbol: "folder", text: t.archivedOn };
-  if (goal.archivedAt !== null) return { tone: "muted", symbol: "folder", text: t.archived };
   if (goal.status === "paused") return { tone: "muted", symbol: "pause", text: t.paused };
-  if (score.achieved) return { tone: "success", symbol: "check", text: t.readyPending };
+  if (score.achieved) return { tone: "success", symbol: "check", text: t.readyPending, cls: "met" };
   const health = healthOf(goal, score, board);
   const alert = health && healthSummary(healthText, health);
-  if (alert) return alert;
+  if (alert) return { ...alert, cls: "health-summary" };
   if (hasReadyTask(goal, board)) return;
   const reason = blocked(goal, board, score);
   if (reason.key === "notLinked" || reason.key === "noneReady") return;
-  return { tone: "muted", symbol: "clock", text: reasonText(t, reason) };
+  return { tone: "muted", symbol: "clock", text: reasonText(t, reason), cls: "step-hint" };
 }
 
 function cardCommands(button: HTMLElement, card: OverviewCard) {
@@ -246,31 +256,24 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
 
 function tile(card: OverviewCard) {
   const { goal, score } = card;
+  const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
+  const copy = el("span", "tile-copy", title);
+  const meta = el("span", "meta");
   const notice = tileNotice(card);
-  const badge = el("span", "tile-notice");
-  if (notice) {
-    const mark = icon(notice.symbol);
-    mark.setAttribute("size", "14");
-    badge.append(mark, notice.text);
-  } else badge.textContent = t[category(goal)];
-  const heading = el("span", "tile-heading", heroArt(goal, "tile-watermark", 114), heroArt(goal, "tile-avatar", 24),
-    el("span", "tile-title", el("span", "goal-name", goal.name), badge));
-  const copy = el("span", "tile-copy");
-  tileProgress(copy, score);
-  const canConfirm = confirmable(board, goal, score);
-  if (goal.due || canConfirm) {
-    const footer = el("span", "tile-footer");
-    if (goal.due) footer.append(goalDeadline(goal, "tile", !score.achieved && goal.due !== board.clock.day));
-    copy.append(footer);
-  }
-  const button = el("button", "tile", heading, copy);
+  const badge = notice && el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text);
+  const pending = notice?.cls === "met";
+  tileProgress(copy, score, pending ? badge : undefined);
+  if (goal.due) meta.append(el("span", "date", icon("calendar"), day(goal.due)));
+  if (badge && !pending) meta.append(badge);
+  if (meta.hasChildNodes()) copy.append(meta);
+  const button = el("button", "tile", copy);
   accentStyle(button, goal);
   button.dataset.tone = notice?.tone ?? progressTone(goal, score);
   button.id = `goal-${goal.id}`;
   button.onclick = () => openGoal(goal);
   attachCardMenu(button, () => cardCommands(button, card));
   const stack = el("div", "regular", button);
-  if (canConfirm) stack.append(confirmButton(goal, true));
+  if (confirmable(board, goal, score)) stack.append(confirmButton(goal, true));
   return el("article", "goal-card", stack);
 }
 
@@ -591,34 +594,19 @@ function command(key: TextKey, symbol: string, click?: () => void, id: string = 
   return button;
 }
 
-function heroArt(goal: Goal, cls: string, size: number) {
+function heroGlyph(goal: Goal, size: number) {
   const glyph = el("nt-glyph");
   glyph.setAttribute("size", String(size));
   glyph.setAttribute("icon", goal.icon ?? "target");
-  const art = el("span", cls, glyph);
-  art.setAttribute("aria-hidden", "true");
-  return art;
-}
-
-function goalDeadline(goal: Goal, prefix: "tile" | "detail-hero", countdown = true) {
-  const due = goal.due!;
-  const extra = el("span", `${prefix}-extra`, icon("calendar"));
-  const tag = el("span", `${prefix}-due`, t.dueTag);
-  // Chinese puts the tag after the date; English reads naturally before it.
-  if (nt.context.language === "en") extra.append(tag, day(due));
-  else extra.append(day(due), tag);
-  if (countdown && !goal.summary && goal.status !== "completed" && goal.archivedAt === null) {
-    const left = Math.round((Date.parse(due + "T00:00Z") - Date.parse(board.clock.day + "T00:00Z")) / 86_400_000);
-    const note = left > 0 ? t.daysLeft(left) : left === 0 ? t.todayDue : t.overdueBy(-left);
-    extra.append(el("span", `${prefix}-left`, note));
-  }
-  return extra;
+  return glyph;
 }
 
 function detailHero(goal: Goal, status: string, score: Score, suppress: boolean, more: HTMLElement) {
   const hero = el("section", "detail-hero");
-  const watermark = heroArt(goal, "detail-hero-wm", 160);
-  const avatar = heroArt(goal, "detail-hero-avatar", 30);
+  const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 160));
+  watermark.setAttribute("aria-hidden", "true");
+  const avatar = el("span", "detail-hero-avatar", heroGlyph(goal, 30));
+  avatar.setAttribute("aria-hidden", "true");
   const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
   const badges = el("div", "detail-hero-badges", el("span", "detail-hero-badge", status));
@@ -634,7 +622,22 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   }
   const fig = el("div", "detail-hero-fig", figure);
   if (numeric) fig.append(track(score.percent!));
-  if (goal.due) fig.append(goalDeadline(goal, "detail-hero"));
+  if (goal.due) {
+    // Say which date this is: a lone date reads as either start or due.
+    // Chinese puts the tag after the date, English reads naturally before it.
+    const extra = el("div", "detail-hero-extra", icon("calendar"));
+    const dueTag = el("span", "detail-hero-due", t.dueTag);
+    const dueDay = day(goal.due);
+    if (nt.context.language === "en") extra.append(dueTag, dueDay);
+    else extra.append(dueDay, dueTag);
+    const stillHeading = !goal.summary && goal.status !== "completed" && goal.archivedAt === null;
+    if (stillHeading) {
+      const left = Math.round((Date.parse(goal.due + "T00:00Z") - Date.parse(board.clock.day + "T00:00Z")) / 86_400_000);
+      const note = left > 0 ? t.daysLeft(left) : left === 0 ? t.todayDue : t.overdueBy(-left);
+      extra.append(el("span", "detail-hero-left", note));
+    }
+    fig.append(extra);
+  }
   hero.append(watermark, top, fig, more);
   return hero;
 }

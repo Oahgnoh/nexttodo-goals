@@ -41,6 +41,7 @@ dt { font-size: var(--body-size); font-weight: 500; }
   display: block; margin-top: var(--space-2); color: var(--nt-text-variant); font-size: var(--aux-size);
   line-height: 1.45; overflow-wrap: anywhere;
 }
+.tile .step-hint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .alert {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap;
   font-size: var(--body-size); color: var(--error-text); margin-bottom: var(--space-2);
@@ -132,11 +133,30 @@ dt { font-size: var(--body-size); font-weight: 500; }
 }
 .goal-card {
   display: grid; min-width: 0; overflow: clip;
-  background: var(--nt-group); border-radius: var(--radius-hero);
+  background: var(--nt-group); border-radius: var(--radius);
   box-shadow: var(--card-edge);
   -webkit-backdrop-filter: var(--nt-card-backdrop, none);
   backdrop-filter: var(--nt-card-backdrop, none);
 }
+.tile {
+  width: 100%; height: 100%; text-align: start; padding: var(--card-pad); gap: var(--space-2);
+  border-radius: var(--radius); justify-content: flex-start; background-color: transparent;
+}
+.crest {
+  flex: none; display: grid; place-items: center; border-radius: var(--radius-crest);
+  color: var(--goal-accent, var(--nt-primary));
+  background: color-mix(in srgb, var(--goal-accent, var(--nt-primary)) 16%, var(--nt-group));
+}
+.tile-copy { min-width: 0; flex: 1; }
+.goal-name {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-weight: 600; font-size: var(--value-size); line-height: 1.4;
+}
+.meta, .date { display: flex; align-items: center; gap: var(--space-2); color: var(--nt-text-variant); }
+.meta { flex-wrap: wrap; row-gap: var(--space-1); margin-top: var(--space-2); font-size: var(--caption-size); }
+.tile-left { font-size: var(--caption-size); color: var(--nt-text-variant); }
+.date { gap: var(--space-1); }
+.date nt-icon { transform: scale(.85); }
 
 /* Floating create button */
 .fab {
