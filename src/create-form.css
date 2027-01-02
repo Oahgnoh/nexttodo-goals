@@ -1,4 +1,8 @@
 #create-task { max-width: 34rem; }
+/* Reserve the finished sheet's space without flashing disabled rows while the
+   goal loads. The status takes the place of the goal subtitle, not an error. */
+#create-task[aria-busy] :is(.hero-tile, .fields, #create-help) { visibility: hidden; }
+#create-task:not([aria-busy]) #create-loading { display: none; }
 /* The folder row and the date rows are two separate cards, each with its own
    rounded ends; the gap keeps them visually apart. */
 #folder-fields { position: relative; }

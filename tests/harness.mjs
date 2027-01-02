@@ -7,6 +7,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
+  let holdDialogRead, heldReply;
   let tasks = [], denied = false, pickedTask = null;
   let folders = [], shares = [], prefs = {}, pickedFolder = null, pickedChoice = null;
   const choiceCalls = [];
@@ -115,7 +116,13 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
     const fromBackground = source === background?.frame.contentWindow;
     if (!fromMain && !fromDialog && !fromDetail && !fromBackground) return;
     const { id, method, args: [first, second] } = data;
-    const reply = (value, error) => source.postMessage({ id, value, error }, "*");
+    const reply = (value, error) => {
+      const send = () => source.postMessage({ id, value, error }, "*");
+      if (fromDialog && method === holdDialogRead) {
+        holdDialogRead = undefined;
+        heldReply = send;
+      } else send();
+    };
     if (method === "apply") attempts.push(first);
     if (failures.has(method)) {
       reply(undefined, failures.get(method));
@@ -266,6 +273,10 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
   });
   window.mockHost = {
     closeEditor, marks, cards,
+    // Hold one snapshot, not the request: later changes can overtake it.
+    holdNextDialogRead(method) { holdDialogRead = method; },
+    get dialogReadHeld() { return !!heldReply; },
+    releaseDialogRead() { heldReply(); heldReply = undefined; },
     badgeSnapshot() { return Object.fromEntries(badges); },
     get editor() { return editor; },
     openDetail(task) {

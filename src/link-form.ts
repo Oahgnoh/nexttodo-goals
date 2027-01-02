@@ -20,7 +20,8 @@ let goalId: string | undefined;
 let destination: Destination | undefined;
 let loadError: LinkText | undefined;
 let issue: LinkText | undefined;
-let reading = false, dirty = false, pending = false, saved = false, choosing = false;
+let reading: Promise<void> | undefined;
+let dirty = false, pending = false, saved = false, choosing = false, mounted = true;
 let lastControl: HTMLElement = goal;
 let goalChoices: { value: string; label: string }[] = [];
 
@@ -46,88 +47,89 @@ function describe(data: Board, position: Destination, compact = false) {
 
 function text(id: string, value = "") {
   const element = node(id);
-  element.textContent = value;
-  element.hidden = !value;
+  if (element.textContent !== value) element.textContent = value;
+  if (element.hidden !== !value) element.hidden = !value;
 }
 
 function render() {
-  document.title = t.title;
-  for (const label of main.querySelectorAll<HTMLElement>("[data-text]")) label.textContent = t[label.dataset.text as LinkText];
-  cancel.textContent = saved ? t.close : t.cancel;
-  save.textContent = pending ? t.saving : t.save;
-  destination = undefined;
-  node("link-current").hidden = node("link-fields").hidden = save.hidden = remove.hidden = retry.hidden = true;
-  goalName.textContent = "";
-  goal.disabled = true;
-  goalChoices = [];
-  text("link-task");
-  text("link-notice");
-  text("link-error");
+  const cancelText = saved ? t.close : t.cancel, saveText = pending ? t.saving : t.save;
+  if (cancel.textContent !== cancelText) cancel.textContent = cancelText;
+  if (save.textContent !== saveText) save.textContent = saveText;
   cancel.toggleAttribute("disabled", pending);
-  if (saved) return text("link-notice", t.saved);
-  if (!request) return text("link-error", t.invalidRequest);
-  if (loadError) {
-    retry.hidden = false;
-    retry.toggleAttribute("disabled", reading || pending);
-    return text("link-error", t[loadError]);
+  retry.toggleAttribute("disabled", pending);
+  destination = undefined;
+  goalChoices = [];
+  // Never hide and re-enable a focused row just to paint the same snapshot.
+  const failure = !request ? "invalidRequest" : loadError ?? (board?.invalidLinks.has(request.taskId) ? "invalidLink" : undefined);
+  if (!request || saved || failure || !board || goalId === undefined) {
+    node("link-current").hidden = node("link-fields").hidden = save.hidden = remove.hidden = true;
+    goalName.textContent = "";
+    goal.disabled = true;
+    retry.hidden = !loadError || saved;
+    text("link-task");
+    text("link-help");
+    text("link-error", !saved && failure ? t[failure] : "");
+    text("link-notice", saved ? t.saved : failure ? "" : t.loading);
+    return;
   }
-  if (!board || goalId === undefined) return text("link-notice", t.loading);
 
   const data = board;
   const { taskId } = request;
   const deleted = data.deleted.has(taskId);
   const task = data.readError || deleted ? undefined : data.tasks.get(taskId);
-  if (task && !reading) text("link-task", task.title.trim() || t.untitled);
+  text("link-task", task ? task.title.trim() || t.untitled : "");
   const current = data.links.get(taskId);
-  if (data.invalidLinks.has(taskId)) return text("link-error", t.invalidLink);
   const stale = changed(current);
   const old = current && data.goals.find(g => g.id === current.goalId);
   node("link-current").hidden = false;
   text("current-link", current ? describe(data, current) : t.unlinked);
   node("link-frozen").hidden = !old?.summary;
   remove.hidden = !current;
-  remove.toggleAttribute("disabled", pending || stale || reading);
+  remove.toggleAttribute("disabled", pending || stale);
   const choices = data.goals.filter(g => !g.summary && !data.incomplete.has(g.id));
   const warning = stale ? "conflict" : issue;
   retry.hidden = !(warning === "conflict" || warning === "missing" || (!task && !deleted));
-  retry.toggleAttribute("disabled", reading || pending);
-  if (warning) text("link-error", t[warning]);
-  if (!task) return text("link-notice", deleted ? t.deleted : t.unavailable);
-  if (!choices.length) return text("link-notice", t.noGoals);
-  if (current && !old) text("link-notice", t.staleLocation);
-
-  node("link-fields").hidden = false;
+  text("link-error", warning ? t[warning] : "");
+  node("link-fields").hidden = !task || !choices.length;
+  if (!task || !choices.length) {
+    goal.disabled = save.hidden = true;
+    goalName.textContent = "";
+    text("link-help");
+    return text("link-notice", task ? t.noGoals : deleted ? t.deleted : t.unavailable);
+  }
+  text("link-notice", current && !old ? t.staleLocation : "");
   const owner = choices.find(g => g.id === goalId);
   goalChoices = choices.map(g => ({ value: g.id, label: g.status === "paused" ? `${g.name} · ${t.paused}` : g.name }));
-  goalName.textContent = owner ? describe(data, { goalId: owner.id }) : t.choose;
+  const label = owner ? describe(data, { goalId: owner.id }) : t.choose;
+  if (goalName.textContent !== label) goalName.textContent = label;
   goalName.classList.toggle("muted", !owner);
-  goal.setAttribute("aria-label", owner ? `${t.goal}: ${describe(data, { goalId: owner.id })}` : t.choose);
-  goal.disabled = pending || reading;
-  text("link-help");
+  goal.setAttribute("aria-label", owner ? `${t.goal}: ${label}` : t.choose);
+  goal.disabled = pending;
+  save.hidden = !owner;
   if (!owner) {
+    text("link-help");
     if (goalId && !warning) text("link-error", t.missing);
     return;
   }
   text("link-help", task.repeating ? t.repeatHelp : task.status === "dropped" ? t.droppedHelp : t.countHelp);
   destination = { goalId };
-  save.hidden = false;
-  save.toggleAttribute("disabled", pending || stale || reading);
+  save.toggleAttribute("disabled", pending || stale);
 }
 
 // A data event may arrive while a read, a confirmation or our own write is in
 // flight. Only apply the newest read; never silently replace the editing base.
-async function refresh() {
-  if (!request || saved) return;
+function refresh() {
+  if (!request || saved || !mounted) return;
   dirty = true;
-  if (reading) return;
-  reading = true;
-  text("link-task");
-  save.toggleAttribute("disabled", true);
-  remove.toggleAttribute("disabled", true);
+  return reading ??= read(request);
+}
+
+async function read(request: NonNullable<ReturnType<typeof linkRequest>>) {
   while (dirty) {
     dirty = false;
     try {
       const next = await loadBoard(request.taskId);
+      if (!mounted) break;
       if (dirty) continue;
       board = next;
       if (next.tasks.has(request.taskId) && (issue === "unavailable" || issue === "forbidden")) issue = undefined;
@@ -142,12 +144,14 @@ async function refresh() {
       loadError = errorKey(error);
     }
   }
-  reading = false;
-  render();
+  reading = undefined;
+  if (mounted) render();
 }
 
 async function submit(unlinking: boolean) {
-  if (!request || pending || reading || saved) return;
+  // Wait for revalidation instead of flashing disabled buttons on every data event.
+  if (reading) await reading;
+  if (!mounted || !request || pending || reading || saved) return;
   if (!board || (unlinking ? !original : !destination)) return;
   const before = original, after = destination;
   const current = board.links.get(request.taskId);
@@ -191,7 +195,8 @@ async function submit(unlinking: boolean) {
 
 goal.onfocus = () => { lastControl = goal; };
 goal.onclick = async () => {
-  if (pending || saved || reading || choosing || !goalChoices.length) return;
+  if (reading) await reading;
+  if (!mounted || pending || saved || reading || choosing || !goalChoices.length) return;
   choosing = true;
   lastControl = goal;
   try {
@@ -223,7 +228,14 @@ cancel.onclick = async () => {
   catch (error) { issue = errorKey(error); render(); }
 };
 window.addEventListener("pagehide", () => {
+  mounted = dirty = false;
   board?.tasks.clear();
   text("link-task");
 });
-connect(main, ({ language }) => { t = linkStrings[language]; render(); }, refresh);
+window.addEventListener("pageshow", () => { mounted = true; });
+connect(main, ({ language }) => {
+  t = linkStrings[language];
+  document.title = t.title;
+  for (const label of main.querySelectorAll<HTMLElement>("[data-text]")) label.textContent = t[label.dataset.text as LinkText];
+  render();
+}, refresh);

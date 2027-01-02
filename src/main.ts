@@ -24,7 +24,8 @@ const main = document.querySelector("main")!;
 let t = strings.zh;
 let healthText = healthStrings.zh;
 let board: Board;
-let taskFilter: TaskFilter = "allTasks";
+const defaultTaskFilter = "doable";
+let taskFilter: TaskFilter = defaultTaskFilter;
 let historyState: ReturnType<typeof newHistory> | undefined;
 let filter: Filter = "active";
 let listTools: ListTools | undefined;
@@ -497,7 +498,7 @@ async function linkDialog(goalId?: string, existing?: string) {
   });
   if (!taskId) return;
   const args: Record<string, string> = goalId ? { taskId, goalId } : { taskId };
-  if (await ui.dialog("link", { title: existing ? t.manageLink : t.linkHere, args })) taskFilter = "allTasks";
+  await ui.dialog("link", { title: existing ? t.manageLink : t.linkHere, args });
   await refresh();
 }
 
@@ -508,7 +509,6 @@ function canCreate(goal: Goal) {
 
 async function newTask(goalId: string) {
   const saved = await ui.dialog("create-task", { title: t.createTask, args: { goalId } });
-  if (saved) taskFilter = "allTasks";
   // A host back/exit returns null even when the native batch already committed.
   await refresh();
   if (saved && selected === goalId) locate("linked-tasks");
@@ -533,7 +533,6 @@ function recovery(item: PendingCreate, primary = false) {
       if (action === "dismiss" && !await ui.confirm(t.dismissPrompt)) return;
       try {
         await recoverCreate(item, action);
-        if (action !== "dismiss") taskFilter = "allTasks";
       } finally { await refresh(); }
     });
     return button;
@@ -896,7 +895,7 @@ function openGoal(goal: Goal, section?: string) {
   if (section === "history") return openHistory(goal.id);
   historyState = undefined;
   summaryExpanded = false;
-  taskFilter = "allTasks";
+  taskFilter = defaultTaskFilter;
   selected = goal.id;
   filter = category(goal);
   enterPage();

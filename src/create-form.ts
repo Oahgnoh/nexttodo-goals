@@ -40,6 +40,7 @@ let destination: Goal | undefined;
 /** null is the root folder; a string is a chosen folder ID. */
 let folderId: string | null = null;
 let folderName = "";
+let pendingFolder: string | null = null;
 let useGoalDates = false;
 let startDay = "";
 let dueDay = "";
@@ -76,6 +77,7 @@ function goalDatesAvailable() {
 }
 
 function render() {
+  if (!loading) main.removeAttribute("aria-busy");
   document.title = t.title;
   for (const node of main.querySelectorAll<HTMLElement>("[data-text]")) {
     const key = node.dataset.text as CreateText;
@@ -85,7 +87,7 @@ function render() {
   const atRoot = folderId === null;
   const folderText = atRoot ? t.rootFolder : folderName || t.folderLoading;
   pickFolder.setAttribute("aria-label", atRoot ? t.chooseFolder : t.changeFolder);
-  folder.textContent = folderText;
+  if (folder.textContent !== folderText) folder.textContent = folderText;
   folder.classList.toggle("muted", !atRoot && !folderName);
   clearFolder.hidden = atRoot;
   clearFolder.setAttribute("aria-label", t.clearFolder);
@@ -107,7 +109,8 @@ function render() {
   cancelButton.toggleAttribute("disabled", submitting);
   submitButton.hidden = saved || loading || blocked;
   const busy = submitting || saved || blocked || loading;
-  for (const node of [submitButton, pickFolder, clearFolder, title, goalDatesSwitch]) {
+  submitButton.toggleAttribute("disabled", busy || pendingFolder !== null);
+  for (const node of [pickFolder, clearFolder, title, goalDatesSwitch]) {
     node.toggleAttribute("disabled", busy || (node === goalDatesSwitch && !available));
   }
   for (const node of [pickStart, pickDue]) {
@@ -117,8 +120,8 @@ function render() {
     if (busy || locked) node.setAttribute("aria-disabled", "true");
     else node.removeAttribute("aria-disabled");
   }
-  error.hidden = !issue && !saved && !loading;
-  error.textContent = saved ? t.saved : loading ? t.loading : issue ? t[issue] : "";
+  error.hidden = !issue && !saved;
+  error.textContent = saved ? t.saved : issue ? t[issue] : "";
 }
 
 function explain(control: HTMLElement) {
@@ -160,25 +163,31 @@ async function load() {
   } finally {
     loading = false;
     render();
-    if (!issue) title.focus();
+    if (!issue && document.activeElement === document.body) title.focus({ preventScroll: true });
   }
 }
 
-// Invalidate older reads on a new choice or a rights change. No writes on data.
+// Keep the last validated row intact until the new ID and name can be shown
+// together. A data event during a pick must recheck the pick, not the old ID.
 let folderRead = 0;
 async function checkFolder(selected: string) {
   const read = ++folderRead;
-  folderId = selected;
-  folderName = "";
-  render();
+  if (pendingFolder !== null || selected !== folderId) {
+    pendingFolder = selected;
+    submitButton.toggleAttribute("disabled", true);
+  }
   try {
     const name = await creation.folder(selected);
     if (read !== folderRead) return;
+    if (pendingFolder === null && name === folderName) return;
+    pendingFolder = null;
+    folderId = selected;
     folderName = name;
     render();
   } catch (value) {
     if (read !== folderRead) return;
     // Falling back to the default root keeps the dialog usable after a stale pick.
+    pendingFolder = null;
     folderId = null;
     folderName = "";
     if (!blocked && !submitting && !saved) issue = issueFor(value);
@@ -204,6 +213,7 @@ async function chooseFolder() {
 function clearFolderChoice() {
   if (submitting || saved || blocked || loading) return;
   folderRead++;
+  pendingFolder = null;
   folderId = null;
   folderName = "";
   clearIssue();
@@ -255,7 +265,7 @@ function setGoalDates(next: boolean) {
 }
 
 async function submit() {
-  if (loading || submitting || saved || blocked || !destination) return;
+  if (loading || submitting || saved || blocked || pendingFolder !== null || !destination) return;
   clearIssue();
   const value = title.value.trim();
   const usingGoal = useGoalDates && goalDatesAvailable();
@@ -339,10 +349,13 @@ connect(main, ({ language: nextLanguage, layout: nextLayout, theme }) => {
   t = createStrings[language];
   render();
 }, () => {
-  if (folderId !== null) void checkFolder(folderId);
+  const selected = pendingFolder ?? folderId;
+  if (selected !== null) void checkFolder(selected);
 });
 window.addEventListener("pagehide", () => {
   folderRead++;
+  pendingFolder = null;
   folderName = "";
+  folder.textContent = "";
 });
 void load();
