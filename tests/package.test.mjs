@@ -161,13 +161,11 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
     assert.ok(form.includes(selector) && form.includes("[hidden]"), selector);
     assert.ok(!form.includes(".overview"), selector);
   }
-  for (const entry of [editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
-    assert.ok(!entry.includes("Search and sort"));
-  }
   for (const path of ["entry.html", "weights.html", "review.html", "done.html", "template.html"]) {
     assert.equal(files[path], undefined, path);
   }
   for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
+    assert.doesNotMatch(text, /goal-(find|search|sort|tools|clear)\b|搜索与排序|按名称搜索目标|Search and sort|Search goals by name/);
     assert.doesNotMatch(text, /已完成|关联已有/);
     assert.doesNotMatch(text, /累计数量|更新数值|重复打卡|拆分子目标|稍后设置|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/);
     assert.doesNotMatch(text, /没有归档的目标|归档摘要|还原后将回到归档前|还原已归档的目标|No archived goals|Archive snapshot|Restoring returns this goal|restore an archived goal/i);
@@ -2236,6 +2234,8 @@ test("overview matches Countdown's top bar without scaling the native tabs", asy
   for (const count of [1, 8]) {
     await seed(frame, Object.fromEntries(Array.from({ length: count }, (_, i) => [`goal:g${i}`, { ...normal, id: `g${i}` }])));
     await frame.waitForSelector(`#goal-g${count - 1}`);
+    assert.deepEqual(await frame.locator(".status-filter > *").evaluateAll(nodes => nodes.map(n => n.id)),
+      ["goal-filter", "open-history"]);
     for (const width of [320, 332, 360, 361, 390, 1280]) {
       await page.setViewportSize({ width, height: 640 });
       await frame.waitForFunction(w => innerWidth === w, width);
@@ -2297,20 +2297,20 @@ test("overview keeps the filter bar fixed while the list scrolls in its own host
   assert.equal(await host.frame.locator(".overview-scroll").evaluate(node => node.scrollTop), 0);
 });
 
-test("history button fits beside search, respects motion and restores the filtered, scrolled list", async t => {
+test("history button sits beside the tabs without search and restores the scrolled list and focus", async t => {
   const host = await start(t);
   const { frame, page } = host;
   const goals = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`goal:g${i}`,
     { ...normal, id: `g${i}`, name: i ? `计划 ${i}` : longName }]));
   await seed(frame, goals);
-  await frame.waitForSelector("#goal-find");
+  await frame.waitForSelector("#goal-g15");
+  const cardIds = () => frame.locator(".overview .tile").evaluateAll(nodes => nodes.map(node => node.id));
+  const order = await cardIds();
+  assert.equal(order.length, 16);
   for (const [width, language, dark, reduce] of [[320, "zh", false, false], [320, "en", true, true],
     [390, "zh", true, false], [1280, "en", false, false]]) {
     await page.setViewportSize({ width, height: 568 });
     await frame.waitForFunction(w => innerWidth === w, width);
-    // Compare the same resting state, not the search button's hover colour
-    // left by the last iteration's click.
-    await page.mouse.move(1, 1);
     await page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
     await frame.evaluate(context => mockNt.setContext(context), { language, theme: { dark }, layout: width > 600 ? "wide" : "narrow" });
     const entry = frame.locator("#open-history");
@@ -2318,19 +2318,17 @@ test("history button fits beside search, respects motion and restores the filter
     assert.equal(await entry.getAttribute("aria-label"), title);
     assert.equal(await entry.locator("nt-icon").getAttribute("name"), "chart-column");
     const layout = await frame.evaluate(() => {
-      const seg = document.querySelector("#goal-filter"), find = document.querySelector("#goal-find");
+      const seg = document.querySelector("#goal-filter");
       const tool = document.querySelector("#open-history"), css = getComputedStyle(tool);
-      const a = seg.getBoundingClientRect(), b = find.getBoundingClientRect(), c = tool.getBoundingClientRect();
+      const a = seg.getBoundingClientRect(), b = tool.getBoundingClientRect();
       return {
         clipped: [...seg.shadowRoot.querySelectorAll("button")].filter(n => n.scrollWidth > n.clientWidth + 1).map(n => n.textContent),
-        ordered: a.x >= 0 && a.right < b.x && b.right < c.x && c.right <= innerWidth && b.y === c.y,
-        matching: ["width", "height", "borderRadius", "backgroundColor", "color"].every(k => css[k] === getComputedStyle(find)[k]),
+        ordered: a.x >= 0 && b.x - a.right === 8 && b.right <= innerWidth && a.y + a.height / 2 === b.y + b.height / 2,
+        round: b.width === 36 && b.height === 36 && css.borderRadius === "50%",
+        search: !!document.querySelector('#goal-find, #goal-tools, #goal-sort, input[type="search"], nt-icon[name="search"]'),
       };
     });
-    assert.deepEqual(layout, { clipped: [], ordered: true, matching: true }, `${width} ${language}`);
-    await click(frame, "goal-find");
-    await frame.fill("#goal-search", "计划");
-    await frame.locator("#goal-sort select").selectOption("name");
+    assert.deepEqual(layout, { clipped: [], ordered: true, round: true, search: false }, `${width} ${language}`);
     const offset = await frame.locator(".overview-scroll").evaluate(n => n.scrollTop = Math.min(180, n.scrollHeight - n.clientHeight));
     assert.ok(offset > 0);
     const enter = await entry.evaluate(button => {
@@ -2401,11 +2399,10 @@ test("history button fits beside search, respects motion and restores the filter
       return getComputedStyle(document.querySelector(".overview .grid")).animationName;
     }), reduce ? "none" : "list-in-prev");
     assert.equal(await focus(frame), "open-history");
-    assert.equal(await frame.inputValue("#goal-search"), "计划");
-    assert.equal(await frame.locator("#goal-sort").getAttribute("value"), "name");
+    assert.deepEqual(await cardIds(), order);
+    assert.equal(await frame.locator("#goal-find, #goal-search, #goal-sort, #goal-tools").count(), 0);
     assert.equal(await frame.locator(".overview-scroll").evaluate(n => n.scrollTop), offset);
     assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
-    await click(frame, "goal-find");
   }
   assert.equal(await writes(frame), 0);
 });

@@ -19,7 +19,6 @@ export function ntButton(variant: "filled" | "tonal" | "text" | "danger", ...con
   return button;
 }
 
-export type NtSelect = HTMLElement & { value: string };
 export type NtSegmented = HTMLElement & { value: string };
 
 // NextTodo focuses the inner button on Tab, but its closed shadow root does

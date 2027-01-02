@@ -2,7 +2,7 @@ import { completeGoal, reopenGoal, same, transition, viewOf, type Goal, type Tra
 import { goalAccent } from "./accent";
 import { colorRoles } from "./task-color";
 import type { Score } from "./progress";
-import { matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
+import { overviewPlan, type Filter, type OverviewCard } from "./overview";
 import { boardReader, connect, errorKey, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
@@ -13,7 +13,7 @@ import { historyPage, newHistory } from "./history-view";
 import { inputsFor, orderedLinks, samePosition, type Link, type PendingCreate, type TaskView } from "./links";
 import { taskFilters, taskList, taskFeedback, type TaskFilter } from "./task-list";
 import { canCheck, taskUpdate } from "./task-check";
-import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
+import { el, focusControl, icon, ntButton, progressBar as track } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
 import { calendarDaysBetween } from "./periods";
 import { strings, type TextKey } from "./strings";
@@ -29,7 +29,6 @@ const defaultTaskFilter = "allTasks";
 let taskFilter: TaskFilter = defaultTaskFilter;
 let historyState: ReturnType<typeof newHistory> | undefined;
 let filter: Filter = "active";
-let listTools: ListTools | undefined;
 let selected: string | null = null;
 let unregister: (() => void) | undefined;
 let sidebarSwipeEnabled = false;
@@ -123,7 +122,7 @@ async function confirmGoalFlow(goalId: string): Promise<"done" | "cancelled" | "
 
 async function confirmFromCard(goalId: string) {
   const { cards } = overviewPlan(board, filter);
-  const ids = (listTools ? matchingCards(cards, listTools, nt.context.language) : cards).map(card => card.goal.id);
+  const ids = cards.map(card => card.goal.id);
   const index = ids.indexOf(goalId);
   const neighbor = ids[index + 1] ?? ids[index - 1];
   await run(async () => {
@@ -206,14 +205,14 @@ function tileNotice({ goal, score }: OverviewCard) {
 
 function cardCommands(button: HTMLElement, card: OverviewCard) {
   // An edit can move this card to the top; a status change can remove it
-  // from the current filter. Follow the result in the displayed search order.
+  // from the current filter. Fall back to a neighboring card in that case.
   const row = button.closest(".goal-card")!;
   const neighbor = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector(".tile")?.id;
   const actions = goalActions(card, task => run(async () => {
     await task();
     if (button.isConnected || selected || historyState || loadIssue) return;
     const target = document.getElementById(button.id) ?? (neighbor ? document.getElementById(neighbor) : null)
-      ?? document.getElementById("goal-search") ?? selectedFilter() ?? document.getElementById("create");
+      ?? selectedFilter() ?? document.getElementById("create");
     if (target?.id === "goal-filter") target.tabIndex = -1;
     focusControl(target);
     target?.scrollIntoView({ block: "nearest" });
@@ -271,12 +270,9 @@ function fitStatusFilter() {
   const seg = selectedFilter();
   if (!seg) return;
   const bar = seg.parentElement!;
-  // Reserve the possible search slot even on tabs with fewer results so a
-  // status switch doesn't replace the host's buttons mid-animation.
-  const room = bar.clientWidth - (bar.hasAttribute("data-searchable") ? 2 : 1) * 44; // 36px tool + 8px gap
+  const room = bar.clientWidth - 44; // History button (36px) and its gap (8px).
   const en = nt.context.language === "en";
   // Three equal tabs: each has 28px of padding, plus 4px around the group.
-  // The full Chinese labels fit at 320px even with both tools visible.
   const short = room < (en ? 240 : 214);
   for (const option of seg.querySelectorAll("option")) {
     const key = option.value as Filter;
@@ -287,14 +283,12 @@ function fitStatusFilter() {
 window.addEventListener("resize", fitStatusFilter);
 
 // Host segmented control, as the community plugin uses: options in, one value out.
-const searchThreshold = 8;
-function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => void) {
+function statusFilter(order: Filter[], choose: (next: Filter) => void) {
   const wrapper = el("div", "status-filter");
-  wrapper.toggleAttribute("data-searchable", !!listTools || Object.values(counts).some(n => n >= searchThreshold));
   const seg = el("nt-segmented", "filter-seg") as HTMLElement & { value: string };
   seg.id = "goal-filter";
   seg.setAttribute("aria-label", t.goalStatus);
-  for (const key of Object.keys(counts) as Filter[]) {
+  for (const key of order) {
     const option = new Option(t[key], key);
     option.title = t[key];
     seg.append(option);
@@ -311,51 +305,6 @@ function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => 
   history.onclick = () => openHistory();
   wrapper.append(seg, history);
   return wrapper;
-}
-
-function searchableList(host: HTMLElement, cards: OverviewCard[], tools: ListTools) {
-  const search = document.createElement("input");
-  search.id = "goal-search";
-  search.type = "search";
-  search.autocomplete = "off";
-  search.placeholder = t.searchGoal;
-  search.setAttribute("aria-label", t.searchGoal);
-  search.value = tools.query;
-  const sort = el("nt-select") as NtSelect;
-  sort.id = "goal-sort";
-  sort.setAttribute("aria-label", t.sortGoals);
-  for (const [key, text] of [["default", t.defaultOrder], ["due", t.dueFirst], ["name", t.name]]) {
-    sort.append(new Option(text, key));
-  }
-  sort.value = tools.order;
-  const clear = el("button", "", icon("x"));
-  clear.id = "goal-clear";
-  clear.title = t.clearSearch;
-  clear.setAttribute("aria-label", t.clearSearch);
-  const controls = el("div", "goal-tools", el("div", "search-box", search, clear), sort);
-  controls.id = "goal-tools";
-  const grid = el("div", "grid");
-  const empty = el("nt-empty", "", t.noGoalsFound);
-  empty.setAttribute("role", "status");
-  host.append(controls, grid, empty);
-  // Keep the input, composition and caret intact. Reuse card nodes until the next board refresh.
-  const rendered = new Map<OverviewCard, HTMLElement>();
-  function update() {
-    tools.query = search.value;
-    tools.order = sort.value as ListTools["order"];
-    const matches = matchingCards(cards, tools, nt.context.language);
-    clear.hidden = !tools.query;
-    empty.hidden = !!matches.length;
-    grid.hidden = !matches.length;
-    grid.replaceChildren(...matches.map(card => {
-      const node = rendered.get(card) ?? tile(card);
-      rendered.set(card, node);
-      return node;
-    }));
-  }
-  clear.onclick = () => { search.value = ""; update(); search.focus(); };
-  search.oninput = sort.onchange = update;
-  update();
 }
 
 // Floating create button, anchored to the content column like the community plugin.
@@ -379,60 +328,29 @@ function overview() {
     return el("section", "welcome", empty, el("div", "actions", create));
   }
   const section = el("section", "overview");
-  const fab = createFab();
-  let plan = overviewPlan(board, filter);
+  const { counts, cards } = overviewPlan(board, filter);
+  const order = Object.keys(counts) as Filter[];
   // Like the community plugin: the bar stays fixed and transparent over the host canvas,
   // while only the list below it scrolls inside its own host.
   const scroll = el("div", "overview-scroll");
   scroll.id = "overview-scroll";
   // The segmented control stays put while its mark slides; only what is below it is drawn anew.
-  const choose = (next: Filter, dir: "next" | "prev") => {
+  const status = statusFilter(order, next => {
+    const dir = order.indexOf(next) > order.indexOf(filter) ? "next" : "prev";
     filter = next;
-    listTools = undefined;
     issue = null;
-    paint(dir);
+    paint(overviewPlan(board, filter).cards, dir);
     scroll.scrollTop = 0;
     listOffset = 0;
-  };
-  const order = Object.keys(plan.counts) as Filter[];
-  const status = statusFilter(plan.counts, (next: Filter) => {
-    choose(next, order.indexOf(next) >= order.indexOf(filter) ? "next" : "prev");
   });
-  section.append(el("div", "overview-bar", status), scroll);
-  function paint(dir?: "next" | "prev") {
-    plan = overviewPlan(board, filter);
-    const { counts, cards } = plan;
-    status.querySelector("#goal-find")?.remove();
-    if (counts[filter] >= searchThreshold || listTools) {
-      const toggle = el("button", "overview-tool", icon(listTools ? "x" : "search"));
-      toggle.id = "goal-find";
-      toggle.title = listTools ? `${t.close} · ${t.findGoals}` : t.findGoals;
-      toggle.setAttribute("aria-label", toggle.title);
-      toggle.setAttribute("aria-expanded", String(!!listTools));
-      if (listTools) toggle.setAttribute("aria-controls", "goal-tools");
-      toggle.onclick = () => {
-        listTools = listTools ? undefined : { query: "", order: "default" };
-        draw();
-        if (listTools) document.getElementById("goal-tools")?.classList.add("surface-enter");
-        const target = document.getElementById(listTools ? "goal-search" : "goal-find") ?? selectedFilter();
-        target?.focus();
-        target?.scrollIntoView({ block: "nearest" });
-      };
-      status.querySelector("#open-history")!.before(toggle);
-    }
-    scroll.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
-    let list: Element | null = null;
-    if (listTools) searchableList(scroll, cards, listTools);
-    else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card))); scroll.append(list); }
-    else if (!counts[filter]) {
-      const empty = { active: t.noActive, paused: t.noPaused, completed: t.noCompleted };
-      list = el("nt-empty", "", empty[filter]);
-      scroll.append(list);
-    }
+  section.append(el("div", "overview-bar", status), scroll, createFab());
+  function paint(visible: OverviewCard[], dir?: "next" | "prev") {
+    const empty = { active: t.noActive, paused: t.noPaused, completed: t.noCompleted };
+    const list = visible.length ? el("div", "grid", ...visible.map(tile)) : el("nt-empty", "", empty[filter]);
+    scroll.replaceChildren(list);
     if (dir) slideIn(list, dir);
-    section.append(fab);
   }
-  paint();
+  paint(cards);
   return section;
 }
 
@@ -784,7 +702,7 @@ function back() {
   const scroller = main.querySelector<HTMLElement>(".overview-scroll");
   if (scroller) scroller.scrollTop = listOffset; else window.scrollTo(0, listOffset);
   const target = document.getElementById(returnId);
-  (target ?? document.getElementById("goal-search") ?? main).focus({ preventScroll: true });
+  (target ?? main).focus({ preventScroll: true });
   target?.scrollIntoView({ block: "nearest" });
 }
 
@@ -840,7 +758,6 @@ function draw() {
   const active = records?.find((g) => g.id === selected);
   if (active && filter !== active.status) {
     filter = active.status;
-    listTools = undefined;
     listOffset = 0;
   }
   if (records && ((selected && !active) || (historyState && !records.length))) { back(); return; }
