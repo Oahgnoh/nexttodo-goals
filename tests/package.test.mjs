@@ -1161,6 +1161,51 @@ test("linked task checks preserve native theme shapes, compact layout, touch tar
   await page.emulateMedia({ reducedMotion: "no-preference" });
 });
 
+// Observe even short-lived intermediate views, not just the final DOM after idle.
+async function watchDetail(frame) {
+  await frame.evaluate(() => {
+    window.intermediateActions = [];
+    const watch = new MutationObserver(records => {
+      for (const { addedNodes } of records) for (const node of addedNodes) {
+        if (!(node instanceof Element)) continue;
+        const actions = ".recovery, #retryCleanup, #retry, #completion-notice, #view-completed";
+        if (node.matches(actions)) window.intermediateActions.push(node.textContent);
+        for (const action of node.querySelectorAll(actions)) window.intermediateActions.push(action.textContent);
+      }
+    });
+    watch.observe(document.querySelector("main"), { childList: true, subtree: true });
+  });
+}
+
+test("task creation keeps the detail still across journal writes, linking and cleanup", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const rows = Array.from({ length: 8 }, (_, i) => task(`a${i}`));
+  await seed(frame, { "goal:g": normal, ...Object.fromEntries(rows.map(({ id }) => [`link:${id}`, link(id)])) });
+  await native(frame, rows);
+  await click(frame, "goal-g");
+  await waitScore(frame, "0%");
+  await frame.locator("#linked-create").evaluate(button => button.scrollIntoView({ block: "center" }));
+  await click(frame, "linked-create");
+  const form = await host.openCreate();
+  await form.fill("#task-title", "读完第一章");
+  await watchDetail(frame);
+  const top = () => frame.locator("#linked-tasks").evaluate(node => node.getBoundingClientRect().top);
+  const before = await top();
+  // The native task exists while apply's reply is still on its way.
+  await page.evaluate(() => mockHost.holdNextDialogRead("apply"));
+  await click(form, "create-submit");
+  await page.waitForFunction(() => mockHost.dialogReadHeld);
+  assert.ok(Object.keys(await snapshot(frame)).some(key => key.startsWith("create:")));
+  await page.evaluate(() => mockHost.releaseDialogRead());
+  await idle(frame);
+  await waitText(frame, "#linked-tasks", "读完第一章");
+  assert.deepEqual(await frame.evaluate(() => window.intermediateActions), []);
+  assert.equal(await top(), before);
+  assert.equal(await frame.locator(".task-row").count(), rows.length + 1);
+  assert.equal(await focus(frame), "linked-create");
+});
+
 test("unconfirmed task creation points back to the localized page without retrying", async t => {
   const host = await start(t);
   await seed(host.frame, { "goal:g": normal });
@@ -1176,6 +1221,9 @@ test("unconfirmed task creation points back to the localized page without retryi
   assert.ok(await form.isHidden("#create-submit"));
   assert.ok(await form.locator("#create-error").evaluate(node => node.scrollWidth <= node.clientWidth));
   assert.equal(await host.frame.evaluate(async () => (await mockNt.applied()).length), 1);
+  await click(form, "create-cancel");
+  await idle(host.frame);
+  await host.frame.waitForSelector(".recovery [id^='checkAgain-']");
 });
 
 test("interrupted task creation resumes with one direct link and no second native task", async t => {
@@ -1206,8 +1254,10 @@ test("interrupted task creation resumes with one direct link and no second nativ
   assert.deepEqual(records, { "goal:g": normal, [`create:${pending.operationId}`]: {
     version: 1, operationId: pending.operationId, folderId: "library", step: "verify", link: position,
   } });
+  await watchDetail(frame);
   await act(frame, `retryLink-${pending.operationId}`);
   await waitScore(frame, "0%");
+  assert.deepEqual(await frame.evaluate(() => window.intermediateActions), []);
   assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
   assert.deepEqual(await snapshot(frame), { "goal:g": normal, [`link:${op.id}`]: position });
   assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [[op]]);
@@ -1230,6 +1280,7 @@ test("link, complete, reopen, pause and resume a task goal with a compact frozen
   assert.equal(await writes(host.frame), 0);
   await host.frame.locator("#goal-g").press("Shift+F10");
   await host.frame.waitForSelector("#more-menu #complete");
+  await watchDetail(host.frame);
   await act(host.frame, "complete", true);
   const stored = await snapshot(host.frame);
   const done = stored["goal:g"];
@@ -1237,12 +1288,16 @@ test("link, complete, reopen, pause and resume a task goal with a compact frozen
   assert.equal(done.archivedAt, null);
   assert.deepEqual(done.summary, { at: done.updatedAt, current: 1, total: 1 });
   assert.deepEqual(stored, { "goal:g": done, "link:a": link("a") });
+  assert.deepEqual(await host.frame.evaluate(() => window.intermediateActions), []);
+  assert.equal(await focus(host.frame), "goal-filter");
   await native(host.frame, [task("a")]);
-  await click(host.frame, "view-completed");
+  await host.frame.locator('#goal-filter button[data-value="completed"]').click();
   await host.frame.waitForSelector(".overview #goal-g");
   await click(host.frame, "goal-g");
   await host.frame.waitForSelector("#snapshot");
   assert.equal(await host.frame.locator("#snapshot .memorial").count(), 1);
+  assert.equal(await host.frame.textContent(".memorial-result"), "顺利完成 1 个事项");
+  assert.equal(await host.frame.locator(".memorial-days").count(), 0);
   assert.equal(await host.frame.locator("#viewSummary, #collapseSummary, #complete").count(), 0);
   assert.equal(await host.frame.locator("#linked-tasks .task-tools").count(), 0);
   assert.equal(await host.frame.locator("#manage-link-a").isVisible(), true);
@@ -1565,8 +1620,10 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   assert.equal(await writes(frame), beforeDelete);
   assert.equal(await focus(frame), "goal-h");
   await show();
+  await watchDetail(frame);
   await act(frame, "remove", true);
   assert.deepEqual(await snapshot(frame), { ...others, "goal:g": normal, "link:a": link("a") });
+  assert.deepEqual(await frame.evaluate(() => window.intermediateActions), []);
   assert.equal(await focus(frame), "goal-filter");
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 0);
   await frame.locator('#goal-filter button[data-value="active"]').click();
@@ -1753,7 +1810,9 @@ test("compact overview cards keep the score, full-width bar and footer separate 
   await frame.locator("#goal-met").press("Shift+F10");
   await frame.waitForSelector("#more-menu #complete");
   await act(frame, "complete", true);
-  await frame.waitForSelector("#completion-notice");
+  assert.equal(await frame.locator("#completion-notice, #view-completed").count(), 0);
+  assert.deepEqual(await frame.evaluate(() => mockNt.toasts), []);
+  assert.equal(await focus(frame), "goal-missing");
   assert.equal((await snapshot(frame))["goal:met"].status, "completed");
   assert.equal(await frame.locator(".detail, #goal-met").count(), 0);
 });
@@ -1783,13 +1842,15 @@ test("achieved cards expose confirmation only from the card menu", async t => {
 
 test("completion summaries are always open and keep their snapshot card", async t => {
   const host = await start(t);
-  const { frame } = host;
-  await host.page.setViewportSize({ width: 320, height: 640 });
+  const { frame, page } = host;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "Asia/Shanghai" }));
   const base = createGoal("g", {
     name: "读完一本厚书", description: "每天读二十页，周末写一段读书笔记，读完后再整理成一篇完整的分享。".repeat(3),
-    start: "2027-01-01", due: "2027-12-31", icon: "book", color: "purple",
+    start: "2027-12-19", due: "2027-12-31", icon: "book", color: "purple",
   }, 100);
-  const finished = { ...base, status: "completed", updatedAt: 200, summary: { at: 200, current: 1, total: 1 } };
+  const at = Date.parse("2027-12-27T16:15:00Z"); // The 28th in the account zone.
+  const finished = { ...base, status: "completed", updatedAt: at, summary: { at, current: 12, total: 12 } };
   await seed(frame, { "goal:g": finished, "link:a": link("a") });
   await native(frame, [task("a", "done")]);
   await frame.waitForSelector("#goal-filter");
@@ -1800,6 +1861,36 @@ test("completion summaries are always open and keep their snapshot card", async 
   assert.equal(await frame.locator("#snapshot .memorial").isVisible(), true);
   assert.equal(await frame.locator("#viewSummary, #collapseSummary").count(), 0);
   assert.equal(await frame.locator("#complete").count(), 0);
+  assert.equal(await frame.textContent("#snapshot h2"), "达成摘要");
+  assert.equal(await frame.textContent(".memorial-result"), "12 个事项全部完成");
+  assert.equal(await frame.textContent(".memorial-badge"), "提前 3 天达成");
+  assert.equal(await frame.textContent(".memorial-days"), "共 10 天");
+  assert.deepEqual(await frame.locator("#snapshot time").evaluateAll(nodes => nodes.map(n => n.dateTime)),
+    ["2027-12-19", "2027-12-28"]);
+  assert.doesNotMatch(await frame.innerText("#snapshot"), /读完一本厚书|100%|12 \/ 12/);
+  const layout = () => frame.locator("#snapshot").evaluate(card => {
+    const [start, end] = [...card.querySelectorAll("time")].map(n => n.getBoundingClientRect());
+    const days = card.querySelector(".memorial-days").getBoundingClientRect();
+    return {
+      fits: card.scrollWidth <= card.clientWidth + 1 && start.right < end.left && start.y === end.y,
+      placement: days.top >= start.bottom ? "below" : days.left > start.right && days.right < end.left ? "between" : "overlap",
+    };
+  });
+  assert.deepEqual(await layout(), { fits: true, placement: "below" });
+  await frame.evaluate(() => mockNt.setContext({ language: "en", theme: { dark: true } }));
+  assert.equal(await frame.textContent(".memorial-result"), "All 12 tasks completed");
+  assert.equal(await frame.textContent(".memorial-badge"), "3 days early");
+  assert.deepEqual(await layout(), { fits: true, placement: "below" });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  assert.deepEqual(await layout(), { fits: true, placement: "between" });
+  await seed(frame, { "goal:g": { ...finished, start: "2027-12-28", due: "2027-12-28" } });
+  await waitText(frame, ".memorial-badge", "On time");
+  assert.equal(await frame.textContent(".memorial-days"), "Same day");
+  await seed(frame, { "goal:g": { ...finished, due: "2027-12-27" } });
+  await waitText(frame, ".memorial-days", "10 days");
+  assert.equal(await frame.locator(".memorial-badge").count(), 0);
+  assert.equal(await writes(frame), 0);
 });
 
 test("goal details show the due date and days left in the hero without the start date", async t => {

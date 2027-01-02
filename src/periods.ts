@@ -8,6 +8,10 @@ export function validDay(value: string | null) {
 }
 
 // Work on the host's local *date keys*, not instants or 24-hour intervals.
+export function calendarDaysBetween(from: string, to: string) {
+  return (Date.parse(to + "T00:00Z") - Date.parse(from + "T00:00Z")) / 86_400_000;
+}
+
 function key(date: Date) {
   return [String(date.getUTCFullYear()).padStart(4, "0"), String(date.getUTCMonth() + 1).padStart(2, "0"),
     String(date.getUTCDate()).padStart(2, "0")].join("-");

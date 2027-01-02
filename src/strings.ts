@@ -10,7 +10,6 @@ const zh = {
   tasksDone: (done: number, total: number) => `已达成 ${done} / ${total} 项`,
   more: "更多", checkTask: "完成事项", uncheckTask: "撤销完成", checkOnce: "完成本次",
   taskChanged: "无法确认操作结果，请核对事项的最新状态。", taskDenied: "无法修改此事项，请检查文件夹和插件权限。",
-  frozenBasis: "按确认达成时的数据保留，后续变化不影响此摘要。",
   checkData: "无法核实全部进度，请检查数据和同步状态后重试。",
   edit: "编辑",
   empty: "还没有目标", hint: "先给目标起个名字，再关联事项跟踪进度。",
@@ -44,10 +43,10 @@ const zh = {
   dueTag: "截止",
   daysLeft: (days: number) => `还剩 ${days} 天`, todayDue: "今天截止", overdueBy: (days: number) => `已逾期 ${days} 天`,
   invalid: (n: number) => `有 ${n} 条记录格式异常，已保留原数据。`,
-  completedNotice: "目标已达成", viewCompleted: "查看已达成",
-  memorialTasksUnit: (_n: number) => "项",
-  memorialDays: (days: number) => `从开始到确认共 ${days} 个日历日`,
-  memorialDone: "这件事，做到了。",
+  memorialStart: "开始日期", memorialEnd: "确认达成",
+  memorialDays: (days: number) => days === 1 ? "当天达成" : `共 ${days} 天`,
+  earlyFinish: (days: number) => `提前 ${days} 天达成`, onTime: "如期达成",
+  memorialDone: (n: number) => n === 1 ? "顺利完成 1 个事项" : `${n} 个事项全部完成`,
 };
 
 const en: typeof zh = {
@@ -61,7 +60,6 @@ const en: typeof zh = {
   tasksDone: (done, total) => `${done} / ${total} ${total === 1 ? "task" : "tasks"} done`,
   more: "More", checkTask: "Complete task", uncheckTask: "Mark incomplete", checkOnce: "Complete this occurrence",
   taskChanged: "Could not verify this change. Check the current task status.", taskDenied: "Cannot edit this task. Check folder and plugin permissions.",
-  frozenBasis: "Recorded at confirmation. Later changes do not affect this snapshot.",
   checkData: "Not all progress could be verified. Check the data and sync status, then retry.",
   edit: "Edit",
   empty: "No goals yet", hint: "Name your goal, then link tasks to track progress.",
@@ -102,10 +100,10 @@ const en: typeof zh = {
   daysLeft: days => `${days} day${days === 1 ? "" : "s"} left`, todayDue: "Due today",
   overdueBy: days => `${days} day${days === 1 ? "" : "s"} overdue`,
   invalid: n => `${n} invalid record${n === 1 ? "" : "s"}. Original data kept.`,
-  completedNotice: "Achieved. Find it under Completed.", viewCompleted: "View completed",
-  memorialTasksUnit: n => n === 1 ? "task" : "tasks",
-  memorialDays: days => `${days} calendar day${days === 1 ? "" : "s"} from start to confirmation`,
-  memorialDone: "You made it happen.",
+  memorialStart: "Start date", memorialEnd: "Confirmed",
+  memorialDays: days => days === 1 ? "Same day" : `${days} days`,
+  earlyFinish: days => `${days} day${days === 1 ? "" : "s"} early`, onTime: "On time",
+  memorialDone: n => n === 1 ? "1 task completed" : `All ${n} tasks completed`,
 };
 
 export const strings = { zh, en };

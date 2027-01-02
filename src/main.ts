@@ -3,7 +3,7 @@ import { goalAccent } from "./accent";
 import { colorRoles } from "./task-color";
 import type { Score } from "./progress";
 import { matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
-import { boardReader, connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
+import { boardReader, connect, errorKey, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
 import { attachCardMenu, attachMenu, closeDetailMenu } from "./detail-menu";
@@ -15,6 +15,7 @@ import { taskFilters, taskList, taskFeedback, type TaskFilter } from "./task-lis
 import { canCheck, taskUpdate } from "./task-check";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
+import { calendarDaysBetween } from "./periods";
 import { strings, type TextKey } from "./strings";
 import "./style.css";
 import "./regular-tile.css";
@@ -34,13 +35,13 @@ let unregister: (() => void) | undefined;
 let sidebarSwipeEnabled = false;
 let listOffset = 0;
 let busy = false;
+let settling = false;
 let issue: TextKey | null = null;
 let loadIssue: TextKey | null = null;
 let pendingItem: string | undefined;
 let lastItem: string | undefined;
 let appearance = "";
 let returnSpot: { id: string; offset: number } | undefined;
-let notice: { goalId: string; neighbor?: string } | undefined;
 let pageMotion: "detail" | "overview" | null = null;
 let taskListMotion: "next" | "prev" | null = null;
 let fabEntered = false;
@@ -78,50 +79,17 @@ function action(key: TextKey, symbol: string, click: () => void, variant: "fille
   return button;
 }
 
-// Format each distinct calendar day once per language; keep the ISO day if the formatter fails.
-const dates = new Map<string, Promise<string> | string>();
-function day(value: string) {
-  const time = el("time", "", value);
+// Format calendar keys synchronously, as in the linked list. Swapping an ISO
+// placeholder for a wider label after layout can move the entire next card.
+const fullDates = {
+  zh: new Intl.DateTimeFormat("zh", { dateStyle: "medium", timeZone: "UTC" }),
+  en: new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }),
+};
+function day(value: string, formats = fullDates) {
+  const time = el("time", "", formats[nt.context.language].format(new Date(value)));
   time.setAttribute("datetime", value);
   time.title = value;
-  // Reuse resolved text synchronously: measuring the list with shorter ISO
-  // placeholders would change row heights and move the return focus on phones.
-  const cached = dates.get(value);
-  if (typeof cached === "string") time.textContent = cached;
-  else {
-    const request = cached ?? formatDate(value);
-    if (!cached) dates.set(value, request);
-    void request.then(label => {
-      if (dates.get(value) === request) dates.set(value, label);
-      time.textContent = label;
-    });
-  }
   return time;
-}
-
-function completionNotice() {
-  if (notice) {
-    const bar = el("section", "completion-notice");
-    bar.id = "completion-notice";
-    bar.dataset.tone = "success";
-    bar.setAttribute("role", "status");
-    bar.append(icon("check"), el("span", "", t.completedNotice));
-    const view = ntButton("text", t.viewCompleted);
-    view.id = "view-completed";
-    view.onclick = () => {
-      const goalId = notice!.goalId;
-      notice = undefined;
-      filter = "completed";
-      listTools = undefined;
-      const scroller = main.querySelector<HTMLElement>(".overview-scroll");
-      if (scroller) scroller.scrollTop = 0; else window.scrollTo(0, 0);
-      draw();
-      const target = document.getElementById(`goal-${goalId}`) ?? selectedFilter();
-      target?.focus({ preventScroll: true });
-    };
-    bar.append(view);
-    return bar;
-  }
 }
 
 function confirmable(source: Board, goal: Goal, score: Score) {
@@ -138,8 +106,7 @@ function confirmBasis(source: Board, goalId: string) {
   return { goal, tasks };
 }
 
-// A card confirm uses the same guarded freeze as goal details. Preflight and
-// post-confirmation reads must agree on the goal, score inputs and permissions.
+// Preflight and post-confirmation reads must agree on the goal, score inputs and permissions.
 async function confirmGoalFlow(goalId: string): Promise<"done" | "cancelled" | "changed"> {
   const pre = confirmBasis(board, goalId);
   if (!pre) return "changed";
@@ -162,16 +129,12 @@ async function confirmFromCard(goalId: string) {
   await run(async () => {
     const result = await confirmGoalFlow(goalId);
     if (result === "cancelled") return;
+    if (result === "changed") issue = "conflict";
     await refresh();
-    if (result === "changed") {
-      issue = "conflict";
-      draw();
-      return;
-    }
-    notice = { goalId, neighbor };
-    draw();
+    if (result === "changed" || loadIssue || selected || historyState) return;
     const target = (neighbor && document.getElementById(`goal-${neighbor}`)) || selectedFilter();
-    target?.focus({ preventScroll: true });
+    if (target?.id === "goal-filter") target.tabIndex = -1;
+    focusControl(target);
   });
 }
 
@@ -184,22 +147,28 @@ function caption(score: Score) {
   return score.total ? `${score.current} / ${score.total}` : t.noTasks;
 }
 
-function memorialCard(goal: Goal, score: Score) {
+function memorialCard(goal: Goal) {
   const summary = goal.summary!;
   const end = confirmationDay(summary.at, board.zone);
-  const card = el("div", "memorial");
-  card.append(el("div", "memorial-head", el("span", "memorial-kicker", t.completedOn), end ? day(end) : el("span", "", stamp(summary.at))));
-  card.append(el("h2", "memorial-title", goal.name));
-  const main = el("strong", "memorial-value"), unit = el("span", "memorial-unit"), percent = el("span", "memorial-percent");
-  main.textContent = String(score.current);
-  unit.textContent = t.memorialTasksUnit(score.total ?? 0);
-  percent.textContent = score.percent === null ? "" : `${score.percent}%`;
-  card.append(el("div", "pair memorial-metric", el("span", "memorial-final", main, unit), percent));
-  card.append(el("p", "basis", caption(score)));
+  const trophy = el("nt-glyph");
+  trophy.setAttribute("icon", "trophy");
+  trophy.setAttribute("size", "18");
+  trophy.setAttribute("aria-hidden", "true");
+  const head = el("div", "memorial-head", el("h2", "card-title", trophy, t.completedOn));
+  // A later confirmation does not prove the work itself was late.
+  if (end && goal.due && end <= goal.due) {
+    const early = calendarDaysBetween(end, goal.due);
+    head.append(el("span", "memorial-badge", early ? t.earlyFinish(early) : t.onTime));
+  }
+  const card = el("div", "memorial", head, el("p", "memorial-result", t.memorialDone(summary.current!)));
+  const timeline = el("div", "memorial-timeline");
   const days = memorialDays(goal.start, summary.at, board.zone);
-  if (days !== undefined) card.append(el("p", "memorial-days", t.memorialDays(days)));
-  card.append(el("p", "memorial-feedback", t.memorialDone));
-  card.append(el("p", "basis", t.frozenBasis));
+  if (goal.start && days !== undefined) {
+    timeline.append(el("div", "memorial-date", el("span", "", t.memorialStart), day(goal.start)),
+      el("span", "memorial-days", t.memorialDays(days)));
+  }
+  timeline.append(el("div", "memorial-date", el("span", "", t.memorialEnd), end ? day(end) : stamp(summary.at)));
+  card.append(timeline);
   return card;
 }
 
@@ -217,11 +186,7 @@ const shortDates = {
   en: new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }),
 };
 function tileDue(value: string) {
-  if (value.slice(0, 4) !== board.clock.day.slice(0, 4)) return day(value);
-  const time = el("time", "", shortDates[nt.context.language].format(new Date(value)));
-  time.setAttribute("datetime", value);
-  time.title = value;
-  return time;
+  return day(value, value.slice(0, 4) === board.clock.day.slice(0, 4) ? shortDates : fullDates);
 }
 
 function tileNotice({ goal, score }: OverviewCard) {
@@ -425,8 +390,6 @@ function overview() {
     filter = next;
     listTools = undefined;
     issue = null;
-    notice = undefined;
-    document.getElementById("completion-notice")?.remove();
     paint(dir);
     scroll.scrollTop = 0;
     listOffset = 0;
@@ -450,6 +413,7 @@ function overview() {
       toggle.onclick = () => {
         listTools = listTools ? undefined : { query: "", order: "default" };
         draw();
+        if (listTools) document.getElementById("goal-tools")?.classList.add("surface-enter");
         const target = document.getElementById(listTools ? "goal-search" : "goal-find") ?? selectedFilter();
         target?.focus();
         target?.scrollIntoView({ block: "nearest" });
@@ -477,6 +441,27 @@ function shortName(name: string) {
   return chars.length > 80 ? `${chars.slice(0, 79).join("")}…` : name;
 }
 
+// A single user action can publish several data events (journal, native task,
+// link, cleanup). Only a record left after the operation needs recovery UI.
+// run() serializes these actions. Even a dismissed dialog may have committed.
+async function settle<T>(operation: () => Promise<T>) {
+  settling = true;
+  try { return await operation(); }
+  finally {
+    settling = false;
+    await refresh(); // Also supersedes any read started before the final write.
+  }
+}
+
+function canDeferPaint(next: Board) {
+  if (pendingItem || returnSpot || loadIssue || next.readError) return false;
+  // Never keep formerly authorized titles on screen after a scope change.
+  for (const id of board.tasks.keys()) {
+    if (next.links.has(id) && !next.tasks.has(id) && !next.deleted.has(id)) return false;
+  }
+  return true;
+}
+
 async function linkDialog(goalId?: string, existing?: string) {
   const taskId = existing ?? await ui.pickTask().catch(error => {
     if (["missing", "forbidden"].includes(errorKey(error))) throw Object.assign(new Error(), { code: "unavailable" });
@@ -484,8 +469,7 @@ async function linkDialog(goalId?: string, existing?: string) {
   });
   if (!taskId) return;
   const args: Record<string, string> = goalId ? { taskId, goalId } : { taskId };
-  await ui.dialog("link", { title: existing ? t.manageLink : t.linkHere, args });
-  await refresh();
+  await settle(() => ui.dialog("link", { title: existing ? t.manageLink : t.linkHere, args }));
 }
 
 function canCreate(goal: Goal) {
@@ -494,11 +478,16 @@ function canCreate(goal: Goal) {
 }
 
 async function newTask(goalId: string) {
-  const saved = await ui.dialog("create-task", { title: t.createTask, args: { goalId } });
-  // A host back/exit returns null even when the native batch already committed.
-  await refresh();
-  if (saved && selected === goalId) locate("linked-tasks");
-  else main.querySelector(".recovery")?.scrollIntoView({ block: "nearest" });
+  const saved = await settle(() => ui.dialog("create-task", { title: t.createTask, args: { goalId } }));
+  if (selected !== goalId || loadIssue) return;
+  const recovery = main.querySelector(".recovery");
+  if (recovery) recovery.scrollIntoView({ block: "nearest" });
+  else if (saved) {
+    // Return to the initiating control without snapping the list to the top.
+    const create = document.getElementById("linked-create");
+    focusControl(create);
+    create?.scrollIntoView({ block: "nearest" });
+  }
 }
 
 function recovery(item: PendingCreate, primary = false) {
@@ -517,9 +506,7 @@ function recovery(item: PendingCreate, primary = false) {
     button.id = `${key}-${item.operationId}`;
     button.onclick = () => void run(async () => {
       if (action === "dismiss" && !await ui.confirm(t.dismissPrompt)) return;
-      try {
-        await recoverCreate(item, action);
-      } finally { await refresh(); }
+      await settle(() => recoverCreate(item, action));
     });
     return button;
   }
@@ -629,7 +616,7 @@ function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLEleme
   const value = el("strong", `detail-hero-num percentage${numeric ? "" : " text"}`, text);
   const figure = el("div", "detail-hero-figure", value);
   const summary = numeric ? t.tasksDone(score.current!, score.total!) : caption(score);
-  if (!suppress && summary && (numeric || summary !== text)) {
+  if (!goal.summary && !suppress && summary && (numeric || summary !== text)) {
     figure.append(el("span", "detail-hero-unit", summary));
   }
   const fig = el("div", "detail-hero-fig", figure);
@@ -643,7 +630,7 @@ function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLEleme
     if (nt.context.language === "en") extra.append(dueTag, dueDay);
     else extra.append(dueDay, dueTag);
     if (goal.status !== "completed") {
-      const left = Math.round((Date.parse(goal.due + "T00:00Z") - Date.parse(board.clock.day + "T00:00Z")) / 86_400_000);
+      const left = calendarDaysBetween(board.clock.day, goal.due);
       const note = left > 0 ? t.daysLeft(left) : left === 0 ? t.todayDue : t.overdueBy(-left);
       extra.append(el("span", "detail-hero-left", note));
     }
@@ -685,8 +672,7 @@ function goalActions({ goal, score }: OverviewCard, execute = run) {
   })));
   commands.push(command("remove", "trash-2", () => void execute(async () => {
     if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
-    try { await store.remove(goal); }
-    finally { await refresh(); }
+    await settle(() => store.remove(goal));
   })));
   return { links, pending, invisible, primary, blockedView, change, commands };
 }
@@ -737,7 +723,7 @@ function details(goal: Goal) {
     const summary = el("div", "snapshot");
     summary.id = "snapshot";
     summary.tabIndex = -1;
-    summary.append(memorialCard(goal, score));
+    summary.append(memorialCard(goal));
     panel.append(summary);
   }
   if (!blockedView && goal.status === "active" && !score.achieved) {
@@ -787,7 +773,6 @@ function details(goal: Goal) {
 
 function back() {
   closeDetailMenu();
-  notice = undefined;
   pageMotion = "overview";
   const returnId = historyState ? "open-history" : `goal-${selected}`;
   selected = null;
@@ -814,7 +799,6 @@ function registerBack() {
 function enterPage() {
   const scroller = main.querySelector<HTMLElement>(".overview-scroll");
   if (scroller) listOffset = scroller.scrollTop;
-  notice = undefined;
   pageMotion = "detail";
   registerBack();
   issue = null;
@@ -873,8 +857,7 @@ function draw() {
     if (board.invalid) body.append(el("p", "alert", t.invalid(board.invalid)));
     if (!active && board.readError) body.append(el("div", "alert", t.readError, action("retry", "rotate-ccw", () => void refresh())));
     if (onOverview && board.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
-      await store.retryRemoval(board.cleanup[0]);
-      await refresh();
+      await settle(() => store.retryRemoval(board.cleanup[0]));
     }))));
     if (onOverview) for (const item of board.creates) body.append(recovery(item));
     if (historyState) body.append(historyPage(board, historyState, nt.context.language, id => void run(() => openTask(id))));
@@ -896,21 +879,6 @@ function draw() {
     taskListMotion = null;
     for (const node of main.querySelectorAll(".task-list > :is(.task-group, .task-divider, .task-empty)")) slideIn(node, motion);
   }
-  const bar = onOverview && completionNotice();
-  if (bar) {
-    const preferred = notice?.neighbor;
-    const wanted = notice?.goalId;
-    const anchor = (preferred ? document.getElementById(`goal-${preferred}`) : null)?.closest(".regular") ??
-      (wanted ? document.getElementById(`goal-${wanted}`)?.closest(".regular") : null) ??
-      [...main.querySelectorAll(".regular")].at(-1);
-    if (anchor) anchor.after(bar);
-    else {
-      const fallback = main.querySelector(".welcome .actions, .overview .overview-scroll");
-      if (fallback?.matches(".overview-scroll")) fallback.prepend(bar);
-      else if (fallback) fallback.after(bar);
-      else main.prepend(bar);
-    }
-  }
   if (focusId && focusId !== main.id) {
     let target = document.getElementById(focusId);
     if (focusId.startsWith("goal-filter") && !target) target = selectedFilter();
@@ -921,10 +889,9 @@ function draw() {
 
 const refresh = boardReader((snapshot, error) => {
   if (snapshot) {
-    if (board?.clock.day !== snapshot.clock.day) dates.clear();
+    if (settling && canDeferPaint(snapshot)) return;
     snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     board = snapshot;
-    if (notice && !snapshot.goals.some(g => g.id === notice!.goalId)) notice = undefined;
     loadIssue = null;
     if (pendingItem) {
       const destination = detailDestination(pendingItem);
@@ -938,7 +905,6 @@ const refresh = boardReader((snapshot, error) => {
     }
   } else {
     loadIssue = errorKey(error);
-    notice = undefined;
   }
   draw();
   if (returnSpot && snapshot) {
@@ -982,7 +948,6 @@ connect(main, ({ language, layout, theme }) => {
   healthText = healthStrings[language];
   document.title = t.title;
   main.setAttribute("aria-label", t.title);
-  if (changed) dates.clear();
   // A repeated go to the same item is a new navigation, but changing theme
   // with the old item still in context must not reopen a dismissed detail.
   const { item } = nt.context;

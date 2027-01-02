@@ -22,6 +22,7 @@ test("UI09 days use the account time zone and include both endpoints only with a
   const at = Date.parse("2027-01-01T00:30:00Z");
   assert.equal(confirmationDay(at, "Asia/Shanghai"), "2027-01-01");
   assert.equal(confirmationDay(at, "America/Los_Angeles"), "2026-12-31");
+  assert.equal(confirmationDay(8.64e15, "UTC"), undefined);
   assert.equal(memorialDays("2026-12-30", at, "Asia/Shanghai"), 3);
   assert.equal(memorialDays("2026-12-30", at, "America/Los_Angeles"), 2);
   assert.equal(memorialDays(null, at, "Asia/Shanghai"), undefined);

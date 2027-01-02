@@ -26,7 +26,6 @@ export async function recoverCreate(item: PendingCreate, action: "link" | "clean
 export const { saveLink, unlink } = store;
 export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;
-export const formatDate = (value: string) => nt.format.date(value).catch(() => value);
 
 export function linkRequest(): { taskId: string; goalId?: string } | undefined {
   const { place, task, args } = nt.context;

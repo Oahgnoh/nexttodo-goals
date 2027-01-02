@@ -46,16 +46,6 @@ dt { font-size: var(--body-size); font-weight: 500; }
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap;
   font-size: var(--body-size); color: var(--error-text); margin-bottom: var(--space-2);
 }
-.completion-notice {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4);
-  padding: var(--space-2) var(--space-3); line-height: 1.5; font-size: var(--body-size);
-  color: var(--nt-on-primary-container); background: var(--accent-wash);
-  border-radius: var(--radius); overflow-wrap: anywhere;
-}
-.completion-notice > nt-icon { color: var(--signal); }
-@media (prefers-reduced-motion: no-preference) {
-  .completion-notice { animation: surface-in var(--motion) var(--ease) both; }
-}
 
 /* Match Countdown & Anniversary: 12px above and below the unscaled host controls. */
 .overview-bar {
@@ -91,9 +81,6 @@ dt { font-size: var(--body-size); font-weight: 500; }
 .overview .overview-tool:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: 2px; }
 .overview .goal-tools {
   display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); align-items: center;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .overview .goal-tools { animation: surface-in var(--motion) var(--ease) both; }
 }
 .overview .search-box {
   min-width: 0; flex: 1 1 13rem; max-width: 30rem; display: flex; align-items: center; gap: var(--space-1);
@@ -180,11 +167,6 @@ dt { font-size: var(--body-size); font-weight: 500; }
 .percentage, .basis, .snapshot { font-variant-numeric: tabular-nums; }
 .percentage { font-weight: 600; color: var(--signal-text); }
 .track { margin-top: var(--space-2); }
-.pair {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); justify-content: space-between;
-}
-.pair > * { min-width: 0; }
-.pair .percentage { max-width: 100%; margin-inline-start: auto; }
 .health-summary {
   display: block; margin-top: var(--space-2); line-height: 1.5; font-size: var(--caption-size);
   color: var(--signal-text); font-weight: 500; font-variant-numeric: tabular-nums;
@@ -234,29 +216,9 @@ button.row-action:is(:hover, :active) { background: var(--nt-press); }
   height: 0.5px; margin: 6px 12px; background: var(--nt-outline-variant);
 }
 
-/* Completion snapshot */
-.snapshot .memorial {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2);
-  padding: var(--space-4); color: var(--nt-text); background: var(--wash);
-  border-radius: var(--radius); overflow-wrap: anywhere;
-}
-.snapshot .memorial .basis, .snapshot .memorial .memorial-days { color: inherit; }
-.memorial-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
-.memorial-kicker { color: var(--nt-primary); font-size: var(--caption-size); font-weight: 600; letter-spacing: .02em; }
-.memorial-title { margin: 0; font-size: var(--value-size); font-weight: 600; line-height: 1.4; }
-.snapshot .memorial .memorial-metric { flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; }
-.memorial-final { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; min-width: 0; }
-.snapshot .memorial .memorial-value { display: inline; margin: 0; font-size: var(--metric-size); line-height: 1.25; font-weight: 600; }
-.memorial-unit { font-size: var(--body-size); font-weight: 500; }
-.memorial-percent { margin-inline-start: auto; font-size: var(--value-size); font-weight: 600; }
-.memorial-feedback { font-size: var(--aux-size); font-weight: 600; }
-
 .recovery {
   max-width: 42rem; margin: 0 auto var(--space-4); padding: var(--space-4);
   background: var(--nt-group); border-radius: var(--radius); border-inline-start: 3px solid var(--warn-mark);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .alert, .recovery { animation: surface-in var(--motion) var(--ease) both; }
 }
 .recovery .actions { margin-top: var(--space-2); }
 
