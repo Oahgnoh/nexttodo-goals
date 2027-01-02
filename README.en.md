@@ -1,12 +1,12 @@
 # Goals
 
-Track goals by the share of NextTodo tasks completed. Confirm completion to keep a dated snapshot.
+Link NextTodo tasks to a goal. Progress updates automatically as you complete one-time tasks. Review daily progress in Trends & history and confirm completion to save a dated snapshot.
 
 ## How to use
 
 **Quick start**
 
-1. **Create a goal.** Open Goals in the sidebar or under More on a phone. Select the floating New goal button at the bottom right, enter “Prepare to move” and save. Every goal uses Complete tasks, so a name is all you need.
+1. **Create a goal.** Open Goals in the desktop sidebar or under More on a phone. Select New goal, enter “Prepare to move” and save. The start and due dates are filled in for you, so a name is all you need.
 2. **Make progress.** On the Linked tasks card in goal details, choose New or Link and add two one-time tasks, “Pack boxes” and “Book movers”. Select the checkbox beside one task to complete it and see 1 / 2 (50%).
 3. **Confirm completion.** Reaching 100% does not automatically finish the goal. Choose Confirm completion in goal details to save a snapshot.
 

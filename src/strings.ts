@@ -2,7 +2,7 @@ import { goalFields, steps } from "./shared-strings";
 
 const zh = {
   ...steps.zh, ...goalFields.zh,
-  title: "目标管理", overview: "我的目标", details: "目标详情", history: "趋势与历史",
+  title: "目标", details: "目标详情", history: "趋势与历史",
   goalStatus: "按状态筛选目标",
   compactStatus: { active: "进行", paused: "暂停", completed: "完成", archived: "归档" },
   quickConfirm: "确认达成",
@@ -14,7 +14,7 @@ const zh = {
   viewSummary: "查看达成摘要", collapseSummary: "收起达成摘要", frozenBasis: "按确认达成时的数据保留，后续变化不影响此摘要。",
   checkData: "无法核实全部进度，请检查数据和同步状态后重试。",
   edit: "编辑",
-  empty: "还没有目标", hint: "新建时只需填写目标名称。",
+  empty: "还没有目标", hint: "先给目标起个名字，再关联事项跟踪进度。",
   noActive: "没有进行中的目标", noPaused: "没有暂停的目标", noCompleted: "没有已完成的目标", noArchived: "没有归档的目标",
   pause: "暂停", resume: "恢复进行", archive: "归档", restore: "还原", remove: "删除目标",
   archiveNote: "还原后将回到归档前的状态。",
@@ -53,7 +53,7 @@ const zh = {
 
 const en: typeof zh = {
   ...steps.en, ...goalFields.en,
-  title: "Goals", overview: "My goals", details: "Goal details", history: "Trends & history",
+  title: "Goals", details: "Goal details", history: "Trends & history",
   goalStatus: "Filter goals by status",
   compactStatus: { active: "Live", paused: "Hold", completed: "Done", archived: "Arch." },
   quickConfirm: "Confirm",
@@ -67,7 +67,7 @@ const en: typeof zh = {
   frozenBasis: "Recorded at confirmation. Later changes do not affect this snapshot.",
   checkData: "Not all progress could be verified. Check the data and sync status, then retry.",
   edit: "Edit",
-  empty: "No goals yet", hint: "All you need is a name.",
+  empty: "No goals yet", hint: "Name your goal, then link tasks to track progress.",
   noActive: "No active goals", noPaused: "No paused goals", noCompleted: "No completed goals", noArchived: "No archived goals",
   pause: "Pause", resume: "Resume", archive: "Archive", restore: "Restore", remove: "Delete goal",
   archiveNote: "Restoring returns this goal to its previous status.",

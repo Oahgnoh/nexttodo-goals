@@ -146,7 +146,11 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   for (const asset of [manifest.icon, ...manifest.screenshots, "README.md", "README.en.md"]) {
     assert.ok(files[asset]?.length, asset);
   }
-  assert.deepEqual(manifest.name, { zh: "目标管理", en: "Goals" });
+  assert.deepEqual(manifest.name, { zh: "目标", en: "Goals" });
+  assert.deepEqual(manifest.pages.find(row => row.id === "goals").title, manifest.name);
+  for (const [path, language] of [["README.md", "zh"], ["README.en.md", "en"]]) {
+    assert.equal(strFromU8(files[path]).split(/\r?\n/, 1)[0], `# ${manifest.name[language]}`);
+  }
   assert.deepEqual(manifest.permissions, ["read", "write"]);
   assert.deepEqual(manifest.dialogs.map(row => row.id), ["editor", "link", "create-task"]);
   assert.deepEqual(manifest.panels.map(row => row.id), ["task-goal", "folder-goals"]);
@@ -178,13 +182,16 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
 
 test("empty state is plain, bilingual and has one create action", async t => {
   const host = await start(t);
-  for (const [width, height, layout, language, title, hint] of [[1280, 800, "wide", "zh", "还没有目标", "新建时只需填写目标名称。"],
-    [320, 568, "narrow", "zh", "还没有目标", "新建时只需填写目标名称。"],
-    [320, 568, "narrow", "en", "No goals yet", "All you need is a name."]]) {
+  for (const [width, height, layout, language, title, hint] of [[1280, 800, "wide", "zh", "还没有目标", "先给目标起个名字，再关联事项跟踪进度。"],
+    [320, 568, "narrow", "zh", "还没有目标", "先给目标起个名字，再关联事项跟踪进度。"],
+    [320, 568, "narrow", "en", "No goals yet", "Name your goal, then link tasks to track progress."]]) {
     await host.page.setViewportSize({ width, height });
     await host.frame.evaluate(context => mockNt.setContext(context), { layout, language });
     await waitText(host.frame, ".empty-title", title);
+    assert.equal(await host.frame.title(), manifest.name[language]);
+    assert.equal(await host.frame.getAttribute("#goals", "aria-label"), manifest.name[language]);
     assert.equal(await host.frame.innerText(".welcome .hint"), hint);
+    assert.ok(await host.frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await host.frame.locator(".welcome .actions button").count(), 1);
     assert.equal(await host.frame.locator(".welcome .landscape,.welcome nt-empty,.welcome img,.welcome svg").count(), 0);
   }
@@ -901,6 +908,23 @@ test("linked task checks preserve native theme shapes, compact layout, touch tar
   await frame.waitForSelector('#check-a[aria-checked="true"]:not([aria-busy])');
   assert.equal(await frame.locator('.task-row[data-effect]').count(), 0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
+});
+
+test("unconfirmed task creation points back to the localized page without retrying", async t => {
+  const host = await start(t);
+  await seed(host.frame, { "goal:g": normal });
+  await click(host.frame, "goal-g");
+  await click(host.frame, "linked-create");
+  const form = await host.openCreate();
+  await form.fill("#task-title", "读完第一章");
+  await form.evaluate(() => mockNt.failNext("apply"));
+  await click(form, "create-submit");
+  await waitText(form, "#create-error", `请返回「${manifest.name.zh}」核对`);
+  await form.evaluate(() => mockNt.setContext({ language: "en" }));
+  await waitText(form, "#create-error", `Return to ${manifest.name.en} to check`);
+  assert.ok(await form.isHidden("#create-submit"));
+  assert.ok(await form.locator("#create-error").evaluate(node => node.scrollWidth <= node.clientWidth));
+  assert.equal(await host.frame.evaluate(async () => (await mockNt.applied()).length), 1);
 });
 
 test("interrupted task creation resumes with one direct link and no second native task", async t => {
@@ -2870,6 +2894,16 @@ test("control-only rows leave the press feedback to their host controls", async 
   });
   await host.page.mouse.up();
   assert.equal(controlPress, "0");
+});
+
+test("link dialog directs users without goals to the localized plugin entry", async t => {
+  const host = await start(t);
+  await native(host.frame, [task("a")]);
+  const form = await host.openMenu("a");
+  await waitText(form, "#link-notice", `请前往「${manifest.name.zh}」`);
+  await form.evaluate(() => mockNt.setContext({ language: "en" }));
+  await waitText(form, "#link-notice", `In ${manifest.name.en},`);
+  assert.equal(await writes(host.frame), 0);
 });
 
 test("link dialog picks a goal with the shared row and host menu, including error recovery", async t => {
