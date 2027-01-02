@@ -2,7 +2,6 @@
 .overview .grid { align-items: start; }
 .regular {
   display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
-  --confirm-size: 88px;
 }
 .regular > button { grid-area: 1 / 1; }
 .regular .tile {
@@ -42,33 +41,3 @@
   font-size: var(--caption-size); line-height: inherit; font-weight: 500; color: var(--signal-text);
 }
 .regular :is(.tile-notice, .placeholder) nt-icon { color: var(--signal); transform: scale(.85); }
-
-/* An independent 44px hit target over the reserved end of the footer, never the title. */
-.regular:has(> .goal-confirm) .tile { padding-bottom: var(--space-3); }
-.regular:has(> .goal-confirm) .meta {
-  min-height: 28px; margin-top: -2px; justify-content: flex-start;
-  padding-inline-end: calc(var(--confirm-size) + var(--space-2));
-}
-.regular > .goal-confirm {
-  position: relative; place-self: end; z-index: 1;
-  width: var(--confirm-size); height: 28px; min-height: 28px; box-sizing: border-box;
-  margin-inline-end: var(--card-pad); margin-bottom: var(--space-3);
-  gap: var(--space-1); padding: 0; font-size: var(--caption-size); line-height: 18px; font-weight: 600;
-  border: 1px solid color-mix(in srgb, var(--nt-primary) 34%, transparent);
-  border-radius: var(--radius-pill); background-color: var(--accent-wash); color: var(--nt-on-primary-container);
-}
-.regular > .goal-confirm::after { content: ""; position: absolute; inset: -9px 0; }
-.regular > .goal-confirm:focus-visible { outline-color: var(--nt-primary); outline-offset: 2px; }
-.regular > .goal-confirm:active {
-  background-color: color-mix(in srgb, var(--accent-wash) 60%, var(--nt-primary));
-}
-@media (hover: hover) {
-  .regular > .goal-confirm:hover:not(:active) {
-    background-color: color-mix(in srgb, var(--accent-wash) 78%, var(--nt-primary));
-    border-color: color-mix(in srgb, var(--nt-primary) 52%, transparent);
-  }
-}
-@container (max-width: 17rem) {
-  .regular > button { --confirm-size: var(--control); }
-  .regular .goal-confirm span { display: none; }
-}

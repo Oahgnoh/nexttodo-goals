@@ -6,7 +6,7 @@ Link tasks across folders to see progress and deadlines in one place.
 
 1. **Create a goal.** Open Goals in the desktop sidebar or under More on your phone. Select New goal. A name is all you need.
 2. **Link tasks.** Open the goal and choose New or Link. If “Prepare to move” has four tasks, checking off two brings progress to 50%.
-3. **Confirm completion.** At 100%, select Confirm completion to save a snapshot. Later changes to tasks won't affect it.
+3. **Mark achieved.** At 100%, long-press the goal card and choose Mark achieved to save a snapshot. Later changes to tasks won't affect it.
 
 Select the chart icon on the overview to open Trends & history. Select a daily or weekly bar to filter completed tasks. Expand More stats for the average per active day, daily high and breakdowns.
 

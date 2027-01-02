@@ -250,10 +250,6 @@ button.row-action:is(:hover, :active) { background: var(--nt-press); }
 .memorial-unit { font-size: var(--body-size); font-weight: 500; }
 .memorial-percent { margin-inline-start: auto; font-size: var(--value-size); font-weight: 600; }
 .memorial-feedback { font-size: var(--aux-size); font-weight: 600; }
-@keyframes memorial-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: no-preference) {
-  .memorial.celebrate { animation: memorial-in 220ms ease-out both; }
-}
 
 .recovery {
   max-width: 42rem; margin: 0 auto var(--space-4); padding: var(--space-4);

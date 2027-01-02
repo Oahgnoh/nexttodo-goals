@@ -107,8 +107,8 @@ export function attachMenu(page: HTMLElement, trigger: HTMLElement, items: HTMLE
   };
 }
 
-// Keep the card's normal click and the separate confirmation button intact.
-// Only the pressed card needs a menu; don't duplicate command IDs across the grid.
+// Keep the card's normal click intact and expose lifecycle actions from the
+// pressed-card menu; don't duplicate command IDs across the grid.
 export function attachCardMenu(trigger: HTMLElement, commands: () => HTMLElement[]) {
   trigger.setAttribute("aria-haspopup", "menu");
   trigger.setAttribute("aria-expanded", "false");

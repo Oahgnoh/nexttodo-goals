@@ -39,8 +39,6 @@ let loadIssue: TextKey | null = null;
 let pendingItem: string | undefined;
 let lastItem: string | undefined;
 let appearance = "";
-let summaryExpanded = false;
-let celebrateId: string | undefined;
 let returnSpot: { id: string; offset: number } | undefined;
 let notice: { goalId: string; neighbor?: string } | undefined;
 let pageMotion: "detail" | "overview" | null = null;
@@ -189,7 +187,7 @@ function caption(score: Score) {
 function memorialCard(goal: Goal, score: Score) {
   const summary = goal.summary!;
   const end = confirmationDay(summary.at, board.zone);
-  const card = el("div", celebrateId === goal.id ? "memorial celebrate" : "memorial");
+  const card = el("div", "memorial");
   card.append(el("div", "memorial-head", el("span", "memorial-kicker", t.completedOn), end ? day(end) : el("span", "", stamp(summary.at))));
   card.append(el("h2", "memorial-title", goal.name));
   const main = el("strong", "memorial-value"), unit = el("span", "memorial-unit"), percent = el("span", "memorial-percent");
@@ -229,7 +227,7 @@ function tileDue(value: string) {
 function tileNotice({ goal, score }: OverviewCard) {
   if (score.state === "incomplete") return; // Already displayed instead of the amount.
   if (board.creates.some(item => item.link.goalId === goal.id)) return { tone: "warn", symbol: "rotate-ccw", text: t.unfinished };
-  if (goal.summary) return { tone: "success", symbol: "check", text: t.completedOn };
+  if (goal.summary) return { tone: "success", symbol: "check", text: t.achieved };
   if (goal.status === "paused") return { tone: "muted", symbol: "pause", text: t.paused };
   if (score.achieved) return { tone: "success", symbol: "check", text: t.readyPending, cls: "met" };
   const health = healthOf(goal, score, board);
@@ -246,7 +244,7 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
   // from the current filter. Follow the result in the displayed search order.
   const row = button.closest(".goal-card")!;
   const neighbor = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector(".tile")?.id;
-  return goalActions(card, task => run(async () => {
+  const actions = goalActions(card, task => run(async () => {
     await task();
     if (button.isConnected || selected || historyState || loadIssue) return;
     const target = document.getElementById(button.id) ?? (neighbor ? document.getElementById(neighbor) : null)
@@ -254,7 +252,12 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
     if (target?.id === "goal-filter") target.tabIndex = -1;
     focusControl(target);
     target?.scrollIntoView({ block: "nearest" });
-  })).commands;
+  }));
+  if (confirmable(board, card.goal, card.score)) {
+    actions.commands.splice(actions.commands.length - 1, 0,
+      command("complete", "check", () => void confirmFromCard(card.goal.id)));
+  }
+  return actions.commands;
 }
 
 function tile(card: OverviewCard) {
@@ -271,13 +274,11 @@ function tile(card: OverviewCard) {
     const symbol = score.state === "incomplete" ? "triangle-alert" : "circle";
     meta.append(el("span", "placeholder", icon(symbol), scoreText(t, score)));
   }
-  const canConfirm = confirmable(board, goal, score);
   const notice = tileNotice(card);
   const timing = el("span", "tile-timing");
   if (goal.due) timing.append(el("span", "date", icon("calendar"), tileDue(goal.due)));
   if (notice) {
-    if (canConfirm && notice.cls === "met") meta.append(el("span", "sr-only", notice.text));
-    else timing.append(el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text));
+    timing.append(el("span", `tile-notice ${notice.cls ?? ""}`, icon(notice.symbol), notice.text));
   }
   if (timing.hasChildNodes()) meta.append(timing);
   copy.append(meta);
@@ -293,18 +294,7 @@ function tile(card: OverviewCard) {
   button.onclick = () => openGoal(goal);
   attachCardMenu(button, () => cardCommands(button, card));
   const stack = el("div", "regular", button);
-  if (canConfirm) stack.append(confirmButton(goal, true));
   return el("article", "goal-card", stack);
-}
-
-function confirmButton(goal: Goal, regular = false) {
-  const button = regular ? el("button", "", icon("check"), el("span", "", t.quickConfirm)) : ntButton("filled", icon("check"), t.complete);
-  button.className = "goal-confirm";
-  button.id = `confirm-${goal.id}`;
-  button.setAttribute("aria-label", `${t.complete} · ${goal.name}`);
-  if (regular) button.title = t.complete;
-  button.onclick = () => void confirmFromCard(goal.id);
-  return button;
 }
 
 function selectedFilter() {
@@ -691,8 +681,6 @@ function goalActions({ goal, score }: OverviewCard, execute = run) {
   if (goal.status === "completed") commands.push(command("reopen", "rotate-ccw", () => void execute(async () => {
     if (!await ui.confirm(t.reopenPrompt)) return;
     await store.save(reopenGoal(goal, Date.now()), goal);
-    summaryExpanded = false;
-    celebrateId = undefined;
     await refresh();
   })));
   commands.push(command("remove", "trash-2", () => void execute(async () => {
@@ -740,37 +728,8 @@ function details(goal: Goal) {
       break;
     }
     case "resume": highlight(change("resume", "play", false)); break;
-    case "viewSummary": {
-      const show = action(summaryExpanded ? "collapseSummary" : "viewSummary", "file-text", () => {
-        summaryExpanded = !summaryExpanded;
-        if (summaryExpanded) window.setTimeout(() => { celebrateId = undefined; }, 320);
-        draw();
-        // Keep the reader's place: the summary grows below this button, so
-        // redraw and return focus without scrolling the viewport to the card.
-        focusControl(document.getElementById("viewSummary"));
-      }, "filled", "viewSummary");
-      show.setAttribute("aria-expanded", String(summaryExpanded));
-      show.setAttribute("aria-controls", "snapshot");
-      highlight(show);
-      break;
-    }
+    case "viewSummary":
     case "complete":
-      panel.append(el("span", "met", t.readyPending));
-      highlight(action("complete", "check", () => void run(async () => {
-        const result = await confirmGoalFlow(goal.id);
-        if (result === "cancelled") return;
-        if (result === "changed") {
-          issue = "conflict";
-          await refresh();
-          draw();
-          return;
-        }
-        notice = undefined;
-        summaryExpanded = false;
-        celebrateId = goal.id;
-        await refresh();
-        focusControl(document.getElementById("viewSummary"));
-      })));
       break;
     case "addTask": break; // Both actions live on the linked tasks card.
   }
@@ -778,8 +737,7 @@ function details(goal: Goal) {
     const summary = el("div", "snapshot");
     summary.id = "snapshot";
     summary.tabIndex = -1;
-    if (summaryExpanded) summary.append(memorialCard(goal, score));
-    else summary.append(t.completedOn, " · ", stamp(goal.summary.at));
+    summary.append(memorialCard(goal, score));
     panel.append(summary);
   }
   if (!blockedView && goal.status === "active" && !score.achieved) {
@@ -830,7 +788,6 @@ function details(goal: Goal) {
 function back() {
   closeDetailMenu();
   notice = undefined;
-  celebrateId = undefined;
   pageMotion = "overview";
   const returnId = historyState ? "open-history" : `goal-${selected}`;
   selected = null;
@@ -858,7 +815,6 @@ function enterPage() {
   const scroller = main.querySelector<HTMLElement>(".overview-scroll");
   if (scroller) listOffset = scroller.scrollTop;
   notice = undefined;
-  celebrateId = undefined;
   pageMotion = "detail";
   registerBack();
   issue = null;
@@ -876,7 +832,6 @@ function openHistory(goalId?: string) {
 function openGoal(goal: Goal, section?: string) {
   if (section === "history") return openHistory(goal.id);
   historyState = undefined;
-  summaryExpanded = false;
   taskFilter = defaultTaskFilter;
   selected = goal.id;
   filter = goal.status;

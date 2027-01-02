@@ -1224,8 +1224,14 @@ test("link, complete, reopen, pause and resume a task goal with a compact frozen
   await waitScore(host.frame, "0%");
   await native(host.frame, [task("a", "done")]);
   await waitScore(host.frame, "100%");
+  await host.frame.evaluate(() => mockNt.back());
+  await host.frame.waitForSelector(".overview #goal-g");
+  await host.frame.locator("#goal-g").press("Shift+F10");
+  await host.frame.waitForSelector("#more-menu #complete");
   await act(host.frame, "complete");
   assert.equal(await writes(host.frame), 0);
+  await host.frame.locator("#goal-g").press("Shift+F10");
+  await host.frame.waitForSelector("#more-menu #complete");
   await act(host.frame, "complete", true);
   const stored = await snapshot(host.frame);
   const done = stored["goal:g"];
@@ -1234,8 +1240,12 @@ test("link, complete, reopen, pause and resume a task goal with a compact frozen
   assert.deepEqual(done.summary, { at: done.updatedAt, current: 1, total: 1 });
   assert.deepEqual(stored, { "goal:g": done, "link:a": link("a") });
   await native(host.frame, [task("a")]);
-  await click(host.frame, "viewSummary");
+  await click(host.frame, "view-completed");
+  await host.frame.waitForSelector(".overview #goal-g");
+  await click(host.frame, "goal-g");
   await host.frame.waitForSelector("#snapshot");
+  assert.equal(await host.frame.locator("#snapshot .memorial").count(), 1);
+  assert.equal(await host.frame.locator("#viewSummary, #collapseSummary, #complete").count(), 0);
   assert.equal(await host.frame.locator("#linked-tasks .task-tools").count(), 0);
   assert.equal(await host.frame.locator("#manage-link-a").isVisible(), true);
   await waitScore(host.frame, "100%");
@@ -1258,7 +1268,6 @@ test("link, complete, reopen, pause and resume a task goal with a compact frozen
   assert.deepEqual(await host.frame.locator("#more-menu button").evaluateAll(nodes => nodes.map(n => n.id)), ["edit", "remove"]);
   assert.equal(await host.frame.isVisible(".detail-action #resume"), true);
   await act(host.frame, "resume");
-  await host.frame.waitForSelector("#complete");
   const resumed = await snapshot(host.frame);
   assert.deepEqual(resumed, { "goal:g": { ...normal, updatedAt: resumed["goal:g"].updatedAt }, "link:a": link("a") });
 });
@@ -1492,7 +1501,8 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
     [`goal:a${i}`, { ...normal, id: `a${i}`, name: `Goal ${i}` }]));
   await seed(frame, { ...others, "goal:g": normal, "goal:h": second, "link:a": link("a"), "link:b": { ...link("b"), goalId: "h" } });
   await native(frame, [task("a", "done"), task("b", "done")]);
-  await frame.waitForSelector("#confirm-g");
+  await frame.waitForSelector("#goal-g .tile-notice");
+  assert.equal(await frame.locator("#confirm-g, .goal-confirm").count(), 0);
   const card = frame.locator("#goal-h");
   const menu = frame.locator(".overview #more-menu");
   await card.evaluate(node => node.scrollIntoView({ block: "center" }));
@@ -1501,7 +1511,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await page.mouse.down();
   await menu.waitFor();
   await page.mouse.up();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Delete goal"]);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
   assert.equal(await frame.locator("#edit").count(), 1);
   await page.mouse.click(2, 2);
@@ -1517,7 +1527,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await card.locator(".goal-name").click({ button: "right" });
   assert.equal(await frame.evaluate(() => window.nativeMenuPrevented), true);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Delete goal"]);
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
   const form = await open(host, "edit");
   assert.equal(await form.inputValue("#name"), "Second goal");
@@ -1541,7 +1551,9 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   assert.equal(await focus(frame), "goal-filter");
   await frame.locator('#goal-filter button[data-value="active"]').click();
   await waitText(frame, "#goal-h", "Revised goal");
-  await act(frame, "confirm-h", true);
+  await show();
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Delete goal"]);
+  await act(frame, "complete", true);
   const completed = await snapshot(frame);
   assert.equal(completed["goal:h"].status, "completed");
   assert.equal(completed["goal:h"].archivedAt, null);
@@ -1678,7 +1690,8 @@ test("overview floats create and details show a tinted hero with open cards", as
   assert.equal(await detail.locator("#detail-info").isVisible(), true);
   assert.equal(await detail.locator("#linked-tasks").isVisible(), true);
   assert.equal(await detail.locator("#history-card,#history-body,#history-days").count(), 0);
-  assert.ok(await detail.locator(".detail-card").count() >= 3);
+  // The achieved goal no longer needs a separate confirmation action card.
+  assert.ok(await detail.locator(".detail-card").count() >= 2);
   assert.ok(await detail.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await detail.locator("#detail-info").click();
   assert.equal(await detail.locator("#detail-info").evaluate(node => getComputedStyle(node).outlineStyle), "none");
@@ -1703,7 +1716,7 @@ test("compact overview cards keep the score, full-width bar and footer separate 
     "goal:missing": { ...normal, id: "missing" }, "link:e": { ...link("e"), goalId: "missing" },
   });
   await native(frame, [task("a", "done"), task("b"), task("c"), task("d", "done")]);
-  await frame.waitForSelector("#confirm-met");
+  await frame.waitForSelector("#goal-met .tile-notice");
   for (const [width, language, base, dark] of [
     [320, "en", "glass", true], [390, "zh", "paper", false], [768, "en", "plain", false],
     [1280, "zh", "default", true], [1280, "en", "default", false],
@@ -1714,19 +1727,19 @@ test("compact overview cards keep the score, full-width bar and footer separate 
     const layout = await frame.evaluate(() => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
       const heading = rect("#goal-g .tile-heading"), pct = rect("#goal-g .percentage"), bar = rect("#goal-g .track");
-      const footer = rect("#goal-g .meta"), confirm = rect("#confirm-met");
+      const footer = rect("#goal-g .meta");
       const clipped = [...document.querySelectorAll(".goal-card, .tile, .tile-heading, .meta, .tile-timing, .tile-value, .goal-confirm")]
         .filter(el => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > innerWidth + 1);
-      const content = [...document.querySelectorAll("#goal-met .tile-value, #goal-met time")];
       return {
         height: rect("#goal-g").height, clipped: clipped.map(el => el.className),
         bands: pct.right === heading.right && heading.bottom < bar.top && bar.bottom < footer.top &&
           bar.height === 6 && bar.width === heading.width && rect("#goal-g .crest").width === 32,
         wrapped: rect("#goal-long .goal-name").height === 44 && rect("#goal-long .percentage").left >= rect("#goal-long .goal-name").right,
-        separate: confirm.top > rect("#goal-met .track").bottom && content.every(el => el.getBoundingClientRect().right < confirm.left),
+        noQuickConfirm: !document.querySelector("#goal-met .goal-confirm, #confirm-met"),
       };
     });
-    assert.deepEqual(layout, { height: 104, clipped: [], bands: true, wrapped: true, separate: true }, `${width} ${language} ${base}`);
+    assert.deepEqual({ height: layout.height, clipped: layout.clipped, bands: layout.bands, wrapped: layout.wrapped, noQuickConfirm: layout.noQuickConfirm },
+      { height: 104, clipped: [], bands: true, wrapped: true, noQuickConfirm: true }, `${width} ${language} ${base}`);
     assert.equal(await frame.textContent("#goal-g .percentage"), "50%");
     assert.equal(await frame.getAttribute("#goal-long .track", "value"), "0");
     assert.equal(await frame.getAttribute("#goal-long time", "datetime"), today);
@@ -1735,69 +1748,42 @@ test("compact overview cards keep the score, full-width bar and footer separate 
     assert.equal(await frame.textContent("#goal-empty .placeholder"), language === "zh" ? "暂无进度" : "No progress yet");
     assert.equal(await frame.textContent("#goal-missing .placeholder"), language === "zh" ? "数据不完整" : "Incomplete data");
   }
-  await act(frame, "confirm-met");
+  await frame.locator("#goal-met").press("Shift+F10");
+  await frame.waitForSelector("#more-menu #complete");
+  await act(frame, "complete");
   assert.equal(await writes(frame), 0);
-  await act(frame, "confirm-met", true);
+  await frame.locator("#goal-met").press("Shift+F10");
+  await frame.waitForSelector("#more-menu #complete");
+  await act(frame, "complete", true);
   await frame.waitForSelector("#completion-notice");
   assert.equal((await snapshot(frame))["goal:met"].status, "completed");
   assert.equal(await frame.locator(".detail, #goal-met").count(), 0);
 });
 
-test("card confirm button is a tonal pill with a compact hit target across themes", async t => {
+test("achieved cards expose confirmation only from the card menu", async t => {
   const host = await start(t);
   const { frame } = host;
   await host.page.setViewportSize({ width: 390, height: 844 });
+  await frame.evaluate(() => mockNt.setContext({ language: "zh", layout: "narrow" }));
   await seed(frame, { "goal:g": normal, "link:a": link("a") });
   await native(frame, [task("a", "done")]);
-  await frame.waitForSelector(".overview #confirm-g");
-  const card = await frame.locator("#confirm-g").evaluate(node => {
-    const css = getComputedStyle(node), hit = getComputedStyle(node, "::after");
-    node.focus();
-    return { background: css.backgroundColor, color: css.color, radius: css.borderRadius,
-      height: Math.round(node.getBoundingClientRect().height), hitHeight: parseFloat(hit.height),
-      focus: document.activeElement === node, aria: node.getAttribute("aria-label"), title: node.getAttribute("title") };
-  });
-  assert.equal(card.background, "rgb(214, 230, 255)");
-  assert.equal(card.color, "rgb(20, 45, 88)");
-  assert.equal(card.radius, "999px");
-  assert.equal(card.height, 28);
-  assert.ok(card.hitHeight >= 44, JSON.stringify(card));
-  assert.equal(card.focus, true);
-  assert.equal(card.aria, "确认达成 · 阅读计划");
-  assert.equal(card.title, "确认达成");
-
-  await host.page.setViewportSize({ width: 256, height: 844 });
-  await frame.waitForFunction(() => Math.round(document.querySelector("#confirm-g").getBoundingClientRect().width) === 44);
-  const compact = await frame.locator("#confirm-g").evaluate(node => {
-    const hit = getComputedStyle(node, "::after");
-    return { width: Math.round(node.getBoundingClientRect().width), labelDisplay: getComputedStyle(node.querySelector("span")).display,
-      hitHeight: parseFloat(hit.height), aria: node.getAttribute("aria-label"), title: node.getAttribute("title") };
-  });
-  assert.deepEqual({ width: compact.width, labelDisplay: compact.labelDisplay }, { width: 44, labelDisplay: "none" });
-  assert.ok(compact.hitHeight >= 44, `${compact.hitHeight}`);
-  assert.equal(compact.aria, "确认达成 · 阅读计划");
-  assert.equal(compact.title, "确认达成");
-
-  // The card uses the tonal container in both palettes while the detail action
-  // keeps its filled primary treatment.
-  await frame.evaluate(() => mockNt.setContext({ theme: { dark: true } }));
-  await frame.waitForFunction(() => getComputedStyle(document.querySelector("#confirm-g")).backgroundColor === "rgb(37, 67, 108)");
-  const darkCard = await frame.locator("#confirm-g").evaluate(node => {
-    const css = getComputedStyle(node);
-    return { background: css.backgroundColor, color: css.color };
-  });
-  assert.deepEqual(darkCard, { background: "rgb(37, 67, 108)", color: "rgb(255, 255, 255)" });
+  await frame.waitForSelector(".overview #goal-g .tile-notice");
+  assert.equal(await frame.locator("#confirm-g, .goal-confirm").count(), 0);
+  assert.equal(await frame.textContent("#goal-g .tile-notice"), "已达标，待确认");
+  await frame.locator("#goal-g").press("Shift+F10");
+  await frame.waitForSelector("#more-menu #complete");
+  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["编辑", "暂停", "达成目标", "删除目标"]);
+  await act(frame, "complete", true);
+  await frame.locator('#goal-filter button[data-value="completed"]').click();
+  await frame.waitForSelector("#goal-g");
+  assert.equal(await frame.textContent("#goal-g .tile-notice"), "已达成");
+  assert.equal(await frame.locator("#confirm-g, .goal-confirm").count(), 0);
   await click(frame, "goal-g");
-  await frame.waitForSelector("#complete");
-  const detail = await frame.locator("#complete").evaluate(node => {
-    const button = node.shadowRoot?.querySelector("button") ?? node;
-    const css = getComputedStyle(button);
-    return { background: css.backgroundColor, color: css.color };
-  });
-  assert.deepEqual(detail, { background: "rgb(171, 202, 255)", color: "rgb(20, 45, 88)" });
+  await frame.waitForSelector("#snapshot .memorial");
+  assert.equal(await frame.locator("#viewSummary, #collapseSummary, #complete").count(), 0);
 });
 
-test("expanding the completion summary keeps the page still and keeps focus on the toggle", async t => {
+test("completion summaries are always open and keep their snapshot card", async t => {
   const host = await start(t);
   const { frame } = host;
   await host.page.setViewportSize({ width: 320, height: 640 });
@@ -1812,48 +1798,10 @@ test("expanding the completion summary keeps the page still and keeps focus on t
   await frame.locator('#goal-filter button[data-value="completed"]').click();
   await frame.waitForSelector("#goal-g");
   await click(frame, "goal-g");
-  await frame.waitForSelector("#viewSummary");
-  await frame.waitForFunction(() => document.documentElement.scrollHeight > innerHeight + 80);
-  await frame.evaluate(() => {
-    const top = document.querySelector("#viewSummary").getBoundingClientRect().top + scrollY;
-    window.scrollTo(0, Math.min(Math.max(0, top - 80), document.documentElement.scrollHeight - innerHeight));
-  });
-  await frame.waitForFunction(() => scrollY > 0);
-  const measure = () => frame.evaluate(() => {
-    const button = document.querySelector("#viewSummary");
-    const rect = button.getBoundingClientRect();
-    return {
-      y: Math.round(scrollY), top: Math.round(rect.top), height: Math.round(rect.height),
-      label: button.innerText.replace(/\s+/g, " ").trim(),
-      expanded: button.getAttribute("aria-expanded"),
-      focus: document.activeElement?.id ?? "",
-      memorial: !!document.querySelector("#snapshot .memorial"),
-    };
-  });
-  const tap = async () => {
-    const box = await frame.locator("#viewSummary").boundingBox();
-    await host.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  };
-  const before = await measure();
-  await tap();
   await frame.waitForSelector("#snapshot .memorial");
-  await frame.waitForFunction(() => document.querySelector("#viewSummary")?.getAttribute("aria-expanded") === "true");
-  const opened = await measure();
-  assert.equal(opened.y, before.y);
-  assert.equal(opened.top, before.top);
-  assert.equal(opened.focus, "viewSummary");
-  assert.equal(opened.expanded, "true");
-  assert.equal(opened.memorial, true);
-  assert.match(opened.label, /收起达成摘要/);
-
-  await tap();
-  await frame.waitForFunction(() => !document.querySelector("#snapshot .memorial"));
-  await frame.waitForFunction(() => document.querySelector("#viewSummary")?.getAttribute("aria-expanded") === "false");
-  const closed = await measure();
-  assert.equal(closed.y, before.y);
-  assert.equal(closed.top, before.top);
-  assert.equal(closed.focus, "viewSummary");
-  assert.match(closed.label, /查看达成摘要/);
+  assert.equal(await frame.locator("#snapshot .memorial").isVisible(), true);
+  assert.equal(await frame.locator("#viewSummary, #collapseSummary").count(), 0);
+  assert.equal(await frame.locator("#complete").count(), 0);
 });
 
 test("goal details show the due date and days left in the hero without the start date", async t => {
@@ -1965,7 +1913,10 @@ test("pace check shares one compact row with the deadline and never creates a no
   const guide = frame.locator(".detail-action .action-guidance");
   assert.equal(await guide.innerText(), "临近截止");
   const form = await open(host, "edit");
+  // Let the sliding dialog finish before choosing the control.
+  await form.locator("#editor").evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)));
   await form.locator('#pace button[data-value="even"]').click();
+  assert.equal(await form.locator("#pace").evaluate(node => node.value), "even");
   await saveForm(host, form);
   await waitText(frame, ".pace-time", "80%");
   for (const [width, language, dark] of [[320, "zh", false], [390, "en", true], [1200, "zh", true]]) {
@@ -1981,6 +1932,7 @@ test("pace check shares one compact row with the deadline and never creates a no
     assert.ok((await frame.locator(".detail-action").boundingBox()).height <= 50, `compact card at ${width}`);
   }
   const edit = await open(host, "edit");
+  await edit.locator("#editor").evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)));
   await edit.locator('#pace button[data-value="deadlines"]').click();
   await saveForm(host, edit);
   await frame.waitForSelector(".pace-time", { state: "detached" });
@@ -2790,7 +2742,8 @@ test("history y-axis ticks keep multi-digit numbers horizontal and aligned", asy
       assert.equal(tick.lines, 1, context);
       assert.equal(tick.display, "nowrap", context);
       if (tick.value.length > 1) assert.ok(tick.width >= axis.ticks[0].width * 1.5, context);
-      assert.ok(tick.left >= axis.ticks[0].plotLeft - .5, context);
+      // At 2x DPR, browser glyph bounds can round by up to one CSS pixel beyond the plot edge.
+      assert.ok(tick.left >= axis.ticks[0].plotLeft - 1, context);
       assert.ok(tick.right <= tick.canvasLeft - 1, context);
       assert.ok(!tick.clipped, context);
     }
