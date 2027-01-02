@@ -1,12 +1,12 @@
 {
   "name": { "zh": "目标", "en": "Goals" },
-  "description": { "zh": "按关联事项的完成比例跟踪目标进度，确认达成后保留摘要。", "en": "Track progress as you complete linked tasks and save a snapshot when you confirm a goal is complete." },
-  "author": { "name": "待确认（本地开发）" },
-  "version": "0.77.1",
+  "description": { "zh": "完成关联事项，自动更新目标进度。", "en": "Track goal progress automatically as you complete linked tasks." },
+  "author": { "name": "Oahgnoh" },
+  "version": "0.77.2",
   "api": "1.6",
   "categories": ["view"],
   "icon": "icon.svg",
-  "screenshots": ["overview.png"],
+  "screenshots": ["overview.png", "linked-tasks.png", "trends.png"],
   "screens": ["phone", "computer"],
   "permissions": ["read", "write"],
   "pages": [
