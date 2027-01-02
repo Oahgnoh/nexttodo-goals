@@ -5,13 +5,11 @@ import { installMockNt } from "./mock-nt.ts";
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
 function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject, sidebarSwipe }) {
   const store = new Map();
-  const device = new Map(); // Survives a page reload; never part of shared goal data.
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
   let holdDialogRead, heldReply;
   let tasks = [], denied = false, pickedTask = null;
   let folders = [], shares = [], prefs = {}, pickedFolder = null, pickedChoice = null;
-  let layer = 0;
   const choiceCalls = [];
   const badges = new Map(), marks = new Map(), cards = new Map();
   let context = { id: "goals", place: "page", user: "me", language: "zh", layout: "narrow", theme: { base: "default", dark: false } };
@@ -20,10 +18,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
     const frame = document.createElement("iframe");
     frame.name = name;
     frame.sandbox.add("allow-scripts");
-    // Dialogs and panels are opaque-origin frames over the page. Give each
-    // mounted surface an explicit layer so Chromium hit-tests the newest one,
-    // even while a transformed child in the page underneath is animating.
-    frame.style.cssText = `position:fixed;inset:0;width:100%;height:100%;border:0;z-index:${++layer}`;
+    frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
     if (initial.place === "background") frame.style.display = "none";
     const args = JSON.stringify(initial).replaceAll("<", "\\u003c");
     const bootstrap = `<script>(${inject})(${args},${writes},${sidebarSwipe})</script>`;
@@ -208,10 +203,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
         notify();
         break;
       }
-      case "device.keys": return reply([...device.keys()]);
-      case "device.get": return reply(device.get(first));
-      case "device.set": device.set(first, second); return reply();
-      case "device.remove": device.delete(first); return reply();
       case "keys": return reply([...store.keys()]);
       case "get": return reply(store.get(first));
       case "set":
@@ -282,12 +273,6 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
   });
   window.mockHost = {
     closeEditor, marks, cards,
-    deviceSnapshot() { return Object.fromEntries(device); },
-    reloadGoals() {
-      main.frame.remove();
-      main = mount(html, context);
-      return main.loaded;
-    },
     // Hold one snapshot, not the request: later changes can overtake it.
     holdNextDialogRead(method) { holdDialogRead = method; },
     get dialogReadHeld() { return !!heldReply; },
@@ -352,10 +337,6 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHt
   await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString(), sidebarSwipe });
   return {
     page, errors, frame: await ready("goals"),
-    async reloadGoals() {
-      await page.evaluate(() => window.mockHost.reloadGoals());
-      return ready("goals");
-    },
     openEditor: () => dialog("editor"),
     openLink: () => dialog("link"),
     openCreate: () => dialog("create-task"),

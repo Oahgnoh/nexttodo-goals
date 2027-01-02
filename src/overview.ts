@@ -6,17 +6,6 @@ export type Filter = Goal["status"] | "archived";
 export type OverviewCard = { goal: Goal; score: Score };
 export type ListTools = { query: string; order: "default" | "due" | "name" };
 export const category = (goal: Goal): Filter => goal.archivedAt !== null ? "archived" : goal.status;
-export const isPinned = (goal: Goal) => goal.pinned === true && category(goal) === "active";
-
-// Pinning changes only the active overview. Unpinning restores the prior
-// edit order; pausing and resuming a goal retains its place among pins.
-export function togglePin(goal: Goal): Goal {
-  if (category(goal) !== "active") throw Object.assign(new Error(), { code: "conflict" });
-  const next = { ...goal };
-  if (goal.pinned) delete next.pinned;
-  else next.pinned = true;
-  return next;
-}
 
 // Only the local list is filtered/sorted. Keep the board and its tie order intact.
 export function matchingCards(cards: OverviewCard[], tools: ListTools, language: string) {
@@ -29,8 +18,7 @@ export function matchingCards(cards: OverviewCard[], tools: ListTools, language:
     const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
     matches.sort((a, b) => collator.compare(a.goal.name, b.goal.name));
   }
-  // Stable partition after the selected sort so each group follows it too.
-  return matches.sort((a, b) => Number(isPinned(b.goal)) - Number(isPinned(a.goal)));
+  return matches;
 }
 
 export function overviewPlan(board: Board, filter: Filter) {

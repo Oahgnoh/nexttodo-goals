@@ -7,17 +7,15 @@ import { trend, type TrendState } from "./history-trend";
 import { en, mark, monthDay, rise, shortDate, tool, zh, type Language } from "./history-ui";
 import { errorKey, ui, type Board } from "./host";
 import { category } from "./overview";
-import { getHistoryPreferences, historyRanges, setHistoryInfo, setHistoryRange, setHistoryWeekly } from "./preferences";
 import { strings } from "./strings";
 import "./history.css";
 
 type State = TrendState & { goalId: string; range: WindowSize; page: number; info: boolean; tab: number; size?: number };
 // Stored goal IDs cannot contain a colon, including goals named “All”.
 const allGoals = ":all";
-export function newHistory(goalId = allGoals, range?: WindowSize): State {
-  const prefs = getHistoryPreferences();
-  return { goalId, ...prefs, range: range ?? prefs.range, page: 0, day: "", tab: 0 };
-}
+const windows = [7, 30, 90, "all"] as const;
+export const newHistory = (goalId = allGoals, range: WindowSize = 30): State =>
+  ({ goalId, range, page: 0, day: "", info: false, tab: 0, weekly: false });
 
 // Keep custom near-white and near-black swatches visible against the current
 // surface. The host already supplies a theme-adjusted primary for unset colours.
@@ -56,7 +54,7 @@ export function historyPage(board: Board, state: State, language: Language, open
   const ranges = el("nt-segmented", "history-ranges") as NtSegmented;
   ranges.id = "history-range";
   ranges.setAttribute("aria-label", t.range);
-  for (const n of historyRanges) ranges.append(new Option(n === "all" ? t.all : t.short(n), String(n)));
+  for (const n of windows) ranges.append(new Option(n === "all" ? t.all : t.short(n), String(n)));
   const mobileRange = el("button", "history-mobile-range");
   mobileRange.id = "history-mobile-range";
   const help = el("button", "history-help", mark("info", 17), el("span", "", t.info));
@@ -78,10 +76,7 @@ export function historyPage(board: Board, state: State, language: Language, open
     note.hidden = !open;
     help.setAttribute("aria-expanded", String(open));
   }
-  help.onclick = () => {
-    explain(!state.info);
-    void setHistoryInfo(state.info);
-  };
+  help.onclick = () => explain(!state.info);
   explain(state.info);
   const tabs = el("div", "history-tabs");
   tabs.setAttribute("role", "group");
@@ -143,16 +138,15 @@ export function historyPage(board: Board, state: State, language: Language, open
     rise(body);
   }
   function changeRange(value: string) {
-    const range = historyRanges.find(n => String(n) === value);
+    const range = windows.find(n => String(n) === value);
     if (range === undefined || range === state.range) return;
     Object.assign(state, { range, day: "", page: 0 });
-    void setHistoryRange(range);
     render();
     rise(body);
   }
   const rangeText = (range: WindowSize) => range === "all" ? t.allTime : t.recent(range);
   choose(scope, choices, () => state.goalId, changeGoal);
-  choose(mobileRange, historyRanges.map(n => ({ value: String(n), label: rangeText(n) })), () => String(state.range), changeRange);
+  choose(mobileRange, windows.map(n => ({ value: String(n), label: rangeText(n) })), () => String(state.range), changeRange);
   ranges.onchange = () => changeRange(ranges.value);
 
   function showRecords(days: DayPoint[]) {
@@ -239,7 +233,6 @@ export function historyPage(board: Board, state: State, language: Language, open
       refreshLog();
     }, weekly => {
       Object.assign(state, { weekly, day: "", page: 0 });
-      void setHistoryWeekly(weekly);
       drawTrend();
       page.querySelector<HTMLElement>(weekly ? "#history-weekly" : "#history-daily")?.focus({ preventScroll: true });
     }, () => setTab(2));

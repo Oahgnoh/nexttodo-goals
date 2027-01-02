@@ -73,10 +73,6 @@ export function installMockNt(initial: FrameContext, writes = 0, supportsSidebar
     keys: () => call("keys"), get: key => call("get", key),
     set: (key, value) => call("set", key, value), remove: key => call("remove", key),
   };
-  const deviceStorage: Nt["storage"] = {
-    keys: () => call("device.keys"), get: key => call("device.get", key),
-    set: (key, value) => call("device.set", key, value), remove: key => call("device.remove", key),
-  };
   const ui: MockUi = {
     async toast(text) { toasts.push(text); },
     async sound(name) { sounds.push(name); },
@@ -140,7 +136,6 @@ export function installMockNt(initial: FrameContext, writes = 0, supportsSidebar
       set: (name: string, value: unknown) => call("cards.set", name, value),
     }, "cards."),
     storage: guarded(storage, "storage."), ui: guarded(ui, "ui."),
-    device: guarded({ storage: guarded(deviceStorage, "device.storage.") }, "device."),
     format: guarded({
       async date(day: string) {
         return new Intl.DateTimeFormat(context.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day));
@@ -362,12 +357,6 @@ export function installMockNt(initial: FrameContext, writes = 0, supportsSidebar
     attributeChangedCallback() { this.sync(); }
     draw() {
       const options = [...this.querySelectorAll("option")];
-      const buttons = [...this.seg.querySelectorAll("button")];
-      if (buttons.length === options.length && buttons.every((button, index) =>
-        button.dataset.value === options[index].value && button.textContent === (options[index].textContent ?? ""))) {
-        this.sync();
-        return;
-      }
       this.seg.innerHTML = options.map(option => `<button type="button" data-value="${option.value}">${option.textContent ?? ""}</button>`).join("");
       this.seg.style.setProperty("--n", String(options.length));
       this.sync();

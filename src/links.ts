@@ -103,7 +103,7 @@ export function isLinkOrder(value: unknown): value is LinkOrder {
     new Set(value.map(entry => entry[0])).size === value.length;
 }
 
-// Details and next actions share manual order. New links follow the saved ones chronologically.
+// Only details use manual order. New links follow the saved ones in the usual chronological order.
 export function orderedLinks(links: Link[], order?: LinkOrder) {
   if (!order) return links;
   const rest = new Map(links.map(link => [link.taskId, link]));
