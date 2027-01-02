@@ -61,6 +61,16 @@ function slideIn(node: Element | null, dir: "next" | "prev") {
   node.addEventListener("animationend", () => node.classList.remove("switch-next", "switch-prev"), { once: true });
 }
 
+function crest(goal: Goal) {
+  const glyph = el("nt-glyph");
+  glyph.setAttribute("size", "19");
+  glyph.setAttribute("icon", goal.icon ?? "target");
+  if (goal.color) glyph.setAttribute("color", goal.color);
+  const badge = accentStyle(el("span", "crest", glyph), goal);
+  badge.setAttribute("aria-hidden", "true");
+  return badge;
+}
+
 function action(key: TextKey, symbol: string, click: () => void, variant: "filled" | "text" | "tonal" = "text", id: string = key) {
   const button = ntButton(variant, icon(symbol), el("span", "", t[key]));
   button.id = id;
@@ -216,7 +226,7 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
 
 function tile(card: OverviewCard) {
   const { goal, score } = card;
-  const title = el("span", "tile-heading", el("span", "goal-name", goal.name));
+  const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
   const copy = el("span", "tile-copy", title);
   const meta = el("span", "meta");
   const { current, total, percent } = score;
@@ -501,13 +511,24 @@ function command(key: TextKey, symbol: string, click?: () => void, id: string = 
   return button;
 }
 
+function heroGlyph(goal: Goal, size: number) {
+  const glyph = el("nt-glyph");
+  glyph.setAttribute("size", String(size));
+  glyph.setAttribute("icon", goal.icon ?? "target");
+  return glyph;
+}
+
 function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLElement) {
   const hero = el("section", "detail-hero");
   hero.classList.toggle("no-date", !goal.due);
+  const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 136));
+  watermark.setAttribute("aria-hidden", "true");
+  const avatar = el("span", "detail-hero-avatar", heroGlyph(goal, 24));
+  avatar.setAttribute("aria-hidden", "true");
   const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
   const heading = el("div", "detail-hero-title", title, el("span", "detail-hero-badge", t[goal.status]));
-  const top = el("div", "detail-hero-top", heading);
+  const top = el("div", "detail-hero-top", avatar, heading);
   if (goal.due) {
     // Say which date this is: a lone date reads as either start or due.
     // Chinese puts the tag after the date, English reads naturally before it.
@@ -544,7 +565,7 @@ function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLEleme
       figure.append(el("span", "detail-hero-unit", summary));
     }
   }
-  hero.append(top, figure, more);
+  hero.append(watermark, top, figure, more);
   return hero;
 }
 

@@ -1,4 +1,4 @@
-import type { FolderColor, Json, Nt } from "@nexttodo/plugin";
+import type { FolderColor, FolderIcon, Json, Nt } from "@nexttodo/plugin";
 import { createPrefix, inputsFor, isLink, isLinkOrder, isPending, linkState, samePosition, validId,
   type Link, type LinkOrder, type PendingCreate, type References, type TaskView } from "./links.ts";
 import { measure, scoreFromCounts, type Input, type Score } from "./progress.ts";
@@ -10,6 +10,7 @@ export type GoalFields = {
   description: string;
   start: string | null;
   due: string | null;
+  icon: FolderIcon | null;
   color: FolderColor | null;
   evenPace?: boolean;
 };
@@ -25,9 +26,6 @@ export type Goal = GoalFields & {
   summary: Summary | null;
 };
 type StoredGoal = Omit<Goal, "archivedAt"> & { archivedAt: number | null };
-// Retired v3 records may still carry their old icon. It is validated only as
-// part of the old record shape, then ignored and removed on the next save.
-type StoredRecord = StoredGoal & { icon?: string | null };
 type LegacySnapshot = Pick<Goal, "id" | "status" | "summary"> & { version: 1; archivedAt: number };
 export type Transition = "pause" | "resume";
 function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "unavailable" | "unfinished"): never {
@@ -42,6 +40,12 @@ export function validate({ name, start, due }: GoalFields): "name" | "start" | "
 }
 
 // SDK presets are types only. Validate persisted input before passing it to host components.
+const icons = new Set<FolderIcon>([
+  "briefcase", "graduation-cap", "book", "pen", "file", "laptop", "code", "flask", "calculator", "lightbulb",
+  "target", "house", "cart", "utensils", "coffee", "shirt", "baby", "paw", "heart", "gift", "dumbbell", "bike",
+  "heart-pulse", "pill", "wallet", "piggy-bank", "plane", "car", "map-pin", "music", "camera", "palette",
+  "gamepad", "star", "flag", "rocket", "trophy", "wrench", "leaf", "users",
+]);
 const colors = new Set<FolderColor>([
   "red", "orange", "amber", "yellow", "lime", "green", "teal", "cyan", "blue", "indigo", "purple", "pink", "brown", "gray",
 ]);
@@ -63,17 +67,14 @@ function validSummary(goal: Pick<StoredGoal, "summary" | "status" | "archivedAt"
     (status === "completed" ? current === total : current <= total);
 }
 
-function isStoredGoal(value: unknown, id: string): value is StoredRecord {
+function isStoredGoal(value: unknown, id: string): value is StoredGoal {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const goal = value as StoredRecord;
-  const { version, description, color, createdAt, updatedAt, archivedAt } = goal;
+  const goal = value as StoredGoal;
+  const { version, description, color, icon, createdAt, updatedAt, archivedAt } = goal;
   if (version !== 3 || !validId(id) || goal.id !== id || validate(goal)) return false;
   const hasPace = Object.hasOwn(goal, "evenPace");
-  const hasRetiredIcon = Object.hasOwn(goal, "icon");
-  if (Object.keys(goal).length !== 12 + (hasPace ? 1 : 0) + (hasRetiredIcon ? 1 : 0)) return false;
-  if ((hasPace && typeof goal.evenPace !== "boolean") ||
-      (hasRetiredIcon && goal.icon !== null && typeof goal.icon !== "string")) return false;
-  if (typeof description !== "string") return false;
+  if (Object.keys(goal).length !== (hasPace ? 14 : 13) || (hasPace && typeof goal.evenPace !== "boolean")) return false;
+  if (typeof description !== "string" || (icon !== null && !icons.has(icon))) return false;
   if (color !== null && !colors.has(color) && !(typeof color === "string" && /^#[a-f\d]{6}$/i.test(color))) return false;
   if (!timestamp(createdAt) || !timestamp(updatedAt) || updatedAt < createdAt) return false;
   if (archivedAt !== null && (!timestamp(archivedAt) || archivedAt < createdAt || archivedAt > updatedAt)) return false;
@@ -88,19 +89,15 @@ function validBackup(value: unknown, id: string, key: string) {
 }
 
 export function isGoal(value: unknown, id: string): value is Goal {
-  return isStoredGoal(value, id) && !Object.hasOwn(value, "icon") && value.archivedAt === null;
+  return isStoredGoal(value, id) && value.archivedAt === null;
 }
 
 // Read older v3 records without rewriting storage during a refresh or sync.
-// The retired icon is discarded in memory; a later explicit save writes the
-// current shape, while read-only views leave the stored record untouched.
 // An old archive must never start work again or turn a 100% score into a confirmation.
-function liveGoal(value: StoredRecord): Goal {
-  const goal: StoredRecord = { ...value };
-  delete goal.icon;
-  if (goal.archivedAt === null) return goal as Goal;
-  return goal.status === "completed" ? { ...goal, archivedAt: null } :
-    { ...goal, archivedAt: null, status: "paused", summary: null };
+function liveGoal(value: StoredGoal): Goal {
+  if (value.archivedAt === null) return value as Goal;
+  return value.status === "completed" ? { ...value, archivedAt: null } :
+    { ...value, archivedAt: null, status: "paused", summary: null };
 }
 
 function checked(goal: Goal): Goal {
@@ -109,8 +106,8 @@ function checked(goal: Goal): Goal {
 }
 
 // A form may have been populated from a complete Goal. Never spread its lifecycle fields.
-function editable({ name, description, start, due, color, evenPace }: GoalFields) {
-  return { name: name.trim(), description, start, due, color, ...(evenPace === undefined ? {} : { evenPace }) };
+function editable({ name, description, start, due, icon, color, evenPace }: GoalFields) {
+  return { name: name.trim(), description, start, due, icon, color, ...(evenPace === undefined ? {} : { evenPace }) };
 }
 
 export function createGoal(id: string, fields: GoalFields, now: number): Goal {
@@ -222,7 +219,7 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
     return { goals, invalid, incomplete, cleanup, links, orders, invalidLinks, creates };
   }
 
-  async function stored(id: string): Promise<StoredRecord | undefined> {
+  async function stored(id: string): Promise<StoredGoal | undefined> {
     const record = await storage.get(prefix + id);
     if (record === undefined) return undefined;
     return isStoredGoal(record, id) ? record : fail("conflict");

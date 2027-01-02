@@ -11,7 +11,7 @@ const zone = "Asia/Shanghai";
 const at = day => Date.parse(`${day}T12:00:00+08:00`);
 const today = "2027-02-01";
 const base = createGoal("g", { name: "Run", description: "", start: "2027-01-26", due: "2027-02-04",
-  color: null }, at("2027-01-01"));
+  icon: null, color: null }, at("2027-01-01"));
 const even = editGoal(base, { ...base, evenPace: true }, at("2027-01-02"));
 const done = (id, day = today) => ({ id, status: "done", done_at: at(day) });
 const open = { id: "open", status: "ready" };

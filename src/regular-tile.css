@@ -12,6 +12,10 @@
 }
 .regular .tile-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tile-heading { display: flex; align-items: center; gap: 10px; }
+.tile-heading .crest {
+  width: 32px; height: 32px; border-radius: min(10px, var(--radius));
+  background: color-mix(in srgb, var(--tile-color) 11%, var(--nt-group));
+}
 .tile-heading .goal-name { flex: 1; min-width: 0; font-size: 16px; line-height: 22px; }
 .tile-heading .percentage {
   flex: none; font-size: 22px; line-height: 26px; letter-spacing: -.02em; font-weight: 700;
