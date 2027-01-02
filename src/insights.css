@@ -1,0 +1,47 @@
+/* Compact evidence and reflection controls layered into the existing detail surface. */
+.insights-recent {
+  margin: calc(var(--space-2) * -1) 0 0;
+  color: var(--nt-text-variant);
+  font-size: var(--caption-size);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.insights-count { color: var(--nt-text); font-weight: 600; }
+.insights-warning { color: var(--warn-text, var(--nt-text-variant)); }
+.insights-hint { color: var(--nt-text-variant); }
+.insights-reflection {
+  display: flex; align-items: start; gap: var(--space-2); margin-top: var(--space-3);
+  min-width: 0; line-height: 1.5; overflow-wrap: anywhere;
+}
+.insights-reflection-text, .insights-reflection-empty { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; }
+.insights-reflection-empty { color: var(--nt-text-variant); }
+.insights-edit {
+  flex: none; min-height: 32px; padding: 4px 8px; border-radius: var(--radius-button);
+  color: var(--nt-primary); font-size: var(--caption-size); font-weight: 600;
+}
+.insights-edit:is(:hover, :active) { background: var(--nt-press); }
+.insights-reflection-dialog {
+  box-sizing: border-box; width: min(100% - 2rem, 28rem); max-width: 28rem; margin: auto;
+  padding: var(--space-4); border: 1px solid var(--nt-outline-variant); border-radius: var(--radius-card);
+  color: var(--nt-text); background: var(--nt-group); box-shadow: var(--card-edge);
+}
+.insights-reflection-dialog::backdrop { background: color-mix(in srgb, var(--nt-text) 36%, transparent); }
+.insights-dialog-title { margin: 0 0 var(--space-3); font-size: var(--body-size); }
+.insights-reflection-input {
+  box-sizing: border-box; display: block; width: 100%; min-height: 7rem; resize: vertical;
+  padding: var(--space-2); border: 1px solid var(--nt-outline-variant); border-radius: var(--radius-small);
+  color: inherit; background: var(--nt-surface, var(--nt-group)); font: inherit; line-height: 1.5;
+}
+.insights-reflection-input:focus-visible { outline: var(--ring); outline-offset: var(--ring-offset); }
+.insights-dialog-actions { display: flex; justify-content: end; gap: var(--space-2); margin-top: var(--space-3); }
+.insights-dialog-actions button {
+  min-height: var(--control); padding-inline: var(--space-3); border-radius: var(--radius-button);
+  color: var(--nt-primary); font-weight: 600;
+}
+.insights-dialog-actions #reflection-save { color: var(--nt-on-primary); background: var(--nt-primary); }
+.insights-dialog-actions button:disabled { opacity: .55; cursor: wait; }
+.insights-error { margin: var(--space-2) 0 0; color: var(--error-text); font-size: var(--caption-size); }
+@media (max-width: 30rem) {
+  .insights-reflection-dialog { width: calc(100% - 1rem); padding: var(--space-3); }
+  .insights-reflection { align-items: center; }
+}

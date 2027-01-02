@@ -15,16 +15,25 @@ export type GoalFields = {
   evenPace?: boolean;
 };
 
-type Summary = Pick<Score, "current" | "total"> & { at: number };
+export type Summary = Pick<Score, "current" | "total"> & {
+  at: number;
+  /** Frozen completion activity, present only when all completion times were reliable. */
+  activeDays?: number;
+  /** Optional plain-text note kept with the frozen summary. */
+  reflection?: string;
+};
 export type Goal = GoalFields & {
   id: string;
   version: 3;
   status: "active" | "paused" | "completed";
+  /** Optional lifecycle marker written by the overview's pin action. */
+  pinned?: true;
   archivedAt: number | null;
   createdAt: number;
   updatedAt: number;
   summary: Summary | null;
 };
+export type CompletionActivity = { activeDays: number };
 export type Transition = "pause" | "resume" | "archive" | "restore";
 function fail(code: "invalid" | "conflict" | "not_found" | "too_fast" | "unavailable" | "unfinished"): never {
   throw Object.assign(new Error(code), { code });
@@ -55,13 +64,23 @@ function timestamp(value: number) {
 function validSummary(goal: Goal) {
   const { summary, status, archivedAt } = goal;
   if (status !== "completed" && archivedAt === null) return summary === null;
-  if (!summary || Object.keys(summary).length !== 3) return false;
+  if (!summary || Object.keys(summary).length < 3 || Object.keys(summary).length > 5) return false;
+  const keys = new Set(Object.keys(summary));
+  if (!["at", "current", "total"].every(key => keys.has(key)) ||
+      [...keys].some(key => !["at", "current", "total", "activeDays", "reflection"].includes(key)) ||
+      (status !== "completed" && (keys.size !== 3 || keys.has("activeDays") || keys.has("reflection")))) return false;
   const { at, current, total } = summary;
   if (!timestamp(at) || at < goal.createdAt || at > (archivedAt ?? goal.updatedAt)) return false;
   if (status !== "completed" && at !== archivedAt) return false;
   if (current === null || total === null) return status !== "completed" && current === null && total === null;
-  return Number.isSafeInteger(current) && Number.isSafeInteger(total) && total > 0 && current >= 0 &&
-    (status === "completed" ? current === total : current <= total);
+  if (!Number.isSafeInteger(current) || !Number.isSafeInteger(total) || total <= 0 || current < 0 ||
+      (status === "completed" ? current !== total : current > total)) return false;
+  if (Object.hasOwn(summary, "activeDays") &&
+      (typeof summary.activeDays !== "number" || !Number.isSafeInteger(summary.activeDays) ||
+       summary.activeDays < 1 || summary.activeDays > total)) return false;
+  if (Object.hasOwn(summary, "reflection") &&
+      (typeof summary.reflection !== "string" || !summary.reflection.trim() || summary.reflection.length > 280)) return false;
+  return true;
 }
 
 export function isGoal(value: unknown, id: string): value is Goal {
@@ -70,7 +89,9 @@ export function isGoal(value: unknown, id: string): value is Goal {
   const { version, description, color, icon, createdAt, updatedAt, archivedAt, status } = goal;
   if (version !== 3 || !validId(id) || goal.id !== id || validate(goal)) return false;
   const hasPace = Object.hasOwn(goal, "evenPace");
-  if (Object.keys(goal).length !== (hasPace ? 14 : 13) || (hasPace && typeof goal.evenPace !== "boolean")) return false;
+  const hasPinned = Object.hasOwn(goal, "pinned");
+  if (Object.keys(goal).length !== 13 + Number(hasPace) + Number(hasPinned) ||
+      (hasPace && typeof goal.evenPace !== "boolean") || (hasPinned && goal.pinned !== true)) return false;
   if (typeof description !== "string" || (icon !== null && !icons.has(icon))) return false;
   if (color !== null && !colors.has(color) && !(typeof color === "string" && /^#[a-f\d]{6}$/i.test(color))) return false;
   if (!timestamp(createdAt) || !timestamp(updatedAt) || updatedAt < createdAt) return false;
@@ -127,10 +148,15 @@ export function transition(goal: Goal, action: Transition, now: number, inputs: 
   fail("conflict");
 }
 
-export function completeGoal(goal: Goal, now: number, inputs: Input = {}): Goal {
+export function completeGoal(goal: Goal, now: number, inputs: Input = {}, activity?: CompletionActivity): Goal {
   if (goal.status !== "active" || goal.archivedAt !== null) fail("conflict");
   const updatedAt = Math.max(now, goal.updatedAt);
   const summary = snapshot(inputs, updatedAt, true);
+  if (activity !== undefined) {
+    if (!activity || typeof activity !== "object" || Object.keys(activity).length !== 1 ||
+        typeof activity.activeDays !== "number") fail("invalid");
+    summary.activeDays = activity.activeDays;
+  }
   return checked({ ...goal, status: "completed", updatedAt, summary });
 }
 

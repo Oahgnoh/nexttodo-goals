@@ -2,7 +2,7 @@ import { completeGoal, reopenGoal, same, transition, viewOf, type Goal, type Tra
 import { goalAccent } from "./accent";
 import { colorRoles } from "./task-color";
 import type { Score } from "./progress";
-import { category, matchingCards, overviewPlan, type Filter, type ListTools, type OverviewCard } from "./overview";
+import { category, isPinned, matchingCards, overviewPlan, togglePin, type Filter, type ListTools, type OverviewCard } from "./overview";
 import { boardReader, connect, errorKey, formatDate, loadBoard, readTask, recoverCreate, store, ui, type Board } from "./host";
 import { blocked, hasReadyTask, reasonText } from "./task-state";
 import { detailAction, detailDestination } from "./detail-action";
@@ -13,22 +13,30 @@ import { historyPage, newHistory } from "./history-view";
 import { inputsFor, orderedLinks, samePosition, type Link, type PendingCreate, type TaskView } from "./links";
 import { taskFilters, taskList, taskFeedback, type TaskFilter } from "./task-list";
 import { canCheck, taskUpdate } from "./task-check";
+import { nextAction } from "./next-action";
+import { nextActionRow } from "./next-action-view";
+import { forgetGoalPreferences, getOrder, getSummaryExpanded, getTaskFilter, loadPreferences,
+  setOrder, setSummaryExpanded, setTaskFilter } from "./preferences";
 import { el, focusControl, icon, ntButton, progressBar as track, type NtSelect } from "./dom";
 import { confirmationDay, memorialDays } from "./memorial";
+import { completionActivity } from "./insights";
+import { editReflection, recentProgressRow, reflectionRow } from "./insights-view";
 import { narrowEnglishStatus, strings, type TextKey } from "./strings";
 import "./style.css";
 import "./regular-tile.css";
+import "./next-action.css";
+import "./insights.css";
 import "./goal-detail.css";
 
 const main = document.querySelector("main")!;
 let t = strings.zh;
 let healthText = healthStrings.zh;
 let board: Board;
-const defaultTaskFilter = "doable";
-let taskFilter: TaskFilter = defaultTaskFilter;
+let taskFilter: TaskFilter = "doable";
 let historyState: ReturnType<typeof newHistory> | undefined;
 let filter: Filter = "active";
 let listTools: ListTools | undefined;
+const searches = new Map<Filter, string>(); // Session only, never stored on the device.
 let selected: string | null = null;
 let unregister: (() => void) | undefined;
 let sidebarSwipeEnabled = false;
@@ -101,6 +109,16 @@ function day(value: string) {
   return time;
 }
 
+function writeReflection(goal: Goal) {
+  if (busy || document.getElementById("reflection-dialog")) return;
+  editReflection(goal, nt.context.language, async updated => {
+    // Use the exact snapshot shown when the dialog opened. A concurrent
+    // reopen, edit or removal must not be overwritten by a late save.
+    await store.save(updated, goal);
+    await refresh();
+  });
+}
+
 function completionNotice() {
   if (notice) {
     const bar = el("section", "completion-notice");
@@ -108,6 +126,10 @@ function completionNotice() {
     bar.dataset.tone = "success";
     bar.setAttribute("role", "status");
     bar.append(icon("check"), el("span", "", t.completedNotice));
+    const goal = board.goals.find(g => g.id === notice!.goalId);
+    if (goal?.status === "completed" && goal.summary && !goal.summary.reflection) {
+      bar.append(action("writeReflection", "pencil", () => writeReflection(goal)));
+    }
     const view = ntButton("text", t.viewCompleted);
     view.id = "view-completed";
     view.onclick = () => {
@@ -120,6 +142,8 @@ function completionNotice() {
       draw();
       const target = document.getElementById(`goal-${goalId}`) ?? selectedFilter();
       target?.focus({ preventScroll: true });
+      // Under a saved name or deadline sort the new completion may not be first.
+      target?.scrollIntoView({ block: "nearest" });
     };
     bar.append(view);
     return bar;
@@ -152,13 +176,18 @@ async function confirmGoalFlow(goalId: string): Promise<"done" | "cancelled" | "
   const fresh = await loadBoard();
   const after = confirmBasis(fresh, goalId);
   if (!after || !same(after, ready)) return "changed";
-  await store.save(completeGoal(after.goal, Date.now(), inputsFor(goalId, fresh)), after.goal);
+  const activity = completionActivity(after.goal, fresh);
+  await store.save(completeGoal(after.goal, Date.now(), inputsFor(goalId, fresh), activity), after.goal);
   return "done";
+}
+
+function visibleCards(cards: OverviewCard[]) {
+  return matchingCards(cards, listTools ?? { query: "", order: getOrder() }, nt.context.language);
 }
 
 async function confirmFromCard(goalId: string) {
   const { cards } = overviewPlan(board, filter);
-  const ids = (listTools ? matchingCards(cards, listTools, nt.context.language) : cards).map(card => card.goal.id);
+  const ids = visibleCards(cards).map(card => card.goal.id);
   const index = ids.indexOf(goalId);
   const neighbor = ids[index + 1] ?? ids[index - 1];
   await run(async () => {
@@ -190,16 +219,21 @@ function memorialCard(goal: Goal, score: Score) {
   const summary = goal.summary!;
   const end = confirmationDay(summary.at, board.zone);
   const card = el("div", celebrateId === goal.id ? "memorial celebrate" : "memorial");
-  card.append(el("div", "memorial-head", el("span", "memorial-kicker", t.completedOn), end ? day(end) : el("span", "", stamp(summary.at))));
+  const days = memorialDays(goal.start, summary.at, board.zone);
+  const dates = el("span", "memorial-range");
+  if (days && days > 1 && goal.start) dates.append(day(goal.start), " – ");
+  dates.append(end ? day(end) : stamp(summary.at));
+  card.append(el("div", "memorial-head", el("span", "memorial-kicker", t.completedOn), dates));
   card.append(el("h2", "memorial-title", goal.name));
   const main = el("strong", "memorial-value"), unit = el("span", "memorial-unit"), percent = el("span", "memorial-percent");
   main.textContent = String(score.current);
   unit.textContent = t.memorialTasksUnit(score.total ?? 0);
   percent.textContent = score.percent === null ? "" : `${score.percent}%`;
   card.append(el("div", "pair memorial-metric", el("span", "memorial-final", main, unit), percent));
-  card.append(el("p", "basis", caption(score)));
-  const days = memorialDays(goal.start, summary.at, board.zone);
-  if (days !== undefined) card.append(el("p", "memorial-days", t.memorialDays(days)));
+  const duration = [];
+  if (days !== undefined) duration.push(t.memorialDays(days));
+  if (summary.activeDays !== undefined) duration.push(t.activeDays(summary.activeDays));
+  if (duration.length) card.append(el("p", "memorial-days", duration.join(" · ")));
   card.append(el("p", "memorial-feedback", t.memorialDone));
   card.append(el("p", "basis", t.frozenBasis));
   return card;
@@ -261,6 +295,11 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
 function tile(card: OverviewCard) {
   const { goal, score } = card;
   const title = el("span", "tile-heading", crest(goal), el("span", "goal-name", goal.name));
+  if (isPinned(goal)) {
+    const mark = el("span", "pin-mark", icon("pin"), el("span", "sr-only", t.pinned));
+    mark.title = t.pinned;
+    title.append(mark);
+  }
   const copy = el("span", "tile-copy", title);
   const meta = el("span", "meta");
   const { current, total, percent } = score;
@@ -295,6 +334,10 @@ function tile(card: OverviewCard) {
   attachCardMenu(button, () => cardCommands(button, card));
   const stack = el("div", "regular", button);
   if (canConfirm) stack.append(confirmButton(goal, true));
+  const next = nextAction(goal, board);
+  if (next) stack.append(nextActionRow(next, nt.context.language,
+    control => void run(() => checkTask(next.link, next.task, control, true)),
+    () => void run(() => openTask(next.task.id))));
   return el("article", "goal-card", stack);
 }
 
@@ -337,7 +380,8 @@ function fitStatusFilter() {
 window.addEventListener("resize", fitStatusFilter);
 
 // Host segmented control, as the community plugin uses: options in, one value out.
-const searchThreshold = 8;
+// A saved sort must remain adjustable even after the list shrinks.
+const searchThreshold = 2;
 function statusFilter(counts: Record<Filter, number>, choose: (next: Filter) => void) {
   const wrapper = el("div", "status-filter");
   wrapper.toggleAttribute("data-searchable", !!listTools || Object.values(counts).some(n => n >= searchThreshold));
@@ -404,7 +448,11 @@ function searchableList(host: HTMLElement, cards: OverviewCard[], tools: ListToo
     }));
   }
   clear.onclick = () => { search.value = ""; update(); search.focus(); };
-  search.oninput = sort.onchange = update;
+  search.oninput = update;
+  sort.onchange = () => {
+    update();
+    void setOrder(tools.order);
+  };
   update();
 }
 
@@ -437,8 +485,11 @@ function overview() {
   scroll.id = "overview-scroll";
   // The segmented control stays put while its mark slides; only what is below it is drawn anew.
   const choose = (next: Filter, dir: "next" | "prev") => {
+    if (listTools) searches.set(filter, listTools.query);
+    else searches.delete(filter);
     filter = next;
-    listTools = undefined;
+    const query = searches.get(next);
+    listTools = query === undefined || !plan.counts[next] ? undefined : { query, order: getOrder() };
     issue = null;
     notice = undefined;
     document.getElementById("completion-notice")?.remove();
@@ -463,7 +514,7 @@ function overview() {
       toggle.setAttribute("aria-expanded", String(!!listTools));
       if (listTools) toggle.setAttribute("aria-controls", "goal-tools");
       toggle.onclick = () => {
-        listTools = listTools ? undefined : { query: "", order: "default" };
+        listTools = listTools ? undefined : { query: "", order: getOrder() };
         draw();
         const target = document.getElementById(listTools ? "goal-search" : "goal-find") ?? selectedFilter();
         target?.focus();
@@ -474,7 +525,7 @@ function overview() {
     scroll.querySelectorAll(":scope > .goal-tools, :scope > .grid, :scope > nt-empty").forEach(node => node.remove());
     let list: Element | null = null;
     if (listTools) searchableList(scroll, cards, listTools);
-    else if (cards.length) { list = el("div", "grid", ...cards.map(card => tile(card))); scroll.append(list); }
+    else if (cards.length) { list = el("div", "grid", ...visibleCards(cards).map(tile)); scroll.append(list); }
     else if (!counts[filter]) {
       const empty = { active: t.noActive, paused: t.noPaused, archived: t.noArchived, completed: t.noCompleted };
       list = el("nt-empty", "", empty[filter]);
@@ -568,20 +619,26 @@ async function openTask(id: string) {
 
 // A refresh can arrive before apply resolves. Keep the row in its current filter
 // just long enough to show feedback, never a cached title or a guessed score.
-async function checkTask(link: Link, task: TaskView, button: HTMLElement) {
+async function checkTask(link: Link, task: TaskView, button: HTMLElement, fromCard = false) {
   const { taskId, goalId } = link;
+  const inPlace = () => fromCard ? !selected && !historyState : selected === goalId;
+  if (fromCard) button.setAttribute("aria-busy", "true");
   const fresh = await loadBoard();
-  if (!button.isConnected || selected !== goalId) return;
+  if (!button.isConnected || !inPlace()) {
+    if (fromCard) button.removeAttribute("aria-busy");
+    return;
+  }
   const goal = fresh.goals.find(g => g.id === goalId);
   const current = fresh.tasks.get(taskId);
   if (!goal || goal.summary || goal.archivedAt !== null || goal.status !== "active" || !current ||
+      (fromCard && nextAction(goal, fresh)?.task.id !== taskId) ||
       !same(fresh.links.get(taskId), link) || !same(current, task) || !canCheck(current)) {
     await refresh();
     await ui.toast(t.taskChanged);
     return;
   }
   const filter = taskFilter;
-  checking = { taskId, filter };
+  if (!fromCard) checking = { taskId, filter };
   try {
     try { await nt.apply([taskUpdate(current, fresh.clock.day)]); }
     finally { await refresh(); }
@@ -596,11 +653,20 @@ async function checkTask(link: Link, task: TaskView, button: HTMLElement) {
   } finally {
     checking = undefined;
   }
-  if (selected !== goalId || loadIssue || taskFilter !== filter) return;
+  if (loadIssue || !inPlace() || (!fromCard && taskFilter !== filter)) return;
   const after = board.tasks.get(taskId);
   const completed = task.status !== "done" && after && (after.status === "done" ||
     (task.repeating && (after.completions ?? 0) > (task.completions ?? 0)));
   if (completed) void ui.sound("done").catch(() => {});
+  if (fromCard) {
+    if (!completed) await ui.toast(t.taskChanged);
+    // Refresh replaces the button. Don't move focus if the user has navigated elsewhere.
+    if (document.activeElement === main) {
+      const tile = document.getElementById(`goal-${goalId}`);
+      focusControl(tile?.parentElement?.querySelector<HTMLElement>(".next-check, .goal-confirm") ?? tile);
+    }
+    return;
+  }
   const check = document.getElementById(`check-${taskId}`);
   const nextOccurrence = !!completed && task.repeating && after?.status !== "done";
   if (check && after) taskFeedback(check, !!completed, nextOccurrence, draw);
@@ -629,6 +695,7 @@ function detailHero(goal: Goal, status: string, score: Score, suppress: boolean,
   const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
   const badges = el("div", "detail-hero-badges", el("span", "detail-hero-badge", status));
+  if (isPinned(goal)) badges.append(el("span", "detail-hero-badge", t.pinned));
   const heading = el("div", "detail-hero-title", title, badges);
   const top = el("div", "detail-hero-top", avatar, heading);
   const text = suppress ? t.incomplete : scoreText(t, score);
@@ -697,13 +764,19 @@ function goalActions({ goal, score }: OverviewCard, execute = run) {
   }
   const commands: HTMLElement[] = [];
   if (!goal.summary) commands.push(command("edit", "pencil", () => void execute(() => edit(goal))));
+  if (category(goal) === "active") {
+    commands.push(command(goal.pinned ? "unpin" : "pin", goal.pinned ? "pin-off" : "pin", () => void execute(async () => {
+      await store.save(togglePin(goal), goal);
+      await refresh();
+    })));
+  }
   if (archived) {
     if (blockedView) commands.push(change("restore", "rotate-ccw"));
   } else {
     if (goal.status === "active") commands.push(change("pause", "pause"));
     if (goal.status === "paused" && blockedView) commands.push(change("resume", "play"));
     if (goal.status === "completed") commands.push(command("reopen", "rotate-ccw", () => void execute(async () => {
-      if (!await ui.confirm(t.reopenPrompt)) return;
+      if (!await ui.confirm(goal.summary?.reflection ? t.reopenReflection : t.reopenPrompt)) return;
       await store.save(reopenGoal(goal, Date.now()), goal);
       summaryExpanded = false;
       celebrateId = undefined;
@@ -713,8 +786,10 @@ function goalActions({ goal, score }: OverviewCard, execute = run) {
   }
   commands.push(command("remove", "trash-2", () => void execute(async () => {
     if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
-    try { await store.remove(goal); }
-    finally { await refresh(); }
+    try {
+      await store.remove(goal);
+      void forgetGoalPreferences(goal.id);
+    } finally { await refresh(); }
   })));
   return { archived, links, pending, invisible, primary, blockedView, change, commands };
 }
@@ -761,7 +836,7 @@ function details(goal: Goal) {
     case "viewSummary": {
       const show = action(summaryExpanded ? "collapseSummary" : "viewSummary", "file-text", () => {
         summaryExpanded = !summaryExpanded;
-        if (summaryExpanded) window.setTimeout(() => { celebrateId = undefined; }, 320);
+        void setSummaryExpanded(goal.id, summaryExpanded);
         draw();
         // Keep the reader's place: the summary grows below this button, so
         // redraw and return focus without scrolling the viewport to the card.
@@ -784,9 +859,11 @@ function details(goal: Goal) {
           return;
         }
         notice = undefined;
-        summaryExpanded = false;
+        // Celebrate immediately, but don't overwrite a manually chosen state on later visits.
+        summaryExpanded = true;
         celebrateId = goal.id;
         await refresh();
+        celebrateId = undefined;
         focusControl(document.getElementById("viewSummary"));
       })));
       break;
@@ -796,7 +873,9 @@ function details(goal: Goal) {
     const summary = el("div", "snapshot");
     summary.id = "snapshot";
     summary.tabIndex = -1;
-    if (goal.status === "completed" && (summaryExpanded || archived)) summary.append(memorialCard(goal, score));
+    if (goal.status === "completed" && (summaryExpanded || archived)) {
+      summary.append(memorialCard(goal, score), reflectionRow(goal, nt.context.language, () => writeReflection(goal)));
+    }
     else summary.append(goal.status === "completed" ? t.completedOn : t.archivedOn, " · ", stamp(goal.summary.at));
     panel.append(summary);
   }
@@ -810,6 +889,10 @@ function details(goal: Goal) {
 
   const guidance = health && healthGuidance(healthText, goal, health);
   if (guidance) panel.insertBefore(guidance, panel.querySelector(":scope > .primary"));
+  if (!blockedView && !goal.summary && goal.status === "active" && score.state === "ready") {
+    const recent = recentProgressRow(goal, board, nt.context.language);
+    if (recent) page.append(recent);
+  }
   if (panel.childElementCount) page.append(panel);
   if (goal.description) {
     const info = el("section", "detail-card detail-info",
@@ -836,6 +919,7 @@ function details(goal: Goal) {
         if (key === taskFilter) return;
         taskListMotion = taskFilters.indexOf(key) > taskFilters.indexOf(taskFilter) ? "next" : "prev";
         taskFilter = key;
+        void setTaskFilter(goal.id, key);
         draw();
         focusControl(document.getElementById(focusId));
       },
@@ -895,8 +979,8 @@ function openHistory(goalId?: string) {
 function openGoal(goal: Goal, section?: string) {
   if (section === "history") return openHistory(goal.id);
   historyState = undefined;
-  summaryExpanded = false;
-  taskFilter = defaultTaskFilter;
+  summaryExpanded = getSummaryExpanded(goal.id);
+  taskFilter = getTaskFilter(goal.id);
   selected = goal.id;
   filter = category(goal);
   enterPage();
@@ -937,7 +1021,9 @@ function draw() {
     if (board?.invalid) body.append(el("p", "alert", t.invalid(board.invalid)));
     if (!active && board?.readError) body.append(el("div", "alert", t.readError, action("retry", "rotate-ccw", () => void refresh())));
     if (onOverview && board?.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
-      await store.retryRemoval(board.cleanup[0]);
+      const id = board.cleanup[0];
+      await store.retryRemoval(id);
+      void forgetGoalPreferences(id);
       await refresh();
     }))));
     if (onOverview) for (const item of board?.creates ?? []) body.append(recovery(item));
@@ -989,7 +1075,7 @@ const refresh = boardReader((snapshot, error) => {
     if (board?.clock.day !== snapshot.clock.day) dates.clear();
     snapshot.goals.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     board = snapshot;
-    if (notice && !snapshot.goals.some(g => g.id === notice!.goalId)) notice = undefined;
+    if (notice && !snapshot.goals.some(g => g.id === notice!.goalId && category(g) === "completed")) notice = undefined;
     loadIssue = null;
     if (pendingItem) {
       const destination = detailDestination(pendingItem);
@@ -1062,7 +1148,7 @@ connect(main, ({ language, layout, theme }) => {
   appearance = view;
   if ((selected || historyState) && (changed || !unregister)) registerBack();
   draw();
-}, refresh);
+}, () => void loadPreferences().then(refresh));
 window.addEventListener("pagehide", () => {
   setSidebarSwipe(false);
   closeDetailMenu();

@@ -35,7 +35,7 @@ const waitScore = (frame, text) => waitText(frame, ".detail-hero .percentage", t
 
 async function click(frame, id) {
   const target = frame.locator(`#${id}`);
-  if (["edit", "pause", "archive", "remove", "reopen", "focus-card", "restore", "resume",
+  if (["edit", "pin", "unpin", "pause", "archive", "remove", "reopen", "focus-card", "restore", "resume",
     "createTask", "linkTask"].includes(id)) {
     const trigger = await target.evaluate(node => node.closest("[hidden] [role=menu]")?.getAttribute("aria-labelledby"));
     if (trigger) await frame.locator(`#${trigger}`).click();
@@ -56,6 +56,13 @@ async function open(host, id = "create") {
   await host.frame.locator(`#${id}`).evaluate(node => node.click());
   const form = await host.openEditor();
   await form.waitForSelector("#fields");
+  // A freshly mounted dialog settles from translateY(8px). Advance the frame
+  // clock before physical clicks so their coordinates match the final layout.
+  await form.evaluate(() => new Promise(resolve => {
+    const check = () => document.getAnimations().every(animation => animation.playState === "finished")
+      ? resolve() : requestAnimationFrame(check);
+    check();
+  }));
   return form;
 }
 async function saveForm(host, form) {
@@ -730,6 +737,9 @@ test("linked task filters keep counts, timing, permissions and focus through nar
   assert.equal((await ids()).length, 8);
   await frame.evaluate(() => mockNt.back());
   await click(frame, "goal-g");
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
+  assert.equal((await ids()).length, 8);
+  await click(frame, "tasks-doable");
   assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
   assert.deepEqual(await ids(), []);
   await click(frame, "tasks-reset");
@@ -1035,8 +1045,11 @@ test("link, complete, archive and reopen a task goal with a compact frozen snaps
   assert.deepEqual(done.summary, { at: done.updatedAt, current: 1, total: 1 });
   assert.deepEqual(stored, { "goal:g": done, "link:a": link("a") });
   await native(host.frame, [task("a")]);
+  await host.frame.waitForSelector("#snapshot .memorial");
+  assert.equal(await host.frame.getAttribute("#viewSummary", "aria-expanded"), "true");
   await click(host.frame, "viewSummary");
   await host.frame.waitForSelector("#snapshot");
+  assert.equal(await host.frame.getAttribute("#viewSummary", "aria-expanded"), "false");
   assert.equal(await host.frame.locator("#linked-tasks .task-tools").count(), 0);
   assert.equal(await host.frame.locator("#manage-link-a").isVisible(), true);
   await waitScore(host.frame, "100%");
@@ -1053,6 +1066,97 @@ test("link, complete, archive and reopen a task goal with a compact frozen snaps
   assert.deepEqual(archived.summary, { at: archived.archivedAt, current: 0, total: 1 });
   await act(host.frame, "restore");
   assert.equal((await snapshot(host.frame))["goal:g"].archivedAt, null);
+});
+
+test("recent progress uses seven calendar days and the memorial keeps verified days and a plain-text reflection", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await page.clock.setFixedTime(new Date("2028-03-01T12:00:00Z"));
+  await frame.evaluate(() => mockNt.prefs({ fixed_time_zone: "UTC" }));
+  const done = (id, day) => ({ ...task(id, "done"), done_at: Date.parse(`${day}T08:00:00Z`) });
+  const rows = [done("a", "2028-02-23"), done("b", "2028-02-24"), done("c", "2028-03-01"),
+    done("d", "2028-03-01"), { ...done("repeat", "2028-02-25"), due: { date: "2028-03-02", repeat: {} } }];
+  await native(frame, rows);
+  await seed(frame, { "goal:g": { ...normal, start: "2028-02-23" },
+    ...Object.fromEntries(rows.map(r => [`link:${r.id}`, link(r.id)])) });
+  await click(frame, "goal-g");
+  await waitScore(frame, "100%");
+  assert.match(await frame.innerText("#recent-progress"), /7\D+3\D+2\D/);
+  await act(frame, "complete", true);
+  await frame.waitForSelector("#edit-reflection");
+  const frozen = (await snapshot(frame))["goal:g"];
+  assert.deepEqual(frozen.summary, { at: frozen.updatedAt, current: 4, total: 4, activeDays: 3 });
+  assert.equal(await frame.locator("#recent-progress").count(), 0);
+  assert.equal(await frame.innerText(".memorial-days"), "历时 8 天 · 活跃 3 天");
+  assert.equal(await frame.locator(".memorial-range time").count(), 2);
+  await click(frame, "edit-reflection");
+  await frame.fill("#reflection-input", "不保存");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  assert.equal(await frame.locator("#reflection-dialog").count(), 0);
+  assert.deepEqual((await snapshot(frame))["goal:g"], frozen);
+  const reflection = "一步一步，终于完成。\n<em>不解析为 HTML</em>";
+  await click(frame, "edit-reflection");
+  await frame.fill("#reflection-input", reflection);
+  await native(frame, rows.map(row => task(row.id)));
+  await frame.waitForSelector("#open-a");
+  assert.equal(await frame.inputValue("#reflection-input"), reflection);
+  await frame.evaluate(() => mockNt.failNext("set", "quota"));
+  await click(frame, "reflection-save");
+  await frame.waitForSelector("#reflection-error");
+  assert.equal(await frame.inputValue("#reflection-input"), reflection);
+  assert.deepEqual((await snapshot(frame))["goal:g"], frozen);
+  await click(frame, "reflection-save");
+  await frame.waitForSelector("#reflection-dialog", { state: "detached" });
+  assert.equal(await frame.textContent("#reflection-text"), reflection);
+  assert.equal(await frame.locator("#reflection-text em").count(), 0);
+  assert.deepEqual((await snapshot(frame))["goal:g"].summary, { ...frozen.summary, reflection });
+  await waitScore(frame, "100%");
+  await click(frame, "viewSummary");
+  await click(frame, "viewSummary");
+  await frame.evaluate(() => mockNt.back());
+  await click(frame, "goal-g");
+  assert.equal(await frame.getAttribute("#viewSummary", "aria-expanded"), "true");
+  await act(frame, "archive");
+  assert.equal(await frame.textContent("#reflection-text"), reflection);
+  await frame.evaluate(() => mockNt.setContext({ language: "en", theme: { dark: true } }));
+  await page.setViewportSize({ width: 320, height: 400 });
+  await click(frame, "edit-reflection");
+  assert.equal(await frame.inputValue("#reflection-input"), reflection);
+  assert.equal(await frame.innerText("#reflection-save"), "Save");
+  assert.ok(await frame.locator("#reflection-dialog").evaluate(node =>
+    node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= innerWidth));
+  await frame.fill("#reflection-input", "");
+  await click(frame, "reflection-save");
+  await frame.waitForSelector("#reflection-dialog", { state: "detached" });
+  assert.deepEqual((await snapshot(frame))["goal:g"].summary, frozen.summary);
+  await act(frame, "restore");
+  await act(frame, "reopen", true);
+  assert.equal((await snapshot(frame))["goal:g"].summary, null);
+  await waitScore(frame, "0%");
+});
+
+test("overview completion can record a reflection and rejects an obsolete draft without overwriting it", async t => {
+  const { frame } = await start(t);
+  await native(frame, [{ ...task("a", "done"), done_at: Date.now() - 1500 }]);
+  await seed(frame, { "goal:g": normal, "link:a": link("a") });
+  await act(frame, "confirm-g", true);
+  await click(frame, "writeReflection");
+  await frame.fill("#reflection-input", "我的草稿");
+  const change = await snapshot(frame);
+  change["goal:g"].summary.reflection = "在另一处保存的感想";
+  await seed(frame, change);
+  await frame.waitForSelector("#writeReflection", { state: "detached" });
+  await frame.locator("#reflection-save").evaluate(node => node.click());
+  await frame.waitForSelector("#reflection-error");
+  assert.equal(await frame.inputValue("#reflection-input"), "我的草稿");
+  assert.deepEqual(await snapshot(frame), change);
+  await click(frame, "reflection-cancel");
+  await click(frame, "view-completed");
+  await click(frame, "goal-g");
+  await click(frame, "viewSummary");
+  assert.equal(await frame.textContent("#reflection-text"), "在另一处保存的感想");
+  await act(frame, "reopen");
+  assert.deepEqual(await snapshot(frame), change);
 });
 
 test("task progress follows current authorized status, handles deletion and scope recovery without writes", async t => {
@@ -1216,7 +1320,7 @@ test("goal card hold opens the detail menu without navigating, even after a touc
   const menu = frame.locator(".overview #more-menu");
   await menu.waitFor();
   await touch("touchEnd");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["编辑", "暂停", "归档", "删除目标"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["编辑", "置顶目标", "暂停", "归档", "删除目标"]);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-g9");
   assert.equal(await focus(frame), "edit");
   const bounds = await menu.boundingBox();
@@ -1251,7 +1355,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await page.mouse.down();
   await menu.waitFor();
   await page.mouse.up();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Archive", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pin goal", "Pause", "Archive", "Delete goal"]);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
   assert.equal(await frame.locator("#edit").count(), 1);
   await page.mouse.click(2, 2);
@@ -1267,7 +1371,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await card.locator(".goal-name").click({ button: "right" });
   assert.equal(await frame.evaluate(() => window.nativeMenuPrevented), true);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Archive", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pin goal", "Pause", "Archive", "Delete goal"]);
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
   const form = await open(host, "edit");
   assert.equal(await form.inputValue("#name"), "Second goal");
@@ -1302,7 +1406,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await native(frame, [], true);
   await waitText(frame, "#goal-g", "Incomplete");
   await frame.locator("#goal-g").press("Shift+F10");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pin goal", "Pause", "Delete goal"]);
   await page.keyboard.press("Escape");
   assert.equal(await focus(frame), "goal-g");
   await click(frame, "goal-g");
@@ -1467,6 +1571,124 @@ test("compact overview cards keep the score, full-width bar and footer separate 
   await frame.waitForSelector("#completion-notice");
   assert.equal((await snapshot(frame))["goal:met"].status, "completed");
   assert.equal(await frame.locator(".detail, #goal-met").count(), 0);
+});
+
+test("next action opens or completes just one eligible task and verifies each fresh recommendation", async t => {
+  const { page, frame } = await start(t);
+  await page.clock.setFixedTime(new Date("2028-02-15T12:00:00"));
+  const { today } = await localDays(frame);
+  const rows = [task("manual"), task("today", "ready", { date: today }),
+    { ...task("late", "ready", { date: "2028-02-13" }), title: longName },
+    task("habit", "ready", { date: "2028-01-01", repeat: {} })];
+  await native(frame, rows);
+  await seed(frame, { "goal:g": { ...normal, pinned: true },
+    ...Object.fromEntries(rows.map((item, i) => [`link:${item.id}`, link(item.id, i)])) });
+  await frame.waitForSelector("#next-check-late");
+  assert.equal(await frame.locator(".next-action").count(), 1);
+  assert.equal(await frame.locator(".next-title").textContent(), longName);
+  assert.equal(await frame.getAttribute(".next-check", "role"), "checkbox");
+  for (const [width, language, dark] of [[320, "zh", false], [1100, "en", true]]) {
+    await page.setViewportSize({ width, height: 700 });
+    await frame.evaluate(ctx => mockNt.setContext(ctx), { language, layout: width > 600 ? "wide" : "narrow", theme: { dark } });
+    assert.equal(await frame.innerText(".next-label"), language === "zh" ? "下一步" : "Next");
+    assert.ok(await frame.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const title = document.querySelector(".next-title"), check = rect(".next-check"), open = rect(".next-open");
+      return title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === "ellipsis" &&
+        check.height >= 44 && check.width >= 44 && check.right <= open.left && rect(".tile").bottom <= check.top &&
+        open.right <= innerWidth && rect(".pin-mark").right < rect(".percentage").left;
+    }));
+  }
+  await page.evaluate(() => {
+    window.openCalls = [];
+    window.addEventListener("message", ({ data }) => { if (data.method === "open") window.openCalls.push(data.args[0]); });
+  });
+  await act(frame, "next-open-late");
+  assert.deepEqual(await page.evaluate(() => window.openCalls), ["late"]);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
+  await frame.evaluate(() => mockNt.failNext("apply", "forbidden"));
+  await act(frame, "next-check-late");
+  assert.match(await frame.evaluate(() => mockNt.toasts.at(-1)), /Cannot edit/);
+  assert.equal(await frame.innerText("#goal-g .percentage"), "0%");
+  assert.equal(await frame.getAttribute("#next-check-late", "aria-busy"), null);
+  await frame.locator("#next-check-late").press("Space");
+  await frame.waitForSelector("#next-check-today");
+  await idle(frame);
+  assert.equal(await frame.innerText("#goal-g .percentage"), "33%");
+  assert.equal(await focus(frame), "next-check-today");
+  assert.deepEqual(await frame.evaluate(() => mockNt.sounds()), ["done"]);
+  // A transient read denial must never submit the previously drawn task.
+  await frame.evaluate(() => mockNt.failNext("data", "forbidden"));
+  await act(frame, "next-check-today");
+  assert.equal((await frame.evaluate(() => mockNt.applied())).length, 2);
+  assert.match(await frame.evaluate(() => mockNt.toasts.at(-1)), /verify/);
+  await act(frame, "next-check-today");
+  await act(frame, "next-check-manual");
+  await frame.waitForSelector("#confirm-g");
+  assert.equal(await frame.locator(".next-action, .detail").count(), 0);
+  assert.equal(await frame.innerText("#goal-g .percentage"), "100%");
+  assert.deepEqual((await frame.evaluate(() => mockNt.applied())).map(batch => batch[0].id), ["late", "late", "today", "manual"]);
+  assert.equal(await writes(frame), 0);
+  await native(frame, [], true);
+  await waitText(frame, "#goal-g", "Incomplete");
+  assert.equal(await frame.locator(".next-action, #confirm-g").count(), 0);
+  assert.ok(!(await frame.innerText("main")).includes(longName));
+});
+
+test("pins and device preferences survive a fresh page without saving searches or changing other goals", async t => {
+  const host = await start(t);
+  const { page } = host;
+  let frame = host.frame;
+  const records = Object.fromEntries(Array.from({ length: 9 }, (_, i) =>
+    [`goal:g${i}`, { ...normal, id: `g${i}`, name: `Plan ${9 - i}` }]));
+  records["link:a"] = { ...link("a"), goalId: "g0" };
+  records["link:b"] = { ...link("b"), goalId: "g1" };
+  await native(frame, [task("a"), { ...task("b", "done"), done_at: Date.now() - 1000 }]);
+  await seed(frame, records);
+  const order = () => frame.locator(".tile").evaluateAll(nodes => nodes.map(node => node.id));
+  await frame.locator("#goal-g3").press("Shift+F10");
+  await act(frame, "pin");
+  await frame.waitForSelector("#goal-g3 .pin-mark");
+  assert.equal((await order())[0], "goal-g3");
+  assert.deepEqual((await snapshot(frame))["goal:g3"], { ...records["goal:g3"], pinned: true });
+  await click(frame, "goal-find");
+  await frame.locator("#goal-sort select").selectOption("name");
+  assert.deepEqual((await order()).slice(0, 3), ["goal-g3", "goal-g8", "goal-g7"]);
+  await frame.fill("#goal-search", "Plan 9");
+  assert.deepEqual(await order(), ["goal-g0"]);
+  await click(frame, "goal-g0");
+  await click(frame, "tasks-allTasks");
+  await frame.evaluate(() => mockNt.back());
+  assert.equal(await frame.inputValue("#goal-search"), "Plan 9");
+  await click(frame, "open-history");
+  await chooseRange(frame, 7);
+  await click(frame, "history-help");
+  await frame.evaluate(() => mockNt.back());
+  assert.ok(!JSON.stringify(await page.evaluate(() => mockHost.deviceSnapshot())).includes("Plan 9"));
+  frame = await host.reloadGoals();
+  await frame.waitForSelector("#goal-g3 .pin-mark");
+  assert.equal(await frame.locator("#goal-search").count(), 0);
+  assert.deepEqual((await order()).slice(0, 3), ["goal-g3", "goal-g8", "goal-g7"]);
+  await click(frame, "goal-find");
+  assert.equal(await frame.getAttribute("#goal-sort", "value"), "name");
+  assert.equal(await frame.inputValue("#goal-search"), "");
+  await click(frame, "goal-find");
+  await click(frame, "goal-g0");
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
+  await frame.evaluate(() => mockNt.back());
+  await click(frame, "goal-g1");
+  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
+  await frame.evaluate(() => mockNt.back());
+  await click(frame, "open-history");
+  assert.equal(await historyRange(frame, 7).getAttribute("aria-pressed"), "true");
+  assert.equal(await frame.getAttribute("#history-help", "aria-expanded"), "true");
+  await frame.evaluate(() => mockNt.back());
+  await click(frame, "goal-g3");
+  await act(frame, "unpin");
+  await frame.evaluate(() => mockNt.back());
+  assert.equal((await order())[0], "goal-g8");
+  assert.deepEqual(await snapshot(frame), records);
+  assert.equal(await writes(frame), 2);
 });
 
 test("card confirm button uses the same primary colours as the detail confirm action", async t => {
@@ -2235,6 +2457,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.equal(await frame.locator("#goal-filter").getAttribute("value"), "paused");
   await frame.evaluate(() => mockNt.setContext({ item: "c:history" }));
   await frame.waitForFunction(() => document.querySelector("#history-goal")?.value === "c");
+  assert.equal(await historyRange(frame, "all").getAttribute("aria-pressed"), "true");
   assert.equal(await frame.locator(".history-day time").innerText(), dayLabel("2028-02-20"));
   await frame.evaluate(() => mockNt.setContext({ language: "en", layout: "wide", theme: { dark: true } }));
   assert.equal(await picked(), "c");
@@ -2244,6 +2467,8 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   delete records["goal:c"];
   delete records["link:c"];
   await seed(frame, records);
+  await waitText(frame, ".history-value", "3 tasks");
+  await chooseRange(frame, 30);
   await waitText(frame, ".history-value", "2 tasks");
   assert.equal(await picker.locator(".history-goal-name").innerText(), "All goals");
   assert.equal(await frame.evaluate(() => mockNt.back()), true);

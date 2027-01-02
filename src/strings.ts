@@ -13,7 +13,7 @@ const zh = {
   taskChanged: "无法确认操作结果，请核对事项的最新状态。", taskDenied: "无法修改此事项，请检查文件夹和插件权限。",
   viewSummary: "查看达成摘要", collapseSummary: "收起达成摘要", frozenBasis: "按确认达成时的数据保留，后续变化不影响此摘要。",
   checkData: "无法核实全部进度，请检查数据和同步状态后重试。",
-  edit: "编辑",
+  edit: "编辑", pin: "置顶目标", unpin: "取消置顶", pinned: "已置顶",
   empty: "还没有目标", hint: "先给目标起个名字，再关联事项跟踪进度。",
   noActive: "没有进行中的目标", noPaused: "没有暂停的目标", noCompleted: "没有已完成的目标", noArchived: "没有归档的目标",
   pause: "暂停", resume: "恢复进行", archive: "归档", restore: "还原", remove: "删除目标",
@@ -39,6 +39,7 @@ const zh = {
   allTasks: "全部", doable: "可做", unscheduled: "未排期", ended: "已结束", dropped: "已放弃", noMatch: "没有符合条件的事项。",
   complete: "确认达成",
   reopen: "重开目标", reopenPrompt: "重开将移除达成摘要，并按当前数据重新计算进度。继续吗？",
+  reopenReflection: "重开将删除达成摘要和你写下的感想，并按当前数据重新计算进度。继续吗？",
   readyPending: "已达标，待确认",
   completeConfirm: (name: string) => `确认「${name}」已达成？将保留此刻的达成摘要，重开后按当时数据重新计算。`,
   completedOn: "达成摘要", archivedOn: "归档摘要", cleanup: "有目标尚未删除完毕。", retryCleanup: "继续清理",
@@ -47,7 +48,8 @@ const zh = {
   invalid: (n: number) => `有 ${n} 条记录格式异常，已保留原数据。`,
   completedNotice: "已达成，可在已完成查看", viewCompleted: "查看已完成",
   memorialTasksUnit: (_n: number) => "项",
-  memorialDays: (days: number) => `从开始到确认共 ${days} 个日历日`,
+  memorialDays: (days: number) => `历时 ${days} 天`,
+  activeDays: (days: number) => `活跃 ${days} 天`, writeReflection: "写下感想",
   memorialDone: "这件事，做到了。",
 };
 
@@ -66,7 +68,7 @@ const en: typeof zh = {
   viewSummary: "View completion snapshot", collapseSummary: "Hide completion snapshot",
   frozenBasis: "Recorded at confirmation. Later changes do not affect this snapshot.",
   checkData: "Not all progress could be verified. Check the data and sync status, then retry.",
-  edit: "Edit",
+  edit: "Edit", pin: "Pin goal", unpin: "Unpin goal", pinned: "Pinned",
   empty: "No goals yet", hint: "Name your goal, then link tasks to track progress.",
   noActive: "No active goals", noPaused: "No paused goals", noCompleted: "No completed goals", noArchived: "No archived goals",
   pause: "Pause", resume: "Resume", archive: "Archive", restore: "Restore", remove: "Delete goal",
@@ -97,6 +99,7 @@ const en: typeof zh = {
   complete: "Confirm completion",
   reopen: "Reopen goal",
   reopenPrompt: "Reopening clears the completion snapshot and recalculates progress from current data. Continue?",
+  reopenReflection: "Reopening deletes the completion snapshot and your reflection, then recalculates progress. Continue?",
   readyPending: "Target reached · Confirm to finish",
   completeConfirm: name => `Confirm “${name}” as achieved? This keeps a snapshot of what was achieved. Reopening recalculates from current data.`,
   completedOn: "Completion snapshot", archivedOn: "Archive snapshot", cleanup: "A deletion is unfinished.",
@@ -108,6 +111,7 @@ const en: typeof zh = {
   completedNotice: "Achieved. Find it under Completed.", viewCompleted: "View completed",
   memorialTasksUnit: n => n === 1 ? "task" : "tasks",
   memorialDays: days => `${days} calendar day${days === 1 ? "" : "s"} from start to confirmation`,
+  activeDays: days => `${days} active day${days === 1 ? "" : "s"}`, writeReflection: "Add a reflection",
   memorialDone: "You made it happen.",
 };
 

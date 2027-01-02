@@ -6,9 +6,11 @@ Link tasks across folders to see progress and deadlines in one place.
 
 1. **Create a goal.** Open Goals in the desktop sidebar or under More on your phone. Select New goal. A name is all you need.
 2. **Link tasks.** Open the goal and choose New or Link. If “Prepare to move” has four tasks, checking off two brings progress to 50%.
-3. **Confirm completion.** At 100%, select Confirm completion to save a snapshot. Later changes to tasks won't affect it.
+3. **Take the next step.** Hold or right-click an active goal and choose Pin goal, or use More in its details. The overview suggests a ready one-time task: overdue first, then due today, then other tasks. Ties follow the order in goal details. Select the title to open the task or its circle to complete it.
+4. **Check recent progress.** Details show completed one-time tasks and active days for today and the preceding six days. Multiple completions on the same day count as one active day.
+5. **Confirm completion.** At 100%, select Confirm completion to save a snapshot, including active days when dates can be verified. Add a reflection now or expand the snapshot later to edit it. Clear the text and save to remove it. Task changes won't affect saved figures. Reopening a goal clears its snapshot and reflection.
 
-Select the chart icon on the overview to see recent completions in Trends & history.
+Select the chart icon on the overview to see recent completions in Trends & history. This device remembers the overview sort order, each goal's task filter and snapshot expansion, and your history range, daily or weekly view and explanation toggle. Searches last only for the session.
 
 **Tips**
 

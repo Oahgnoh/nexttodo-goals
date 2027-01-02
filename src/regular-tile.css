@@ -18,6 +18,10 @@
   background: color-mix(in srgb, var(--tile-color) 11%, var(--nt-group));
 }
 .tile-heading .goal-name { flex: 1; min-width: 0; font-size: 16px; line-height: 22px; }
+.tile-heading .pin-mark {
+  flex: none; display: inline-flex; align-items: center; margin-inline-start: -4px;
+  color: color-mix(in srgb, var(--tile-color) 72%, var(--nt-text));
+}
 .tile-heading .percentage {
   flex: none; font-size: 22px; line-height: 26px; letter-spacing: -.02em; font-weight: 700;
   color: color-mix(in srgb, var(--tile-color) 72%, var(--nt-text));
