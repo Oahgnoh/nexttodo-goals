@@ -1840,7 +1840,7 @@ test("compact overview cards keep the score, full-width bar and footer separate 
   assert.equal(await frame.locator(".detail, #goal-met").count(), 0);
 });
 
-test("achieved cards expose confirmation only from the card menu", async t => {
+test("achieved goals expose the same confirmation action from card and detail menus", async t => {
   const host = await start(t);
   const { frame } = host;
   await host.page.setViewportSize({ width: 390, height: 844 });
@@ -1853,7 +1853,30 @@ test("achieved cards expose confirmation only from the card menu", async t => {
   await frame.locator("#goal-g").press("Shift+F10");
   await frame.waitForSelector("#more-menu #complete");
   assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["编辑", "暂停", "达成目标", "删除目标"]);
+  await host.page.keyboard.press("Escape");
+  await click(frame, "goal-g");
+  await frame.waitForSelector("#snapshot, .detail #more");
+  await click(frame, "more");
+  await frame.waitForSelector("#more-menu #complete");
+  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["编辑", "暂停", "达成目标", "删除目标"]);
+  const before = await writes(frame);
+  await act(frame, "complete");
+  assert.equal(await writes(frame), before);
+  assert.equal((await snapshot(frame))["goal:g"].status, "active");
+  assert.equal(await frame.innerText(".detail h1"), normal.name);
+  await click(frame, "more");
+  await frame.waitForSelector("#more-menu #complete");
   await act(frame, "complete", true);
+  const completed = await snapshot(frame);
+  assert.equal(completed["goal:g"].status, "completed");
+  assert.deepEqual(completed["goal:g"].summary, { at: completed["goal:g"].updatedAt, current: 1, total: 1 });
+  assert.equal(await frame.innerText(".detail h1"), normal.name);
+  assert.equal(await frame.locator("#snapshot .memorial").count(), 1);
+  assert.equal(await writes(frame), before + 1);
+  await click(frame, "more");
+  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["重开目标", "删除目标"]);
+  await host.page.keyboard.press("Escape");
+  await frame.evaluate(() => mockNt.back());
   await frame.locator('#goal-filter button[data-value="completed"]').click();
   await frame.waitForSelector("#goal-g");
   assert.equal(await frame.textContent("#goal-g .tile-notice"), "已达成");

@@ -110,7 +110,7 @@ async function confirmGoalFlow(goalId: string): Promise<"done" | "cancelled" | "
   return "done";
 }
 
-async function confirmFromCard(goalId: string) {
+async function confirmFromMenu(goalId: string) {
   const { cards } = overviewPlan(board, filter);
   const ids = cards.map(card => card.goal.id);
   const index = ids.indexOf(goalId);
@@ -209,10 +209,6 @@ function cardCommands(button: HTMLElement, card: OverviewCard) {
     focusControl(target);
     target?.scrollIntoView({ block: "nearest" });
   }));
-  if (confirmable(board, card.goal, card.score)) {
-    actions.commands.splice(actions.commands.length - 1, 0,
-      command("complete", "check", () => void confirmFromCard(card.goal.id)));
-  }
   return actions.commands;
 }
 
@@ -593,6 +589,11 @@ function goalActions({ goal, score }: OverviewCard, execute = run) {
     if (!await ui.confirm(t.confirm(shortName(goal.name)))) return;
     await settle(() => store.remove(goal));
   })));
+  // Confirmation is a menu action on both the overview card and the detail page.
+  if (confirmable(board, goal, score)) {
+    commands.splice(commands.length - 1, 0,
+      command("complete", "check", () => void confirmFromMenu(goal.id)));
+  }
   return { links, pending, invisible, primary, blockedView, change, commands };
 }
 
