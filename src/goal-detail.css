@@ -209,6 +209,13 @@
 .task-empty .task-tool::after { content: none; }
 
 .task-group { list-style: none; margin: var(--space-1) 0 -8px; padding: 0; }
+.task-divider {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1);
+  margin: var(--space-4) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--rule);
+  color: var(--nt-text-variant); font-size: var(--caption-size); font-weight: 600;
+}
+.task-divider span { font-weight: 400; }
+.task-drag-ghost[data-blocked] { opacity: .45; }
 .task-row { display: flex; position: relative; align-items: center; gap: var(--space-1); padding-block: var(--space-1); margin-inline-start: -8px; }
 .task-row + .task-row::before {
   content: ""; position: absolute; inset: 0 0 auto 52px; border-top: 1px solid var(--rule);

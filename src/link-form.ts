@@ -1,6 +1,7 @@
 import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type Board } from "./host";
 import type { Link } from "./links";
 import { same } from "./goals";
+import { focusControl } from "./dom";
 import { writeTaskBadge } from "./background-sync";
 import { linkStrings, type LinkText } from "./link-strings";
 import "./dialogs.css";
@@ -12,6 +13,8 @@ const node = (id: string) => document.getElementById(id)!;
 const goal = document.querySelector<HTMLButtonElement>("#link-goal")!;
 const goalName = document.querySelector<HTMLElement>("#link-goal-name")!;
 const save = node("link-save"), remove = node("unlink"), cancel = node("link-cancel"), retry = node("link-retry");
+const option = node("unlink-option"), confirmUnlink = node("unlink-confirm");
+const deleteTask = document.querySelector<HTMLInputElement>("#delete-task")!;
 const request = linkRequest();
 let t = linkStrings.zh;
 let board: Board | undefined;
@@ -22,6 +25,8 @@ let loadError: LinkText | undefined;
 let issue: LinkText | undefined;
 let reading: Promise<void> | undefined;
 let dirty = false, pending = false, saved = false, choosing = false, mounted = true;
+let confirming = false, nativeDeleted = false;
+let releaseBack: (() => void) | undefined;
 let lastControl: HTMLElement = goal;
 let goalChoices: { value: string; label: string }[] = [];
 
@@ -51,6 +56,20 @@ function text(id: string, value = "") {
   if (element.hidden !== !value) element.hidden = !value;
 }
 
+function clearConfirmation() {
+  confirming = deleteTask.checked = false;
+  releaseBack?.();
+  releaseBack = undefined;
+}
+
+function cancelConfirmation() {
+  if (pending || !confirming) return;
+  clearConfirmation();
+  issue = undefined;
+  render();
+  focusControl(remove.hidden ? cancel : remove);
+}
+
 function render() {
   const cancelText = saved ? t.close : t.cancel, saveText = pending ? t.saving : t.save;
   if (cancel.textContent !== cancelText) cancel.textContent = cancelText;
@@ -62,6 +81,8 @@ function render() {
   // Never hide and re-enable a focused row just to paint the same snapshot.
   const failure = !request ? "invalidRequest" : loadError ?? (board?.invalidLinks.has(request.taskId) ? "invalidLink" : undefined);
   if (!request || saved || failure || !board || goalId === undefined) {
+    clearConfirmation();
+    option.hidden = confirmUnlink.hidden = true;
     node("link-current").hidden = node("link-fields").hidden = save.hidden = remove.hidden = true;
     goalName.textContent = "";
     goal.disabled = true;
@@ -69,7 +90,7 @@ function render() {
     text("link-task");
     text("link-help");
     text("link-error", !saved && failure ? t[failure] : "");
-    text("link-notice", saved ? t.saved : failure ? "" : t.loading);
+    text("link-notice", saved ? t.saved : nativeDeleted ? t.deletedNotice : failure ? "" : t.loading);
     return;
   }
 
@@ -84,18 +105,35 @@ function render() {
   node("link-current").hidden = false;
   text("current-link", current ? describe(data, current) : t.unlinked);
   node("link-frozen").hidden = !old?.summary;
-  remove.hidden = !current;
+  remove.hidden = !current || confirming;
   remove.toggleAttribute("disabled", pending || stale);
   const choices = data.goals.filter(g => !g.summary && !data.incomplete.has(g.id));
   const warning = stale ? "conflict" : issue;
-  retry.hidden = !(warning === "conflict" || warning === "missing" || (!task && !deleted));
+  retry.hidden = !(warning === "conflict" || warning === "missing" || (!task && !deleted && !nativeDeleted));
   text("link-error", warning ? t[warning] : "");
+  if (confirming) {
+    node("link-fields").hidden = save.hidden = node("link-frozen").hidden = true;
+    text("link-notice", nativeDeleted ? t.deletedNotice : t.unlinkPrompt);
+    option.hidden = !task || !!task.restricted || stale || nativeDeleted;
+    text("delete-task-label", task?.repeating ? t.alsoDeleteRepeat : t.alsoDelete);
+    deleteTask.disabled = pending;
+    if (option.hidden) deleteTask.checked = false;
+    confirmUnlink.hidden = false;
+    confirmUnlink.toggleAttribute("disabled", pending || stale || !current);
+    if (deleteTask.checked) confirmUnlink.setAttribute("variant", "danger");
+    else confirmUnlink.removeAttribute("variant");
+    confirmUnlink.textContent = deleteTask.checked ? t.deleteBoth : t.unlinkOnly;
+    text("link-help", deleteTask.checked ? (task?.repeating ? t.deleteRepeat : t.deleteHelp) :
+      !task || nativeDeleted ? t.unlinkMissing : t.unlinkHelp);
+    return;
+  }
+  option.hidden = confirmUnlink.hidden = true;
   node("link-fields").hidden = !task || !choices.length;
   if (!task || !choices.length) {
     goal.disabled = save.hidden = true;
     goalName.textContent = "";
     text("link-help");
-    return text("link-notice", task ? t.noGoals : deleted ? t.deleted : t.unavailable);
+    return text("link-notice", nativeDeleted ? t.deletedNotice : task ? t.noGoals : deleted ? t.deleted : t.unavailable);
   }
   text("link-notice", current && !old ? t.staleLocation : "");
   const owner = choices.find(g => g.id === goalId);
@@ -131,6 +169,11 @@ async function read(request: NonNullable<ReturnType<typeof linkRequest>>) {
       const next = await loadBoard(request.taskId);
       if (!mounted) break;
       if (dirty) continue;
+      // Never carry destructive consent across a change of task or access.
+      if (!pending && confirming && deleteTask.checked && !same(board?.tasks.get(request.taskId), next.tasks.get(request.taskId))) {
+        clearConfirmation();
+        issue = "conflict";
+      }
       board = next;
       if (next.tasks.has(request.taskId) && (issue === "unavailable" || issue === "forbidden")) issue = undefined;
       loadError = undefined;
@@ -150,8 +193,10 @@ async function read(request: NonNullable<ReturnType<typeof linkRequest>>) {
 
 async function submit(unlinking: boolean) {
   // Wait for revalidation instead of flashing disabled buttons on every data event.
+  const deleting = unlinking && deleteTask.checked;
   if (reading) await reading;
-  if (!mounted || !request || pending || reading || saved) return;
+  if (!mounted || !request || pending || reading || saved || unlinking !== confirming) return;
+  if (deleting !== (unlinking && deleteTask.checked)) return;
   if (!board || (unlinking ? !original : !destination)) return;
   const before = original, after = destination;
   const current = board.links.get(request.taskId);
@@ -162,8 +207,12 @@ async function submit(unlinking: boolean) {
   render();
   try {
     if (unlinking && before) {
-      if (!await ui.confirm(t.unlinkPrompt(describe(data, before, true)))) return;
-      await unlink(before);
+      const task = data.tasks.get(request.taskId);
+      if (deleting && (!task || task.restricted || nativeDeleted)) { issue = "conflict"; return; }
+      await unlink(before, deleting && task ? { task, apply: async ops => {
+        await nt.apply(ops);
+        nativeDeleted = true;
+      } } : undefined);
       await publishBadge(request.taskId, null);
     } else if (after && (!before || before.goalId !== after.goalId)) {
       const owner = data.goals.find(g => g.id === after.goalId);
@@ -179,6 +228,12 @@ async function submit(unlinking: boolean) {
     await ui.close(true);
   } catch (error) {
     const key = errorKey(error);
+    if (unlinking && (deleting || nativeDeleted) && !saved) {
+      deleteTask.checked = false;
+      issue = nativeDeleted ? "cleanupLink" : key === "conflict" ? key : "deleteFailed";
+      await refresh();
+      return;
+    }
     // A permission change may first be detected by the write-time recheck.
     if (key === "unavailable" || key === "forbidden") board?.tasks.clear();
     issue = key === "failed" ? "saveFailed" : key;
@@ -187,7 +242,7 @@ async function submit(unlinking: boolean) {
     pending = false;
     render();
     if (issue && !saved) {
-      lastControl.focus({ preventScroll: true });
+      focusControl(confirming ? cancel : lastControl);
       node("link-error").scrollIntoView({ block: "nearest" });
     }
   }
@@ -213,22 +268,39 @@ goal.onclick = async () => {
   }
 };
 save.onclick = () => void submit(false);
-remove.onclick = () => void submit(true);
+remove.onclick = () => {
+  if (!original || pending || saved || choosing || remove.hasAttribute("disabled")) return;
+  issue = undefined;
+  confirming = true;
+  deleteTask.checked = false;
+  releaseBack = ui.onBack(() => {
+    releaseBack = undefined;
+    cancelConfirmation();
+  });
+  render();
+  focusControl(option.hidden ? cancel : deleteTask, { preventScroll: false });
+};
+deleteTask.onchange = render;
+confirmUnlink.onclick = () => void submit(true);
 retry.onclick = () => {
   if (!request || pending || reading) return;
+  clearConfirmation();
   if (board && (issue === "conflict" || changed(board.links.get(request.taskId)))) {
     goalId = undefined;
+    nativeDeleted = false;
   }
   issue = undefined;
   void refresh();
 };
 cancel.onclick = async () => {
   if (pending) return;
+  if (confirming) return cancelConfirmation();
   try { await ui.close(saved ? true : null); }
   catch (error) { issue = errorKey(error); render(); }
 };
 window.addEventListener("pagehide", () => {
   mounted = dirty = false;
+  clearConfirmation();
   board?.tasks.clear();
   text("link-task");
 });

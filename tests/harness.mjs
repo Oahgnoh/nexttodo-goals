@@ -152,6 +152,17 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
       case "data": return denied ? reply(undefined, "forbidden") : reply({ user: { id: context.user }, tasks, folders, shares,
         prefs, dependencies: [], completions: [], people: [], attachments: [] });
       case "apply": {
+        if (first?.[0]?.op === "task.delete") {
+          const op = first[0];
+          if (!fromDialog || !["link", "link-menu"].includes(editor.frame.name) || denied) return reply(undefined, "forbidden");
+          if (first.length !== 1 || Object.keys(op).length !== 2 || typeof op.id !== "string") return reply(undefined, "invalid");
+          const index = tasks.findIndex(row => row.id === op.id);
+          if (index < 0) return reply(undefined, "not_found");
+          const [task] = tasks.splice(index, 1);
+          broadcast({ event: "task.deleted", task });
+          notify();
+          return reply();
+        }
         const error = first?.[0]?.op === "task.update" ? updateTask(first, fromMain) : createTask(first);
         if (error) return reply(undefined, error);
         if (fromDialog && editor.frame.name === "create-task" && failures.delete("exitAfterApply")) return closeEditor();

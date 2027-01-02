@@ -7,3 +7,6 @@
 #link-fields { display: flex; flex-direction: column; }
 #unlink:not([hidden]) { margin-inline-end: auto; }
 #unlink:not([hidden]) ~ #link-cancel { margin-inline-end: 0; }
+#unlink-option { cursor: pointer; }
+#delete-task { flex: none; margin: 0; width: 18px; height: 18px; accent-color: var(--nt-error); }
+#unlink-option:has(:checked), #unlink-option:has(:checked) + #link-help { color: var(--nt-error, var(--error-text)); }

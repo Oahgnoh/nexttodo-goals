@@ -1,7 +1,7 @@
 // Each entry is bundled separately. Only the goal page needs the full page dictionary.
 export const common = {
   zh: {
-    active: "进行中", paused: "已暂停", completed: "已完成",
+    active: "进行中", paused: "已暂停", completed: "已达成",
     unset: "暂无进度", incomplete: "数据不完整",
     loading: "正在读取目标…", retry: "重试",
     close: "关闭",

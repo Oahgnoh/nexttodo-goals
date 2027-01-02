@@ -161,7 +161,7 @@ function deleting(value: unknown, id: string) {
   return validId(id) && same(value, { id, version: 3, deleting: true });
 }
 
-export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Promise<TaskView | undefined>) {
+export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAccess?: boolean) => Promise<TaskView | undefined>) {
   const prefix = "goal:";
   const linkPrefix = "link:";
   const orderPrefix = "order:";
@@ -308,10 +308,20 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string) => Pro
     });
   }
 
-  function unlink(previous: Link) {
+  function unlink(previous: Link, deletion?: { task: TaskView; apply: Nt["apply"] }) {
     return write(async () => {
-      if (!isLink(previous, previous.taskId)) fail("invalid");
-      const key = linkPrefix + previous.taskId;
+      const { taskId } = previous;
+      if (!isLink(previous, taskId)) fail("invalid");
+      const key = linkPrefix + taskId;
+      if (deletion) {
+        // Native tasks and plugin storage cannot share a transaction. Delete
+        // first so a refused native write never silently drops the link.
+        const task = await readTask?.(taskId, true);
+        if (!task || task.restricted) fail("unavailable");
+        if (task.id !== taskId || !same(task, deletion.task) || !same(await storage.get(key), previous)) fail("conflict");
+        await deletion.apply([{ op: "task.delete", id: taskId }]);
+      }
+      // Recheck after the host call: another device may have moved the link.
       const current = await storage.get(key);
       if (current === undefined) return;
       if (!same(current, previous)) fail("conflict");

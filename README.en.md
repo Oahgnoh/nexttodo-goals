@@ -13,6 +13,8 @@ Select the chart icon on the overview to open Trends & history. Select a daily o
 **Tips**
 
 - The overview groups goals into Active, Paused and Completed. Pausing a goal keeps its progress up to date. To resume, long-press or right-click its card and choose Resume.
+- Linked tasks open in All, with completed tasks at the bottom. Drag or press Alt + ↑ / ↓ to reorder within each group. Checking a task doesn't overwrite its position, so undoing restores its place in the manual order.
+- Choose … → Unlink to keep the task by default. Optionally select deletion before confirming to remove it from NextTodo too. For a repeating task, this removes the entire series.
 - Each task can belong to one goal. Progress is the percentage of one-time tasks completed, excluding dropped and deleted tasks.
 - Turn on Pace check to compare progress with time elapsed. A 🎯 on the calendar marks a goal deadline.
 - If task creation is interrupted, follow the recovery prompt instead of creating another task.
@@ -20,4 +22,4 @@ Select the chart icon on the overview to open Trends & history. Select a daily o
 ## Permissions
 
 - **Read tasks, folders and sharing:** calculate progress and check access. Overall progress is hidden when some linked tasks aren't visible.
-- **Modify tasks and folders:** only to create a task, mark it complete or undo completion at your request. Unlinking a task or deleting a goal leaves the task intact.
+- **Modify tasks and folders:** create tasks, check or uncheck them, and delete a task only when explicitly selected during unlinking. Deleting a goal leaves its tasks intact.

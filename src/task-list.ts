@@ -18,7 +18,7 @@ type Actions = {
   create?: () => void;
   link?: () => void;
   checking?: string;
-  check?: (link: Link, task: TaskView, button: HTMLElement) => void;
+  check?: (link: Link, task: TaskView, button: HTMLElement, keyboard: boolean) => void;
   reorder?: (next: Link[]) => void;
   filter: (key: TaskFilter, focusId: string) => void;
   open: (id: string) => void;
@@ -174,8 +174,8 @@ function checkControl(t: Text, link: Link, task: TaskView, title: string, action
   const label = task.status === "done" ? t.uncheckTask : task.repeating ? t.checkOnce : t.checkTask;
   button.title = button.disabled ? title : `${label} · ${title}`;
   button.setAttribute("aria-label", button.title);
-  button.onclick = () => {
-    if (button.isConnected && !button.disabled && !button.hasAttribute("aria-busy")) actions.check?.(link, task, button);
+  button.onclick = event => {
+    if (button.isConnected && !button.disabled && !button.hasAttribute("aria-busy")) actions.check?.(link, task, button, event.detail === 0);
   };
   return button;
 }
@@ -240,8 +240,10 @@ export function taskList(language: keyof typeof strings, refs: References & {
   if (links.some((link, i) => !tasks[i] && !refs.deleted.has(link.taskId))) {
     list.append(el("p", "task-note", icon("triangle-alert"), t.hiddenHelp));
   }
-  const group = el("ul", "task-group");
-  const shown: Link[] = [];
+  // Partition only the view. A drag refills this group's slots in the original
+  // order, so checking and undoing never require a write to the saved order.
+  const bucket = () => ({ group: el("ul", "task-group"), shown: [] as Link[] });
+  const regular = bucket(), done = bucket();
   const short = new Intl.DateTimeFormat(language, { month: "short", day: "numeric", timeZone: "UTC" });
   const full = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone: "UTC" });
   const format = (day: string) => {
@@ -261,8 +263,13 @@ export function taskList(language: keyof typeof strings, refs: References & {
   for (const link of links) {
     const { taskId } = link;
     const task = refs.tasks.get(taskId);
-    const leaving = !matches(selection, task);
-    if (leaving && (!task || actions.checking !== taskId)) continue;
+    const checking = task && actions.checking === taskId;
+    const matchesFilter = matches(selection, task);
+    if (!matchesFilter && !checking) continue;
+    const sink = selection === "allTasks" && task?.status === "done";
+    // Let the check finish where it was tapped, before moving to the lower list.
+    const leaving = !matchesFilter || (sink && checking);
+    const { group, shown } = sink && !checking ? done : regular;
     shown.push(link);
     const deleted = refs.deleted.has(taskId);
     const title = task ? task.title.trim() || t.untitledTask : deleted ? t.deletedTask : t.hiddenTask;
@@ -299,15 +306,26 @@ export function taskList(language: keyof typeof strings, refs: References & {
     group.append(row);
   }
   const { reorder } = actions;
-  if (reorder && shown.length > 1) {
-    for (const button of group.querySelectorAll<HTMLElement>("button.task-open")) {
-      button.title += ` · ${t.reorderTasks}`;
-      button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+  const split = regular.shown.length > 0 && done.shown.length > 0;
+  for (const { group, shown } of [regular, done]) {
+    if (!shown.length) continue;
+    if (split && group === done.group) {
+      const divider = el("h3", "task-divider", `${t.completed} · ${shown.length}`);
+      divider.id = "tasks-done-heading";
+      group.setAttribute("aria-labelledby", divider.id);
+      if (reorder) divider.append(el("span", "", t.groupOrder));
+      list.append(divider);
     }
-    enableTaskDrag(group, (from, to) => reorder(moveLink(links, shown, from, to)));
+    if (reorder && shown.length > 1) {
+      for (const button of group.querySelectorAll<HTMLElement>("button.task-open")) {
+        button.title += ` · ${t.reorderTasks}${split ? ` · ${t.groupOrder}` : ""}`;
+        button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+      }
+      enableTaskDrag(group, (from, to) => reorder(moveLink(links, shown, from, to)));
+    }
+    list.append(group);
   }
-  if (group.childElementCount) list.append(group);
-  else {
+  if (!regular.shown.length && !done.shown.length) {
     const reset = el("button", "row-action", t.showAllTasks);
     reset.id = "tasks-reset";
     reset.onclick = () => actions.filter("allTasks", "tasks-allTasks");

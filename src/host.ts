@@ -38,9 +38,13 @@ export function linkRequest(): { taskId: string; goalId?: string } | undefined {
   if (validId(goalId)) return { taskId, goalId };
 }
 
-export async function readTask(id: string) {
-  const task = (await nt.data()).tasks.find(t => t.id === id);
-  return task && taskView(task);
+export async function readTask(id: string, withAccess = false) {
+  const data = await nt.data();
+  const task = data.tasks.find(t => t.id === id);
+  if (!task) return;
+  const view = taskView(task);
+  if (withAccess) annotateTasks(data, new Map([[id, view]]));
+  return view;
 }
 
 // task.deleted is local and only available without a scope. It is positive evidence
@@ -78,7 +82,10 @@ export async function loadBoard(taskId?: string) {
         tasks.set(task.id, taskView(task));
       }
       for (const id of observedDeletes.keys()) deleted.add(id);
-      if (!taskId && tasks.size) annotateTasks(data, tasks);
+      if (taskId) {
+        const task = tasks.get(taskId);
+        if (task) annotateTasks(data, new Map([[taskId, task]]));
+      } else if (tasks.size) annotateTasks(data, tasks);
     } catch {
       tasks.clear();
       folders = [];

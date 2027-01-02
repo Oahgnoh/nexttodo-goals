@@ -29,12 +29,19 @@
           <nt-icon name="chevron-right" size="20" aria-hidden="true"></nt-icon>
         </button>
       </div>
-      <p id="link-help" class="group-note" hidden></p>
+      <label id="unlink-option" class="fields" hidden>
+        <span class="field-row">
+          <input type="checkbox" id="delete-task" aria-describedby="link-help" autocomplete="off" />
+          <span id="delete-task-label"></span>
+        </span>
+      </label>
+      <p id="link-help" class="group-note" aria-live="polite" hidden></p>
       <p id="link-error" class="form-error" role="alert" hidden></p>
       <footer class="dialog-actions">
         <nt-button id="unlink" variant="danger" data-text="unlink" hidden></nt-button>
         <nt-button id="link-cancel" variant="text" class="cancel"></nt-button>
         <nt-button id="link-retry" variant="tonal" data-text="retry" hidden></nt-button>
+        <nt-button id="unlink-confirm" hidden></nt-button>
         <nt-button id="link-save" hidden></nt-button>
       </footer>
     </main>

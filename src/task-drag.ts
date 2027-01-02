@@ -1,5 +1,5 @@
 // Match NextTodo's Next list (v1.10.1596, views/drag.ts). The plugin frame has
-// one scrolling document and one list, with no sidebar or other drop targets.
+// one scrolling document; each status group is its own drop target.
 const slop = 8;
 const holdMs = 450;
 const edge = 56;
@@ -19,6 +19,8 @@ function preview(group: HTMLElement, row: HTMLElement, down: PointerEvent, cance
   // A fixed child of the glass card would scroll with its backdrop filter.
   // Keep the copy in the page instead, with the card's theme and container queries.
   const card = group.closest<HTMLElement>(".linked-tasks")!;
+  const divider = card.querySelector(".task-divider");
+  const below = divider?.nextElementSibling === group;
   const ghost = document.createElement("ul");
   ghost.className = "linked-tasks task-drag-ghost";
   ghost.inert = true;
@@ -40,6 +42,9 @@ function preview(group: HTMLElement, row: HTMLElement, down: PointerEvent, cance
   let x = down.clientX, y = down.clientY;
   let held = touch, to = from;
   function layout() {
+    const boundary = divider?.getBoundingClientRect();
+    const across = !!boundary && (below ? y < boundary.bottom : y > boundary.top);
+    ghost.toggleAttribute("data-blocked", across);
     const outside = x < 0 || x > innerWidth;
     const width = outside ? Math.min(220, box.width) : box.width;
     const dx = x - down.clientX, dy = y - down.clientY;
@@ -51,7 +56,7 @@ function preview(group: HTMLElement, row: HTMLElement, down: PointerEvent, cance
     // Use untransformed measurements even while a previous shift is animating.
     const shift = dy + start - group.getBoundingClientRect().top;
     let target = from;
-    if (!held && !outside) {
+    if (!held && !outside && !across) {
       if (shift < 0) {
         while (target > 0 && box.top + shift <= boxes[target - 1].top + boxes[target - 1].height / 2) target--;
       } else {
@@ -74,7 +79,7 @@ function preview(group: HTMLElement, row: HTMLElement, down: PointerEvent, cance
   for (const node of rows) resized.observe(node, { box: "border-box" });
   function scroll() {
     if (!group.isConnected) return cancel();
-    if (!held && x >= 0 && x <= innerWidth) {
+    if (!held && !ghost.hasAttribute("data-blocked") && x >= 0 && x <= innerWidth) {
       if (y < edge) window.scrollBy(0, -step);
       else if (y > innerHeight - edge) window.scrollBy(0, step);
     }
@@ -109,7 +114,7 @@ export function enableTaskDrag(group: HTMLElement, move: Move) {
   group.dataset.motion = nt.context.theme.motion ?? nt.context.theme.base;
   let pending = false, spent = false;
   let lifted: ReturnType<typeof preview> | undefined;
-  const busy = () => group.closest('[aria-busy="true"]') || group.querySelector("[data-leaving]");
+  const busy = () => group.closest('[aria-busy="true"]') || group.parentElement?.querySelector("[data-leaving]");
   function commit(from: number, to: number) {
     // Settle immediately; the regular board redraw reconciles success or restores a rejected drop.
     const focus = document.activeElement;

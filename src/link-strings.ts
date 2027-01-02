@@ -5,11 +5,11 @@ const zh = {
   save: "保存关联",
   title: "关联目标", current: "当前归属", unlinked: "尚未关联目标",
   goal: "目标", choose: "选择目标", unlink: "解除关联", untitled: "未命名事项",
-  countHelp: "完成后会更新进度；已完成事项立即计入，勾选和撤销都会更新进度。",
+  countHelp: "已达成的事项立即计入进度，勾选和撤销都会更新进度。",
   droppedHelp: "已放弃的事项不计入进度。",
   repeatHelp: "重复事项不计入进度。",
   frozen: "可以改绑或解除关联，已保存的摘要不会改变。",
-  noGoals: "没有可关联的目标。请前往「目标」新建目标或重开已完成的目标。",
+  noGoals: "没有可关联的目标。请前往「目标」新建目标或重开已达成的目标。",
   invalidRequest: "未能识别事项。请返回并重新选择事项。",
   invalidLink: "关联数据格式异常，已保留原记录。",
   unavailable: "无法查看这条事项，请检查读取权限和可见范围。已有的关联不会自动解除。",
@@ -21,7 +21,14 @@ const zh = {
   forbidden: "无法访问插件数据，请检查权限后重试。",
   failed: "无法读取关联，请重试。", saveFailed: "操作未完成，选择已保留。请核对后重试。",
   movePrompt: (from: string, to: string) => `确认更改关联？\n当前：${from}\n改为：${to}\n将重新计算相关目标的进度，不会修改原生事项或已保存的摘要。`,
-  unlinkPrompt: (from: string) => `确认解除关联？\n当前：${from}\n将从该位置移除关联并重算进度，不会删除原生事项或修改已保存的摘要。`,
+  unlinkPrompt: "确认解除关联？", unlinkOnly: "仅解除关联", alsoDelete: "同时删除 NextTodo 中的事项",
+  alsoDeleteRepeat: "同时删除整个重复事项", deletedNotice: "事项已从 NextTodo 中删除。",
+  unlinkHelp: "保留原事项，重新计算目标进度。已保存的摘要不变。",
+  unlinkMissing: "只移除关联，不会修改 NextTodo 中的事项或已保存的摘要。",
+  deleteBoth: "解除并删除事项", deleteHelp: "原事项将从 NextTodo 中删除。已保存的摘要不变。",
+  deleteRepeat: "将从 NextTodo 中删除整个重复事项，不只是本次。已保存的摘要不变。",
+  deleteFailed: "未能确认删除结果，关联已保留。请核对事项和写入权限后重试。",
+  cleanupLink: "关联未能清除。请重试，仅解除关联。",
 };
 
 const en: typeof zh = {
@@ -45,7 +52,14 @@ const en: typeof zh = {
   forbidden: "Cannot access plugin data. Check permissions and try again.",
   failed: "Cannot load this link. Try again.", saveFailed: "Action not completed. Your selection was kept. Check and try again.",
   movePrompt: (from, to) => `Change this link?\nFrom: ${from}\nTo: ${to}\nAffected goals will recalculate. The task and saved snapshots will not change.`,
-  unlinkPrompt: from => `Unlink from ${from}?\nProgress will be recalculated. The task and saved snapshots will not change.`,
+  unlinkPrompt: "Unlink this task?", unlinkOnly: "Unlink only", alsoDelete: "Also delete this task from NextTodo",
+  alsoDeleteRepeat: "Also delete the entire repeating task", deletedNotice: "The task was deleted from NextTodo.",
+  unlinkHelp: "Keep the task and recalculate progress. Saved snapshots won't change.",
+  unlinkMissing: "Remove only the link. NextTodo tasks and saved snapshots won't change.",
+  deleteBoth: "Unlink and delete", deleteHelp: "This task will be deleted from NextTodo. Saved snapshots won't change.",
+  deleteRepeat: "The entire repeating task will be deleted from NextTodo, not just this occurrence. Saved snapshots won't change.",
+  deleteFailed: "Deletion couldn't be verified. The link was kept. Check the task and write access before retrying.",
+  cleanupLink: "The link could not be removed. Retry unlinking only.",
 };
 
 export const linkStrings = { zh, en };

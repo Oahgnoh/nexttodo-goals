@@ -24,7 +24,7 @@ const main = document.querySelector("main")!;
 let t = strings.zh;
 let healthText = healthStrings.zh;
 let board: Board;
-const defaultTaskFilter = "doable";
+const defaultTaskFilter = "allTasks";
 let taskFilter: TaskFilter = defaultTaskFilter;
 let historyState: ReturnType<typeof newHistory> | undefined;
 let filter: Filter = "active";
@@ -563,7 +563,7 @@ async function openTask(id: string) {
 
 // A refresh can arrive before apply resolves. Keep the row in its current filter
 // just long enough to show feedback, never a cached title or a guessed score.
-async function checkTask(link: Link, task: TaskView, button: HTMLElement) {
+async function checkTask(link: Link, task: TaskView, button: HTMLElement, keyboard: boolean) {
   const { taskId, goalId } = link;
   const fresh = await loadBoard();
   if (!button.isConnected || selected !== goalId) return;
@@ -598,7 +598,15 @@ async function checkTask(link: Link, task: TaskView, button: HTMLElement) {
   if (completed) void ui.sound("done").catch(() => {});
   const check = document.getElementById(`check-${taskId}`);
   const nextOccurrence = !!completed && task.repeating && after?.status !== "done";
-  if (check && after) taskFeedback(check, !!completed, nextOccurrence, draw);
+  if (check && after) {
+    // A click on the already focused check can still match :focus-visible.
+    // Follow only a keyboard activation, and only while focus stays on it.
+    const follow = () => {
+      if (keyboard && document.activeElement?.id === check.id) document.activeElement.scrollIntoView({ block: "nearest" });
+    };
+    if (!check.closest("[data-leaving]")) follow();
+    taskFeedback(check, !!completed, nextOccurrence, () => { draw(); follow(); });
+  }
 }
 
 function command(key: TextKey, symbol: string, click?: () => void, id: string = key) {
@@ -804,7 +812,7 @@ function details(goal: Goal) {
       }),
       checking: checking?.filter === taskFilter ? checking.taskId : undefined,
       check: goal.status !== "active" ? undefined :
-        (link, task, button) => void run(() => checkTask(link, task, button)),
+        (link, task, button, keyboard) => void run(() => checkTask(link, task, button, keyboard)),
       filter: (key, focusId) => {
         if (key === taskFilter) return;
         taskListMotion = taskFilters.indexOf(key) > taskFilters.indexOf(taskFilter) ? "next" : "prev";
@@ -932,7 +940,7 @@ function draw() {
   if (taskListMotion) {
     const motion = taskListMotion;
     taskListMotion = null;
-    slideIn(main.querySelector(".linked-tasks .task-list > :last-child"), motion);
+    for (const node of main.querySelectorAll(".task-list > :is(.task-group, .task-divider, .task-empty)")) slideIn(node, motion);
   }
   const bar = onOverview && completionNotice();
   if (bar) {

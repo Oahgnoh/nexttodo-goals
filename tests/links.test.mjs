@@ -64,6 +64,39 @@ test("one key per task: duplicate, legacy role, move, stale move and unlink acro
   assert.doesNotMatch(JSON.stringify([...data]), /private|library|inbox|work/);
 });
 
+test("combined unlink rechecks native access and exact ownership before deletion and again before cleanup", async () => {
+  const { store, data, native, writes, storage } = setup();
+  const a = link("a"), moved = link("a", "review");
+  const task = taskView(native.get("a"));
+  const attempts = [];
+  const deletion = { task, apply: async ops => { attempts.push(ops); } };
+  for (const current of [undefined, moved, { ...a, linkedAt: a.linkedAt + 1 }]) {
+    data.set("link:a", current);
+    await assert.rejects(store.unlink(a, deletion), conflict);
+    assert.deepEqual(data.get("link:a"), current);
+  }
+  data.set("link:a", a);
+  for (const patch of [{ title: "changed" }, { folderId: "moved" }, { repeating: true }, { status: "paused" }]) {
+    await assert.rejects(store.unlink(a, { ...deletion, task: { ...task, ...patch } }), conflict);
+  }
+  for (const current of [undefined, { ...task, restricted: "readOnly" }]) {
+    const restricted = goalStore(storage, async (id, withAccess) => {
+      assert.equal(id, "a");
+      assert.equal(withAccess, true);
+      return current;
+    });
+    await assert.rejects(restricted.unlink(a, deletion), { code: "unavailable" });
+  }
+  assert.deepEqual(attempts, []);
+  await assert.rejects(store.unlink(a, { task, apply: async ops => {
+    attempts.push(ops);
+    data.set("link:a", moved);
+  } }), conflict);
+  assert.deepEqual(attempts, [[{ op: "task.delete", id: "a" }]]);
+  assert.deepEqual(data.get("link:a"), moved);
+  assert.deepEqual(writes, []);
+});
+
 test("linked task order survives reload, leaves hidden slots intact and treats a relink as new", async () => {
   const { store, storage, data, writes, view } = setup();
   const a = link("a"), b = link("b"), c = link("c"), r = link("r", "review");

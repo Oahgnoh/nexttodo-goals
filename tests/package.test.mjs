@@ -170,6 +170,7 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
     assert.equal(files[path], undefined, path);
   }
   for (const text of [html, editorHtml, linkHtml, createHtml, detailHtml, folderHtml, backgroundHtml]) {
+    assert.doesNotMatch(text, /已完成|关联已有/);
     assert.doesNotMatch(text, /累计数量|更新数值|重复打卡|拆分子目标|稍后设置|Add amounts|Update current value|Repeated check-ins|Break into subgoals|Decide later/);
     assert.doesNotMatch(text, /没有归档的目标|归档摘要|还原后将回到归档前|还原已归档的目标|No archived goals|Archive snapshot|Restoring returns this goal|restore an archived goal/i);
   }
@@ -399,7 +400,7 @@ test("linked task card opens, links and manages from independent controls, inclu
   await click(linkForm, "link-save");
   await waitText(frame, "#open-a", "原生-a");
   await idle(frame);
-  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
   await page.evaluate(() => {
     window.openCalls = [];
     window.addEventListener("message", ({ data }) => {
@@ -420,11 +421,15 @@ test("linked task card opens, links and manages from independent controls, inclu
   await click(frame, "manage-link-a");
   const manage = await host.openLink();
   assert.deepEqual(await manage.evaluate(() => nt.context.args), { taskId: "a" });
-  await click(manage, "unlink"); // Decline the confirmation first.
+  await click(manage, "unlink");
+  await manage.check("#delete-task");
+  await click(manage, "link-cancel");
   await manage.waitForSelector("#unlink:not([disabled])");
   assert.equal(await writes(frame), 1);
-  await manage.evaluate(() => mockNt.confirm(true));
   await click(manage, "unlink");
+  assert.equal(await manage.isChecked("#delete-task"), false);
+  assert.equal(await manage.innerText("#unlink-confirm"), "仅解除关联");
+  await click(manage, "unlink-confirm");
   await frame.waitForSelector(".task-empty #linked-link");
   await idle(frame);
   assert.deepEqual(await snapshot(frame), { "goal:g": normal });
@@ -434,6 +439,115 @@ test("linked task card opens, links and manages from independent controls, inclu
   await frame.waitForSelector("#resume");
   assert.equal(await frame.locator("#linked-create, #addTask").count(), 0);
   assert.equal(await frame.locator("#linked-link").isVisible(), true);
+});
+
+test("unlink offers explicit deletion, warns about repeats and retries only the unfinished cleanup", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const rows = [task("a", "ready", { date: "2028-01-01", repeat: {} }), task("b")];
+  await native(frame, rows);
+  const records = { "goal:g": normal, "link:a": link("a"), "link:b": link("b") };
+  await seed(frame, records);
+  await click(frame, "goal-g");
+  await click(frame, "manage-link-a");
+  const form = await host.openLink();
+  await click(form, "unlink");
+  assert.equal(await form.isChecked("#delete-task"), false);
+  assert.equal(await form.innerText("#delete-task-label"), "同时删除整个重复事项");
+  await form.check("#delete-task");
+  assert.equal(await form.evaluate(() => mockNt.back()), true);
+  assert.equal(await form.isHidden("#unlink-confirm"), true);
+  assert.equal(await form.evaluate(() => mockNt.listeners.back), 0);
+  await click(form, "unlink");
+  assert.equal(await form.isChecked("#delete-task"), false);
+  await form.locator("#delete-task").press("Space");
+  assert.equal(await form.innerText("#unlink-confirm"), "解除并删除事项");
+  assert.equal(await form.getAttribute("#unlink-confirm", "variant"), "danger");
+  assert.match(await form.innerText("#link-help"), /整个重复事项/);
+  for (const [width, language, dark] of [[320, "en", true], [390, "zh", false]]) {
+    await page.setViewportSize({ width, height: 568 });
+    await form.evaluate(context => mockNt.setContext(context), { language, theme: { dark } });
+    assert.ok(await form.evaluate(() => [...document.querySelectorAll("#unlink-option, #link-help, #link-cancel, #unlink-confirm")]
+      .every(el => el.offsetWidth > 0 && el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth + 1)));
+    assert.equal(await form.isChecked("#delete-task"), true);
+  }
+  await form.evaluate(() => mockNt.failNext("apply", "forbidden"));
+  await click(form, "unlink-confirm");
+  await waitText(form, "#link-error", "关联已保留");
+  assert.deepEqual(await snapshot(frame), records);
+  assert.deepEqual(await frame.evaluate(async () => (await nt.data()).tasks), rows);
+  assert.equal(await form.isChecked("#delete-task"), false);
+  await form.evaluate(() => mockNt.failNext("remove", "failed"));
+  await form.check("#delete-task");
+  await click(form, "unlink-confirm");
+  await waitText(form, "#link-error", "关联未能清除");
+  assert.equal(await form.innerText("#link-notice"), "事项已从 NextTodo 中删除。");
+  assert.equal(await form.isHidden("#unlink-option"), true);
+  assert.deepEqual(await snapshot(frame), records);
+  assert.deepEqual(await frame.evaluate(async () => (await nt.data()).tasks), rows.slice(1));
+  await click(form, "unlink-confirm");
+  await page.waitForFunction(() => !mockHost.editor);
+  await idle(frame);
+  assert.deepEqual(await snapshot(frame), { "goal:g": normal, "link:b": link("b") });
+  const batch = [{ op: "task.delete", id: "a" }];
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [batch, batch]);
+  assert.equal(await writes(frame), 1);
+});
+
+test("unlink from the task menu discards stale consent, respects access and deletes just the selected task", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  const rows = [task("a"), task("b", "done")];
+  await native(frame, rows);
+  await seed(frame, { "goal:g": normal, "link:a": link("a"), "link:b": link("b") });
+  const form = await host.openMenu("a");
+  await click(form, "unlink");
+  await form.check("#delete-task");
+  await page.evaluate(() => mockHost.holdNextDialogRead("data"));
+  await native(frame, [{ ...rows[0], title: "另一标题" }, rows[1]]);
+  await page.waitForFunction(() => mockHost.dialogReadHeld);
+  await click(form, "unlink-confirm");
+  await page.evaluate(() => mockHost.releaseDialogRead());
+  await waitText(form, "#link-task", "另一标题");
+  assert.equal(await form.isHidden("#unlink-confirm"), true);
+  assert.equal(await writes(frame), 0);
+  await frame.evaluate(() => mockNt.folders([{ id: "library", parent_id: null, plugin: { access: "view" } }]));
+  await click(form, "unlink");
+  await form.waitForSelector("#unlink-option", { state: "hidden" });
+  assert.equal(await form.innerText("#unlink-confirm"), "仅解除关联");
+  await click(form, "link-cancel");
+  await frame.evaluate(() => mockNt.folders([]));
+  await click(form, "unlink");
+  await form.check("#delete-task");
+  await click(form, "unlink-confirm");
+  await page.waitForFunction(() => !mockHost.editor);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [[{ op: "task.delete", id: "a" }]]);
+  assert.deepEqual(await frame.evaluate(async () => (await nt.data()).tasks), [rows[1]]);
+  assert.deepEqual(await snapshot(frame), { "goal:g": normal, "link:b": link("b") });
+  await click(frame, "goal-g");
+  await waitScore(frame, "100%");
+});
+
+test("deletion reports native success but leaves a concurrent relink untouched", async t => {
+  const host = await start(t);
+  const { frame, page } = host;
+  await native(frame, [task("a")]);
+  await seed(frame, { "goal:g": normal, "link:a": link("a") });
+  const form = await host.openMenu("a");
+  await click(form, "unlink");
+  await form.check("#delete-task");
+  await page.evaluate(() => mockHost.holdNextDialogRead("apply"));
+  await click(form, "unlink-confirm");
+  await page.waitForFunction(() => mockHost.dialogReadHeld);
+  const replacement = { "goal:g": normal, "link:a": link("a", 999) };
+  await seed(frame, replacement);
+  await page.evaluate(() => mockHost.releaseDialogRead());
+  await waitText(form, "#link-notice", "事项已从 NextTodo 中删除");
+  await waitText(form, "#link-error", "已更改");
+  assert.equal(await form.getAttribute("#unlink-confirm", "disabled"), "");
+  assert.deepEqual(await snapshot(frame), replacement);
+  assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [[{ op: "task.delete", id: "a" }]]);
+  assert.equal(await writes(frame), 0);
 });
 
 test("linked task checks inherit folder colours, adapt to appearance and follow the native task-colour switch", async t => {
@@ -579,15 +693,71 @@ test("linked task drag follows the mouse, shifts unequal rows and saves only fil
   assert.deepEqual(await page.evaluate(() => window.openCalls), []);
   await frame.evaluate(() => mockNt.back());
   await click(frame, "goal-g");
-  assert.deepEqual(await ids(), ["c", "d", "a"]);
-  await click(frame, "tasks-allTasks");
-  assert.deepEqual(await ids(), ["c", "b", "d", "a"]);
+  assert.deepEqual(await ids(), ["c", "d", "a", "b"]);
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
   await frame.locator("#open-a").press("Alt+ArrowUp");
   await idle(frame);
-  assert.deepEqual(await ids(), ["c", "b", "a", "d"]);
+  assert.deepEqual(await ids(), ["c", "a", "d", "b"]);
+  assert.deepEqual((await snapshot(frame))["order:g"], [["c", 2], ["b", 1], ["a", 0], ["d", 3]]);
   assert.equal(await focus(frame), "open-a");
   await act(frame, "open-a");
   assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
+});
+
+test("linked task All groups preserve manual slots and reject cross-group pointer and keyboard drops", async t => {
+  const { frame, page, ids, position, ghost } = await dragList(t, [task("a", "done"), task("b"), task("c", "done"), task("d")]);
+  assert.deepEqual(await ids(), ["b", "d", "a", "c"]);
+  assert.match(await frame.innerText(".task-divider"), /已达成 · 2/);
+  assert.equal(await frame.innerText("#open-a .task-state"), "已达成");
+  for (const [from, to, key] of [["b", "c", "Alt+ArrowDown"], ["c", "b", "Alt+ArrowUp"]]) {
+    const start = await position(from), end = await position(to);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y);
+    await ghost.locator(".task-row").waitFor();
+    assert.notEqual(await ghost.getAttribute("data-blocked"), null);
+    await page.mouse.up();
+    await frame.locator(from === "b" ? "#open-d" : "#open-a").press(key);
+    await idle(frame);
+    assert.deepEqual(await ids(), ["b", "d", "a", "c"]);
+    assert.equal(await writes(frame), 0);
+  }
+  await frame.locator("#open-c").press("Alt+ArrowUp");
+  await idle(frame);
+  assert.deepEqual(await ids(), ["b", "d", "c", "a"]);
+  assert.deepEqual((await snapshot(frame))["order:g"], [["c", 2], ["b", 1], ["a", 0], ["d", 3]]);
+  await click(frame, "check-b");
+  await frame.waitForSelector('.task-row[data-leaving] #check-b[aria-busy="true"]');
+  assert.deepEqual(await ids(), ["b", "d", "c", "a"]);
+  await frame.waitForSelector('#check-b[aria-checked="true"]:not([aria-busy])');
+  assert.deepEqual(await ids(), ["d", "c", "b", "a"]);
+  await click(frame, "check-b");
+  await idle(frame);
+  assert.deepEqual(await ids(), ["b", "d", "c", "a"]);
+  assert.equal(await writes(frame), 1);
+});
+
+test("keyboard checks stay visible after sinking and undo, while pointer taps keep the reading position", async t => {
+  const { frame, page } = await dragList(t, Array.from({ length: 22 }, (_, i) => task(String(i))), 390, 620);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const check = frame.locator("#check-2");
+  const visible = () => check.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return node === document.activeElement && box.top >= 0 && box.bottom <= innerHeight + 1;
+  });
+  await check.press("Space");
+  await frame.waitForSelector('#check-2[aria-checked="true"]');
+  await idle(frame);
+  assert.equal(await visible(), true);
+  await check.press("Space");
+  await frame.waitForSelector('#check-2[aria-checked="false"]');
+  await idle(frame);
+  assert.equal(await visible(), true);
+  await check.click();
+  await frame.waitForSelector('#check-2[aria-checked="true"]');
+  await idle(frame);
+  assert.ok(await check.evaluate(node => node.getBoundingClientRect().top > innerHeight));
+  assert.equal(await writes(frame), 0);
 });
 
 test("linked task drag cancels on Escape or redraw and restores the order after a failed save", async t => {
@@ -610,6 +780,9 @@ test("linked task drag cancels on Escape or redraw and restores the order after 
   await native(frame, [task("a", "done"), ...rows.slice(1)]);
   await ghost.waitFor({ state: "detached" });
   await page.mouse.up();
+  assert.deepEqual(await ids(), ["b", "c", "a"]);
+  await native(frame, rows);
+  await frame.waitForSelector('#check-a[aria-checked="false"]');
   await frame.evaluate(() => mockNt.failNext("set", "forbidden"));
   await startDrag();
   await page.mouse.up();
@@ -674,9 +847,8 @@ test("linked task filters keep counts, timing, permissions and focus through nar
   const ids = () => frame.locator("button.task-open").evaluateAll(nodes => nodes.map(n => n.id));
   const counts = () => frame.locator(".filter-count").allTextContents();
   assert.deepEqual(await counts(), ["8", "3", "2"]);
-  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
-  assert.deepEqual(await ids(), ["open-a", "open-b", "open-r"]);
-  await click(frame, "tasks-allTasks");
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
+  assert.deepEqual(await ids(), ["open-a", "open-b", "open-c", "open-d", "open-f", "open-r", "open-other", "open-e"]);
   assert.equal(await frame.innerText("#open-b .task-due"), "已逾期 · 今天 09:30");
   assert.equal(await frame.innerText("#open-d .task-due"), "今天截止");
   assert.equal(await frame.locator("#open-e .task-due").getAttribute("data-tone"), null);
@@ -731,11 +903,12 @@ test("linked task filters keep counts, timing, permissions and focus through nar
   assert.equal(await focus(frame), "tasks-allTasks");
   assert.deepEqual(await counts(), ["8", "0", "8"]);
   assert.equal((await ids()).length, 8);
+  await click(frame, "tasks-doable");
+  assert.deepEqual(await ids(), []);
   await frame.evaluate(() => mockNt.back());
   await click(frame, "goal-g");
-  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
-  assert.deepEqual(await ids(), []);
-  await click(frame, "tasks-reset");
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
+  assert.equal(await frame.locator(".task-divider, #tasks-reset").count(), 0);
   assert.equal((await ids()).length, 8);
   assert.equal(await writes(frame), 0);
 });
@@ -1017,7 +1190,7 @@ test("interrupted task creation resumes with one direct link and no second nativ
   } });
   await act(frame, `retryLink-${pending.operationId}`);
   await waitScore(frame, "0%");
-  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
   assert.deepEqual(await snapshot(frame), { "goal:g": normal, [`link:${op.id}`]: position });
   assert.deepEqual(await frame.evaluate(() => mockNt.applied()), [[op]]);
 });
@@ -1360,7 +1533,7 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     const seg = frame.locator("#goal-filter");
     assert.equal(await seg.evaluate(node => node.tagName), "NT-SEGMENTED");
     assert.equal(await seg.evaluate(node => node.getAttribute("value")), "active");
-    const full = language === "zh" ? ["进行中", "已暂停", "已完成"] : ["Active", "Paused", "Completed"];
+    const full = language === "zh" ? ["进行中", "已暂停", "已达成"] : ["Active", "Paused", "Completed"];
     assert.deepEqual(await seg.locator("option").evaluateAll(options => options.map(o => o.title)), full);
     assert.deepEqual(await seg.locator("button").allInnerTexts(), full);
     await frame.evaluate(() => { window.__seg = document.querySelector("#goal-filter"); });
@@ -1419,8 +1592,8 @@ test("overview and detail use host back for menus and focus on wide and narrow s
   }
   await host.page.setViewportSize({ width: 256, height: 568 });
   await frame.waitForFunction(() => document.querySelector("#goal-filter option")?.textContent === "进行");
-  assert.deepEqual(await frame.locator("#goal-filter button").allInnerTexts(), ["进行", "暂停", "完成"]);
-  assert.deepEqual(await frame.locator("#goal-filter option").evaluateAll(options => options.map(o => o.title)), ["进行中", "已暂停", "已完成"]);
+  assert.deepEqual(await frame.locator("#goal-filter button").allInnerTexts(), ["进行", "暂停", "达成"]);
+  assert.deepEqual(await frame.locator("#goal-filter option").evaluateAll(options => options.map(o => o.title)), ["进行中", "已暂停", "已达成"]);
   assert.equal(await writes(frame), 0);
 });
 
@@ -1787,7 +1960,7 @@ test("detail actions live on the linked tasks card and dialogs share the sheet l
     };
   });
   assert.deepEqual(cardActions, {
-    emptyStateOnly: true, labels: ["新建事项", "关联已有事项"], inside: true, row: true, centered: true,
+    emptyStateOnly: true, labels: ["新建事项", "关联事项"], inside: true, row: true, centered: true,
   });
   await click(host.frame, "linked-create");
   const form = await host.openCreate();
@@ -1951,7 +2124,7 @@ test("overview matches Countdown's top bar without scaling the native tabs", asy
       for (const language of ["zh", "en"]) {
         await frame.evaluate(context => mockNt.setContext(context), { language, layout: width > 600 ? "wide" : "narrow" });
         if (width === 320 && language === "zh") {
-          assert.deepEqual(await frame.locator("#goal-filter button").allInnerTexts(), ["进行中", "已暂停", "已完成"]);
+          assert.deepEqual(await frame.locator("#goal-filter button").allInnerTexts(), ["进行中", "已暂停", "已达成"]);
         }
         const metrics = await frame.locator("#goal-filter").evaluate(seg => {
           const bar = seg.closest(".overview-bar").getBoundingClientRect();
@@ -2265,7 +2438,7 @@ test("history combines all statuses, filters by goal, refreshes sources and acce
   assert.equal(await picked(), ":all");
   const menu = await frame.evaluate(async () => (await mockNt.choiceCalls()).at(-1));
   assert.deepEqual(menu, { at: "history-goal", value: ":all", options: [
-    { value: ":all", label: "全部目标" }, { value: "c", label: "旅行 · 已完成" },
+    { value: ":all", label: "全部目标" }, { value: "c", label: "旅行 · 已达成" },
     { value: "g", label: "阅读计划 · 进行中" }, { value: "p", label: "练琴 · 已暂停" },
     { value: "r", label: "跑步 · 已暂停" },
   ] });
@@ -3117,7 +3290,7 @@ test("new task starts in the root folder and submits without a folder_id", async
   assert.equal("folder_id" in op, false);
   assert.equal(op.title, "根目录事项");
   await idle(frame);
-  assert.equal(await frame.getAttribute("#tasks-doable", "aria-pressed"), "true");
+  assert.equal(await frame.getAttribute("#tasks-allTasks", "aria-pressed"), "true");
   await waitText(frame, `#open-${op.id}`, op.title);
   const keys = Object.keys(await snapshot(frame));
   assert.ok(keys.includes("link:" + op.id));
@@ -3394,7 +3567,7 @@ test("link dialog directs users without goals to the localized plugin entry", as
   await native(host.frame, [task("a")]);
   const form = await host.openMenu("a");
   await waitText(form, "#link-notice", `请前往「${manifest.name.zh}」`);
-  assert.equal(await form.innerText("#link-notice"), `没有可关联的目标。请前往「${manifest.name.zh}」新建目标或重开已完成的目标。`);
+  assert.equal(await form.innerText("#link-notice"), `没有可关联的目标。请前往「${manifest.name.zh}」新建目标或重开已达成的目标。`);
   await form.evaluate(() => mockNt.setContext({ language: "en" }));
   await waitText(form, "#link-notice", `In ${manifest.name.en},`);
   assert.equal(await form.innerText("#link-notice"), `No goals available. In ${manifest.name.en}, create a goal or reopen a completed goal.`);
