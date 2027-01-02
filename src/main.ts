@@ -1,3 +1,4 @@
+import { autoLinkScheduler, baselineOf, createAutoRule, folderTreeIds, parentMap, rulesOverlap, type AutoRule } from "./auto-link";
 import { completeGoal, reopenGoal, same, transition, viewOf, type Goal, type Transition } from "./goals";
 import { goalAccent } from "./accent";
 import { colorRoles } from "./task-color";
@@ -22,6 +23,7 @@ import "./regular-tile.css";
 import "./goal-detail.css";
 
 const main = document.querySelector("main")!;
+const autoReconcile = autoLinkScheduler(nt, store);
 let t = strings.zh;
 let healthText = healthStrings.zh;
 let board: Board;
@@ -378,6 +380,36 @@ async function linkDialog(goalId?: string, existing?: string) {
   await settle(() => ui.dialog("link", { title: existing ? t.manageLink : t.linkHere, args }));
 }
 
+async function setAutoRule(goal: Goal) {
+  const folderId = await ui.pickFolder();
+  if (!folderId) return;
+  const fresh = await loadBoard();
+  const folder = fresh.folders.find(item => item.id === folderId);
+  if (!folder) { await ui.toast(t.folderUnavailable); return; }
+  if (!await ui.confirm(t.autoPrompt(folder.name))) return;
+  const parents = parentMap(fresh.folders);
+  const overlap = [...fresh.rules.values()].find(rule =>
+    rule.goalId !== goal.id && rulesOverlap(rule.folderId, folderId, parents));
+  if (overlap) {
+    const owner = fresh.goals.find(item => item.id === overlap.goalId);
+    if (!await ui.confirm(t.autoConflict(owner?.name ?? ""))) return;
+    await settle(() => store.removeRule(overlap.goalId, overlap));
+  }
+  // Baseline comes from the full native snapshot, not loadBoard's watched tasks.
+  const data = await nt.data();
+  const tree = folderTreeIds(data.folders, folderId);
+  const baseline = baselineOf(data.tasks.filter(task =>
+    task.folder_id !== null && tree.has(task.folder_id)).map(task => task.id));
+  const current = await loadBoard();
+  await settle(() => store.saveRule(createAutoRule(goal.id, folderId, baseline, Date.now()), current.rules.get(goal.id)));
+}
+
+async function clearAutoRule(goal: Goal, rule: AutoRule) {
+  if (!await ui.confirm(t.autoClearPrompt)) return;
+  const fresh = await loadBoard();
+  await settle(() => store.removeRule(goal.id, fresh.rules.get(goal.id) ?? rule));
+}
+
 function canCreate(goal: Goal) {
   return !goal.summary && goal.status === "active" && !board.readError && !board.incomplete.has(goal.id) &&
     !board.creates.some(p => p.link.goalId === goal.id);
@@ -594,6 +626,13 @@ function goalActions({ goal, score }: OverviewCard, execute = run) {
     commands.splice(commands.length - 1, 0,
       command("complete", "check", () => void confirmFromMenu(goal.id)));
   }
+  if (!goal.summary && !board.readError && !board.incomplete.has(goal.id)) {
+    const rule = board.rules.get(goal.id);
+    if (rule) commands.splice(commands.length - 1, 0,
+      command("clearAuto", "folder", () => void execute(() => clearAutoRule(goal, rule))));
+    commands.splice(commands.length - 1, 0,
+      command("autoFolder", "folder", () => void execute(() => setAutoRule(goal))));
+  }
   return { links, pending, invisible, primary, blockedView, change, commands };
 }
 
@@ -668,8 +707,14 @@ function details(goal: Goal) {
 
   if (!goal.summary || links.length) {
     const order = board.orders.get(goal.id);
+    const canAuto = !goal.summary && !board.readError && !board.incomplete.has(goal.id);
+    const rule = canAuto ? board.rules.get(goal.id) : undefined;
+    const auto = rule ? {
+      name: board.folders.find(folder => folder.id === rule.folderId)?.name ?? t.folderUnavailable,
+      clear: () => void run(() => clearAutoRule(goal, rule)),
+    } : undefined;
     page.append(taskList(nt.context.language, board, orderedLinks(links, order), taskFilter, {
-      create, link: goal.summary ? undefined : link,
+      create, link: goal.summary ? undefined : link, auto,
       reorder: goal.summary || board.readError || board.incomplete.has(goal.id) ? undefined : next => void run(async () => {
         await store.saveOrder(goal.id, next, order);
         await refresh();
@@ -826,6 +871,7 @@ const refresh = boardReader((snapshot, error) => {
     loadIssue = errorKey(error);
   }
   draw();
+  if (snapshot) autoReconcile(board);
   if (returnSpot && snapshot) {
     const target = document.getElementById(returnSpot.id) ?? main;
     window.scrollTo(0, returnSpot.offset);

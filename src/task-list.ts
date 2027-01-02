@@ -17,6 +17,7 @@ type Clock = { day: string; time: string };
 type Actions = {
   create?: () => void;
   link?: () => void;
+  auto?: { name: string; clear: () => void };
   checking?: string;
   check?: (link: Link, task: TaskView, button: HTMLElement, keyboard: boolean) => void;
   reorder?: (next: Link[]) => void;
@@ -232,6 +233,15 @@ export function taskList(language: keyof typeof strings, refs: References & {
     if (links.length) head.append(tools);
     else card.append(el("div", "task-empty", el("strong", "", t.notLinked), el("p", "", t.emptyLinks), tools));
   } else card.append(el("p", "task-note", t.liveLinks));
+  if (actions.auto) {
+    const banner = el("div", "auto-banner", icon("folder"));
+    banner.append(el("span", "auto-banner-text", t.autoLinked(actions.auto.name)));
+    const stop = el("button", "auto-stop", t.clearAuto);
+    stop.id = "linked-auto-clear";
+    stop.onclick = actions.auto.clear;
+    banner.append(stop);
+    card.append(banner);
+  }
   if (!links.length) return card;
 
   const list = el("div", "task-list");

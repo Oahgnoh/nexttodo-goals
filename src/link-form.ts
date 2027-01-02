@@ -1,4 +1,4 @@
-import { connect, errorKey, linkRequest, loadBoard, saveLink, ui, unlink, type Board } from "./host";
+import { clearSkip, connect, errorKey, linkRequest, loadBoard, saveLink, setSkip, ui, unlink, type Board } from "./host";
 import type { Link } from "./links";
 import { same } from "./goals";
 import { focusControl } from "./dom";
@@ -209,6 +209,9 @@ async function submit(unlinking: boolean) {
     if (unlinking && before) {
       const task = data.tasks.get(request.taskId);
       if (deleting && (!task || task.restricted || nativeDeleted)) { issue = "conflict"; return; }
+      // Exclude before unlinking so an interrupted operation cannot be undone
+      // by the next automatic reconciliation pass.
+      if (!deleting && !nativeDeleted) await setSkip(request.taskId);
       await unlink(before, deleting && task ? { task, apply: async ops => {
         await nt.apply(ops);
         nativeDeleted = true;
@@ -222,6 +225,7 @@ async function submit(unlinking: boolean) {
       if (!same(after, destination) || !board || changed(board.links.get(request.taskId))) { issue = "conflict"; return; }
       await saveLink({ version: 2, taskId: request.taskId, goalId: after.goalId, role: "count", linkedAt: Date.now() }, before,
         { parent: owner, task });
+      await clearSkip(request.taskId);
       await publishBadge(request.taskId, owner.name);
     }
     saved = true;

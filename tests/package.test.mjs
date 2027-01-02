@@ -449,7 +449,7 @@ test("linked task card opens, links and manages from independent controls, inclu
   await click(manage, "unlink-confirm");
   await frame.waitForSelector(".task-empty #linked-link");
   await idle(frame);
-  assert.deepEqual(await snapshot(frame), { "goal:g": normal });
+  assert.deepEqual(await snapshot(frame), { "goal:g": normal, "skip:a": true });
   assert.deepEqual(await page.evaluate(() => window.openCalls), ["a"]);
   assert.deepEqual(await frame.evaluate(() => mockNt.applied()), []);
   await act(frame, "pause");
@@ -1322,7 +1322,7 @@ test("link, complete, reopen, pause and resume a task goal with a compact frozen
   await native(host.frame, [task("a", "done")]);
   await waitScore(host.frame, "100%");
   assert.equal(await host.frame.locator("#snapshot, #complete").count(), 0);
-  assert.deepEqual(await host.frame.locator("#more-menu button").evaluateAll(nodes => nodes.map(n => n.id)), ["edit", "remove"]);
+  assert.deepEqual(await host.frame.locator("#more-menu button").evaluateAll(nodes => nodes.map(n => n.id)), ["edit", "autoFolder", "remove"]);
   assert.equal(await host.frame.isVisible(".detail-action #resume"), true);
   await act(host.frame, "resume");
   const resumed = await snapshot(host.frame);
@@ -1536,7 +1536,7 @@ test("goal card hold opens the detail menu without navigating, even after a touc
   const menu = frame.locator(".overview #more-menu");
   await menu.waitFor();
   await touch("touchEnd");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["编辑", "暂停", "删除目标"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["编辑", "暂停", "自动关联文件夹", "删除目标"]);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-g9");
   assert.equal(await focus(frame), "edit");
   const bounds = await menu.boundingBox();
@@ -1572,7 +1572,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await page.mouse.down();
   await menu.waitFor();
   await page.mouse.up();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Auto-link folder", "Delete goal"]);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
   assert.equal(await frame.locator("#edit").count(), 1);
   await page.mouse.click(2, 2);
@@ -1588,7 +1588,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await card.locator(".goal-name").click({ button: "right" });
   assert.equal(await frame.evaluate(() => window.nativeMenuPrevented), true);
   assert.equal(await menu.getAttribute("aria-labelledby"), "goal-h");
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Auto-link folder", "Delete goal"]);
   assert.equal(await frame.evaluate(() => mockNt.listeners.back), 1);
   const form = await open(host, "edit");
   assert.equal(await form.inputValue("#name"), "Second goal");
@@ -1604,7 +1604,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   assert.equal(await focus(frame), "goal-a0");
   await frame.locator('#goal-filter button[data-value="paused"]').click();
   await show();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Resume", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Resume", "Auto-link folder", "Delete goal"]);
   assert.equal(await frame.locator("#confirm-h").count(), 0);
   await act(frame, "resume");
   assert.equal((await snapshot(frame))["goal:h"].status, "active");
@@ -1613,7 +1613,7 @@ test("goal card mouse hold, right-click and keyboard operate on the pressed goal
   await frame.locator('#goal-filter button[data-value="active"]').click();
   await waitText(frame, "#goal-h", "Revised goal");
   await show();
-  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Delete goal"]);
+  assert.deepEqual(await menu.locator("button").allInnerTexts(), ["Edit", "Pause", "Mark achieved", "Auto-link folder", "Delete goal"]);
   await act(frame, "complete", true);
   const completed = await snapshot(frame);
   assert.equal(completed["goal:h"].status, "completed");
@@ -1686,7 +1686,7 @@ test("overview and detail use host back for menus and focus on wide and narrow s
     await click(frame, "more");
     assert.ok(await frame.isVisible("#more-menu #edit"));
     assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), language === "zh" ?
-      ["编辑", "暂停", "删除目标"] : ["Edit", "Pause", "Delete goal"]);
+      ["编辑", "暂停", "自动关联文件夹", "删除目标"] : ["Edit", "Pause", "Auto-link folder", "Delete goal"]);
     const menu = await frame.locator("#more-menu").evaluate(node => {
       for (const animation of node.getAnimations()) animation.finish();
       const css = getComputedStyle(node);
@@ -1852,13 +1852,13 @@ test("achieved goals expose the same confirmation action from card and detail me
   assert.equal(await frame.textContent("#goal-g .tile-notice"), "已达标，待确认");
   await frame.locator("#goal-g").press("Shift+F10");
   await frame.waitForSelector("#more-menu #complete");
-  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["编辑", "暂停", "达成目标", "删除目标"]);
+  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["编辑", "暂停", "达成目标", "自动关联文件夹", "删除目标"]);
   await host.page.keyboard.press("Escape");
   await click(frame, "goal-g");
   await frame.waitForSelector("#snapshot, .detail #more");
   await click(frame, "more");
   await frame.waitForSelector("#more-menu #complete");
-  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["编辑", "暂停", "达成目标", "删除目标"]);
+  assert.deepEqual(await frame.locator("#more-menu button").allInnerTexts(), ["编辑", "暂停", "达成目标", "自动关联文件夹", "删除目标"]);
   const before = await writes(frame);
   await act(frame, "complete");
   assert.equal(await writes(frame), before);
@@ -3937,4 +3937,76 @@ test("background deadline marks remain read-only for task goals", async t => {
   await host.openBackground();
   await host.page.waitForFunction(() => mockHost.marks.size >= 1);
   assert.equal(await writes(host.frame), 0);
+});
+
+test("auto-link folder rules link future descendant tasks and stop when cancelled", async t => {
+  const host = await start(t);
+  await host.frame.evaluate(() => mockNt.folders([
+    { id: "root", name: "项目", parent_id: null, color: null },
+    { id: "branch", name: "子目录", parent_id: "root", color: null },
+    { id: "leaf", name: "孙目录", parent_id: "branch", color: null },
+  ]));
+  await seed(host.frame, { "goal:g": normal });
+  await native(host.frame, [{ ...task("old"), folder_id: "branch" }]);
+  await host.frame.waitForSelector(".overview #goal-g");
+  await click(host.frame, "goal-g");
+  await host.frame.waitForSelector("#linked-tasks");
+  await click(host.frame, "more");
+  await host.frame.evaluate(() => mockNt.pickFolder("root"));
+  await host.frame.evaluate(() => mockNt.confirm(true));
+  await click(host.frame, "autoFolder");
+  await idle(host.frame);
+  await waitText(host.frame, ".auto-banner", "项目");
+  const created = await snapshot(host.frame);
+  assert.equal(created["auto:g"].folderId, "root");
+  assert.deepEqual(created["auto:g"].baseline, ["old"]);
+  assert.equal(created["link:old"], undefined);
+
+  await native(host.frame, [{ ...task("old"), folder_id: "branch" }, { ...task("fresh"), folder_id: "leaf" }]);
+  const before = await writes(host.frame);
+  await host.frame.waitForFunction(prev => mockNt.writes > prev, before, { timeout: 8000 });
+  const linked = await snapshot(host.frame);
+  assert.equal(linked["link:fresh"].goalId, "g");
+  assert.equal(linked["link:old"], undefined);
+  assert.equal(await host.frame.locator("#linked-auto-clear").count(), 1);
+
+  await host.frame.evaluate(() => mockNt.confirm(true));
+  await click(host.frame, "linked-auto-clear");
+  await idle(host.frame);
+  const stopped = await snapshot(host.frame);
+  assert.equal(stopped["auto:g"], undefined);
+  assert.equal(stopped["link:fresh"].goalId, "g");
+  assert.equal(await host.frame.locator(".auto-banner").count(), 0);
+});
+
+test("manually unlinked tasks stay excluded from automatic reconciliation", async t => {
+  const host = await start(t);
+  await host.frame.evaluate(() => mockNt.folders([
+    { id: "root", name: "项目", parent_id: null, color: null },
+    { id: "branch", name: "子目录", parent_id: "root", color: null },
+  ]));
+  await seed(host.frame, { "goal:g": normal });
+  await host.frame.waitForSelector(".overview #goal-g");
+  await click(host.frame, "goal-g");
+  await host.frame.waitForSelector("#linked-tasks");
+  await click(host.frame, "more");
+  await host.frame.evaluate(() => mockNt.pickFolder("root"));
+  await host.frame.evaluate(() => mockNt.confirm(true));
+  await click(host.frame, "autoFolder");
+  await idle(host.frame);
+  await native(host.frame, [{ ...task("fresh"), folder_id: "branch" }]);
+  const before = await writes(host.frame);
+  await host.frame.waitForFunction(prev => mockNt.writes > prev, before, { timeout: 8000 });
+  await click(host.frame, "manage-link-fresh");
+  const form = await host.openLink();
+  await form.waitForSelector("#unlink");
+  await click(form, "unlink");
+  await click(form, "unlink-confirm");
+  await host.page.waitForFunction(() => !window.mockHost.editor);
+  await idle(host.frame);
+  const state = await snapshot(host.frame);
+  assert.equal(state["link:fresh"], undefined);
+  assert.equal(state["skip:fresh"], true);
+  await new Promise(resolve => setTimeout(resolve, 2600));
+  assert.equal((await snapshot(host.frame))["link:fresh"], undefined);
 });

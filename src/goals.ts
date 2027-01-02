@@ -1,4 +1,5 @@
 import type { FolderColor, FolderIcon, Json, Nt } from "@nexttodo/plugin";
+import { isAutoRule, type AutoRule } from "./auto-link.ts";
 import { createPrefix, inputsFor, isLink, isLinkOrder, isPending, linkState, samePosition, validId,
   type Link, type LinkOrder, type PendingCreate, type References, type TaskView } from "./links.ts";
 import { measure, scoreFromCounts, type Input, type Score } from "./progress.ts";
@@ -107,7 +108,8 @@ function checked(goal: Goal): Goal {
 
 // A form may have been populated from a complete Goal. Never spread its lifecycle fields.
 function editable({ name, description, start, due, icon, color, evenPace }: GoalFields) {
-  return { name: name.trim(), description, start, due, icon, color, ...(evenPace === undefined ? {} : { evenPace }) };
+  return { name: name.trim(), description, start, due, icon: icon ?? null, color: color ?? null,
+    ...(evenPace === undefined ? {} : { evenPace }) };
 }
 
 export function createGoal(id: string, fields: GoalFields, now: number): Goal {
@@ -165,6 +167,8 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
   const prefix = "goal:";
   const linkPrefix = "link:";
   const orderPrefix = "order:";
+  const autoPrefix = "auto:";
+  const skipPrefix = "skip:";
   async function list({ detailTask, actionsOnly = false, includeOrders = false }: {
     detailTask?: string; actionsOnly?: boolean; includeOrders?: boolean;
   } = {}) {
@@ -174,11 +178,14 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
     const only = detailTask && isLink(position, detailTask) ? position.goalId : undefined;
     const allKeys = detailTask !== undefined && !only ? [] : await storage.keys();
     const keys = allKeys.filter(key => (only ? key === prefix + only : key.startsWith(prefix)) || key.startsWith(linkPrefix) ||
+      key.startsWith(autoPrefix) || key.startsWith(skipPrefix) ||
       (!actionsOnly && key.startsWith(createPrefix)) || (includeOrders && key.startsWith(orderPrefix)));
     const records = await Promise.all(keys.map(key => storage.get(key)));
     const goals: Goal[] = [];
     const links = new Map<string, Link>();
     const orders = new Map<string, LinkOrder>();
+    const rules = new Map<string, AutoRule>();
+    const skips = new Set<string>();
     const creates: PendingCreate[] = [];
     const invalidLinks = new Set<string>();
     const incomplete = new Set<string>();
@@ -193,6 +200,14 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
       } else if (key.startsWith(createPrefix)) {
         if (!isPending(record, key.slice(createPrefix.length))) invalid++;
         else if (!only || record.link.goalId === only) creates.push(record);
+      } else if (key.startsWith(autoPrefix)) {
+        const id = key.slice(autoPrefix.length);
+        if (isAutoRule(record, id)) rules.set(id, record);
+        else invalid++;
+      } else if (key.startsWith(skipPrefix)) {
+        const id = key.slice(skipPrefix.length);
+        if (validId(id) && record === true) skips.add(id);
+        else invalid++;
       } else if (key.startsWith(linkPrefix)) {
         const id = key.slice(linkPrefix.length);
         if (isLink(record, id)) {
@@ -216,7 +231,10 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
         invalid++;
       }
     }
-    return { goals, invalid, incomplete, cleanup, links, orders, invalidLinks, creates };
+    for (const [id, rule] of rules) {
+      if (!owners.has(rule.goalId)) { rules.delete(id); invalid++; }
+    }
+    return { goals, invalid, incomplete, cleanup, links, orders, rules, skips, invalidLinks, creates };
   }
 
   async function stored(id: string): Promise<StoredGoal | undefined> {
@@ -345,11 +363,56 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
     });
   }
 
+  function saveRule(rule: AutoRule, previous?: AutoRule) {
+    return write(async () => {
+      if (!isAutoRule(rule, rule.goalId)) fail("invalid");
+      await linkTarget(rule.goalId);
+      const key = autoPrefix + rule.goalId;
+      const current = await storage.get(key);
+      if (isAutoRule(current, rule.goalId) && same(current, rule)) return;
+      if (!same(current, previous)) fail("conflict");
+      await storage.set(key, rule);
+    });
+  }
+
+  function removeRule(goalId: string, previous?: AutoRule) {
+    return write(async () => {
+      if (!validId(goalId)) fail("invalid");
+      const key = autoPrefix + goalId;
+      const current = await storage.get(key);
+      if (current === undefined) return;
+      if (!isAutoRule(current, goalId) || (previous && !same(current, previous))) fail("conflict");
+      await storage.remove(key);
+    });
+  }
+
+  // Written before unlinking so an interrupted unlink can never cause the
+  // background pass to add the task straight back.
+  function setSkip(taskId: string) {
+    return write(async () => {
+      if (!validId(taskId)) fail("invalid");
+      const key = skipPrefix + taskId;
+      if (same(await storage.get(key), true)) return;
+      await storage.set(key, true);
+    });
+  }
+
+  function clearSkip(taskId: string) {
+    return write(async () => {
+      if (!validId(taskId)) fail("invalid");
+      const key = skipPrefix + taskId;
+      if (await storage.get(key) === undefined) return;
+      await storage.remove(key);
+    });
+  }
+
   // Check ownership before marking a goal for deletion.
   async function ownedRecords(id: string) {
     const orderKey = orderPrefix + id;
+    const autoKey = autoPrefix + id;
     const legacyPrefix = `legacy:${id}:`;
-    const keys = (await storage.keys()).filter(key => key.startsWith(linkPrefix) || key === orderKey || key.startsWith(legacyPrefix));
+    const keys = (await storage.keys()).filter(key =>
+      key.startsWith(linkPrefix) || key === orderKey || key === autoKey || key.startsWith(legacyPrefix));
     const rows = await Promise.all(keys.map(key => storage.get(key)));
     const records = new Map<string, Json>();
     rows.forEach((row, i) => {
@@ -363,6 +426,12 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
       if (key === orderKey) {
         if (row === undefined) return;
         if (!isLinkOrder(row)) fail("conflict");
+        records.set(key, row);
+        return;
+      }
+      if (key === autoKey) {
+        if (row === undefined) return;
+        if (!isAutoRule(row, id)) fail("conflict");
         records.set(key, row);
         return;
       }
@@ -400,5 +469,6 @@ export function goalStore(storage: Nt["storage"], readTask?: (id: string, withAc
   }
 
   return { list, get, save, remove, saveLink, saveOrder, unlink, linkTarget, checkNoCreate,
+    saveRule, removeRule, setSkip, clearSkip,
     retryRemoval: (id: string) => write(() => finishRemoval(id)) };
 }

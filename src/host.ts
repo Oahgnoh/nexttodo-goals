@@ -24,6 +24,8 @@ export async function recoverCreate(item: PendingCreate, action: "link" | "clean
   }
 }
 export const { saveLink, unlink } = store;
+export const setSkip = (taskId: string) => store.setSkip(taskId);
+export const clearSkip = (taskId: string) => store.clearSkip(taskId);
 export const newId = () => nt.id();
 export const dialogArgs = () => nt.context.args;
 

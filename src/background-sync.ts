@@ -1,4 +1,5 @@
 import type { Badge, Nt } from "@nexttodo/plugin";
+import { reconcileAutoLinks } from "./auto-link.ts";
 import { goalStore, type Goal } from "./goals.ts";
 import type { Link } from "./links.ts";
 import { deadlines, markChanges } from "./marks.ts";
@@ -88,8 +89,8 @@ export function createBackgroundSync(nt: Pick<Nt, "data" | "storage" | "badges" 
   }
 
   async function reconcile(checkAccess: boolean) {
-    // A single authorized read per pass, shared by deadlines and badges.
-    const { goals, links } = await store.list({ actionsOnly: true });
+    // A single authorized read per pass, shared by deadlines, badges and auto links.
+    const { goals, links, rules, skips } = await store.list({ actionsOnly: true });
     let data: ReturnType<Nt["data"]> | undefined;
     const read = () => data ??= nt.data();
     try {
@@ -102,6 +103,12 @@ export function createBackgroundSync(nt: Pick<Nt, "data" | "storage" | "badges" 
     }
     if (Date.now() >= retryAt && active() && !requested) await reconcileBadges(targets(goals, links.values()), checkAccess, read);
     else recheckAccess ||= checkAccess;
+    if (rules.size && Date.now() >= retryAt && active() && !requested) {
+      const auto = await reconcileAutoLinks(store, read, { rules, skips, links, goals });
+      if (auto.added.length && !requested) {
+        await reconcileBadges(targets(goals, [...links.values(), ...auto.added]), checkAccess, read);
+      }
+    }
   }
 
   async function drain() {

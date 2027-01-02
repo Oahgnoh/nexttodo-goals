@@ -215,6 +215,22 @@
 @media (hover: hover) {
   .task-tool:hover, #linked-link:hover { color: var(--nt-primary); background: var(--nt-press); }
 }
+.auto-banner {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-small);
+  background: var(--accent-wash); color: var(--nt-on-primary-container);
+  font-size: var(--caption-size); line-height: 1.4;
+}
+.auto-banner nt-icon { flex: none; }
+.auto-banner-text { flex: 1 1 auto; min-width: 0; }
+.auto-stop {
+  flex: none; min-height: 28px; padding-inline: var(--space-2); border-radius: var(--radius-button);
+  color: inherit; font-size: var(--caption-size); font-weight: 600;
+}
+.auto-stop:active { background: var(--nt-press); }
+@media (hover: hover) {
+  .auto-stop:hover { background: var(--nt-press); }
+}
 .task-list { min-width: 0; }
 .task-filters {
   display: flex; align-items: stretch; padding: 2px; border-radius: calc(var(--radius-small) + 2px);
