@@ -182,6 +182,26 @@ test("ZIP manifest and packaged pages exclude retired features", () => {
   }
 });
 
+test("overview stays quiet during the first read and still offers retry on failure", async t => {
+  const delayed = html.replace("<head>", `<head><script>
+    const keys = nt.storage.keys;
+    nt.storage.keys = () => new Promise((_, reject) => {
+      nt.storage.keys = keys;
+      window.failRead = () => reject(new Error("read failed"));
+    });
+  </script>`);
+  const { frame, errors } = await launch(t, delayed);
+  await frame.waitForFunction(() => !!window.failRead, null, { timeout: 5000 });
+  for (const language of ["zh", "en"]) {
+    await frame.evaluate(language => mockNt.setContext({ language }), language);
+    assert.equal(await frame.textContent("#goals"), "");
+  }
+  await frame.evaluate(() => window.failRead());
+  await frame.locator('[role="alert"] #retry').click({ timeout: 5000 });
+  await frame.waitForSelector(".welcome #create", { timeout: 5000 });
+  assert.deepEqual(errors, []);
+});
+
 test("empty state is plain, bilingual and has one create action", async t => {
   const host = await start(t);
   for (const [width, height, layout, language, title, hint] of [[1280, 800, "wide", "zh", "还没有目标", "先给目标起个名字，再关联事项跟踪进度。"],
@@ -1354,6 +1374,43 @@ test("task detail panel keeps long goals compact and opens the whole row by poin
   await host.frame.waitForSelector(".detail-hero");
   await seed(host.frame, { "goal:g": normal });
   await panel.waitForSelector("#task-goal:empty", { state: "attached" });
+  assert.equal(await writes(host.frame), 0);
+});
+
+test("folder grid separates adjacent goals without native list lines above the first row", async t => {
+  const host = await start(t, { contextOptions: { reducedMotion: "reduce" } });
+  const ids = ["a", "b", "c", "d", "e"];
+  const records = {};
+  for (const id of ids) {
+    records[`goal:${id}`] = { ...normal, id, name: id === "a" ? longName : `Goal ${id}` };
+    records[`link:${id}`] = { ...link(id), goalId: id };
+  }
+  await seed(host.frame, records);
+  await native(host.frame, ids.map(id => task(id)));
+  const panel = await host.openFolder("library");
+  await panel.waitForSelector("#folder-goal-e");
+  for (const [width, columns, dark] of [[320, 1, false], [800, 2, true], [1280, 3, false], [1920, 5, true]]) {
+    await host.page.setViewportSize({ width, height: 568 });
+    await panel.evaluate(dark => mockNt.setContext({ theme: { dark } }), dark);
+    const layout = await panel.locator(".folder-list").evaluate(list => {
+      const rows = [...list.querySelectorAll("nt-row")];
+      const first = rows[0].getBoundingClientRect();
+      return {
+        columns: rows.filter(row => row.getBoundingClientRect().top === first.top).length,
+        fits: list.scrollWidth <= list.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+        nativeLines: rows.filter(row => getComputedStyle(row.shadowRoot.querySelector(".row"), "::before").content !== "none").length,
+        clipped: getComputedStyle(list).overflow === "clip",
+        rules: rows.every(row => {
+          const cell = row.parentElement;
+          const vertical = getComputedStyle(cell, "::before"), horizontal = getComputedStyle(cell, "::after");
+          return vertical.width === "1px" && vertical.left === "-1px" && horizontal.height === "1px" && horizontal.top === "-1px";
+        }),
+      };
+    });
+    assert.deepEqual(layout, { columns, fits: true, nativeLines: 0, clipped: true, rules: true }, `${width}px`);
+  }
+  await panel.locator("#folder-goal-e").click();
+  await waitText(host.frame, "#goal-title", "Goal e");
   assert.equal(await writes(host.frame), 0);
 });
 

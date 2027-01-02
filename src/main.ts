@@ -914,16 +914,15 @@ function draw() {
     if (loadIssue) alert.append(action("retry", "rotate-ccw", () => void refresh()));
     body.append(alert);
   }
-  if (!loadIssue) {
-    if (board?.invalid) body.append(el("p", "alert", t.invalid(board.invalid)));
-    if (!active && board?.readError) body.append(el("div", "alert", t.readError, action("retry", "rotate-ccw", () => void refresh())));
-    if (onOverview && board?.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
+  if (!loadIssue && records) {
+    if (board.invalid) body.append(el("p", "alert", t.invalid(board.invalid)));
+    if (!active && board.readError) body.append(el("div", "alert", t.readError, action("retry", "rotate-ccw", () => void refresh())));
+    if (onOverview && board.cleanup.length) body.append(el("div", "alert", t.cleanup, action("retryCleanup", "rotate-ccw", () => void run(async () => {
       await store.retryRemoval(board.cleanup[0]);
       await refresh();
     }))));
-    if (onOverview) for (const item of board?.creates ?? []) body.append(recovery(item));
-    if (!records) body.append(el("p", "muted", t.loading));
-    else if (historyState) body.append(historyPage(board, historyState, nt.context.language, id => void run(() => openTask(id))));
+    if (onOverview) for (const item of board.creates) body.append(recovery(item));
+    if (historyState) body.append(historyPage(board, historyState, nt.context.language, id => void run(() => openTask(id))));
     else body.append(active ? details(active) : overview());
   }
   const priorScroll = main.querySelector<HTMLElement>(".overview-scroll")?.scrollTop;

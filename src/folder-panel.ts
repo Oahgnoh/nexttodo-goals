@@ -53,7 +53,8 @@ function draw() {
     button.dataset.tone = progressTone(goal, score);
     button.id = `folder-goal-${goal.id}`;
     button.onclick = () => void open(from, goal.id);
-    list.append(button);
+    // Keep each nt-row first of its type so the host doesn't add list dividers to grid cells.
+    list.append(el("div", "folder-cell", button));
   }
   const card = el("nt-card", "", el("h1", "", icon("target"), t.folderGoals), list);
   if (!entered) { card.classList.add("surface-enter"); entered = true; }

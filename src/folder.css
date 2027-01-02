@@ -10,7 +10,18 @@
 #folder-goals h1 nt-icon { color: var(--nt-primary); }
 .folder-list {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  padding-block: 0 var(--space-2);
+  gap: 1px; overflow: clip; padding-block: 0 var(--space-2);
+}
+/* Draw into the preceding gaps. The grid clips its outer edges, and empty cells draw nothing. */
+.folder-cell { position: relative; min-width: 0; }
+.folder-cell::before, .folder-cell::after {
+  content: ""; position: absolute; background: var(--rule); pointer-events: none;
+}
+.folder-cell::before {
+  inset-inline-start: -1px; width: 1px; inset-block: var(--space-2);
+}
+.folder-cell::after {
+  inset-block-start: -1px; height: 1px; inset-inline: var(--nt-space, var(--space-4));
 }
 .folder-row {
   min-width: 0; border-radius: var(--radius-small); overflow-wrap: anywhere;

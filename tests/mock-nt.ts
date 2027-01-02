@@ -280,7 +280,8 @@ export function installMockNt(initial: FrameContext, writes = 0, supportsSidebar
     });
   component("nt-badge", `<style>:host{display:inline-flex;padding:2px 8px;font-size:13px}</style><slot></slot>`);
   component("nt-row", `
-    <style>:host{display:block} .row{display:flex;align-items:center;min-height:52px;box-sizing:border-box;padding:8px var(--nt-space);gap:12px}
+    <style>:host{display:block} .row{position:relative;display:flex;align-items:center;min-height:52px;box-sizing:border-box;padding:8px var(--nt-space);gap:12px}
+      :host(:not(:first-of-type)) .row::before{content:'';position:absolute;top:0;left:var(--nt-separator-inset,var(--nt-space));right:0;border-top:.5px solid var(--nt-outline-variant)}
       .copy{flex:1;min-width:0}small{display:block;color:var(--nt-text-variant)}:host([chevron]) .row:after{content:'›'}</style>
     <div class="row"><div class="copy"><slot></slot><small><slot name="sub"></slot></small></div><slot name="end"></slot></div>`, ["clickable"], (host, root) => {
       const row = root.querySelector<HTMLElement>(".row")!;
