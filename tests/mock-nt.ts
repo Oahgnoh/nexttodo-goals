@@ -11,7 +11,7 @@ type FixtureFolder = Pick<Data["folders"][number], "id" | "name"> & Partial<Data
 type FailureSite = keyof Nt["storage"] | "exitAfterApply";
 
 // Serialized into each sandbox before its module. Only the parent owns shared state.
-export function installMockNt(initial: FrameContext, writes = 0) {
+export function installMockNt(initial: FrameContext, writes = 0, supportsSidebarSwipe = false) {
   // Edge may emit a real online event when a sandboxed dialog disappears,
   // even in an offline context. Only simulated connectivity drives this host.
   if (initial.place === "background") window.addEventListener("online", event => {
@@ -25,6 +25,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   const backs: Array<() => void> = [];
   const toasts: string[] = [];
   const sounds: string[] = [];
+  const sidebarSwipes: boolean[] = [];
   let confirmed = false;
 
   let sequence = 0;
@@ -83,6 +84,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
     choose: (options, how) => call<string | null>("choose", options, { at: how.at?.id ?? "", value: how.value }),
     open: id => call("open", id),
     go(...to) { return call("go", ...to); },
+    ...(supportsSidebarSwipe && { sidebarSwipe(on: boolean) { sidebarSwipes.push(on); } }),
     onBack(back) {
       backs.push(back);
       return () => { const at = backs.lastIndexOf(back); if (at >= 0) backs.splice(at, 1); };
@@ -142,6 +144,7 @@ export function installMockNt(initial: FrameContext, writes = 0) {
   };
   const mockNt = {
     toasts,
+    sidebarSwipes,
     sounds: () => [...sounds],
     get writes() { return writes; },
     get listeners() { return { context: contexts.size, data: changes.size, back: backs.length }; },

@@ -3,7 +3,7 @@ import { installMockNt } from "./mock-nt.ts";
 
 // Runs in the parent document. The plugin frames have opaque origins and share
 // neither globals nor DOM. Storage and dialog results cross by structured clone.
-function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject }) {
+function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject, sidebarSwipe }) {
   const store = new Map();
   const failures = new Map(), attempts = [], usedIds = new Set();
   let writes = 0, main, editor, detail, background, finishDialog;
@@ -21,7 +21,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
     frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
     if (initial.place === "background") frame.style.display = "none";
     const args = JSON.stringify(initial).replaceAll("<", "\\u003c");
-    const bootstrap = `<script>(${inject})(${args},${writes})</script>`;
+    const bootstrap = `<script>(${inject})(${args},${writes},${sidebarSwipe})</script>`;
     frame.srcdoc = source.replace(/<head\b[^>]*>/i, head => head + bootstrap);
     const loaded = new Promise(resolve => frame.addEventListener("load", () => resolve(), { once: true }));
     document.body.append(frame);
@@ -306,7 +306,7 @@ function installHost({ html, editorHtml, linkHtml, createHtml, detailHtml, backg
   return main.loaded;
 }
 
-export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml) {
+export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, { sidebarSwipe = false } = {}) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH }
     : { channel: "msedge" });
@@ -334,7 +334,7 @@ export async function launch(t, html, editorHtml, linkHtml, createHtml, detailHt
     await page.evaluate(() => window.mockHost.editor.loaded);
     return ready(name);
   }
-  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString() });
+  await page.evaluate(installHost, { html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, inject: installMockNt.toString(), sidebarSwipe });
   return {
     page, errors, frame: await ready("goals"),
     openEditor: () => dialog("editor"),

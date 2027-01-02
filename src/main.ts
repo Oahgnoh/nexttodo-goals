@@ -31,6 +31,7 @@ let filter: Filter = "active";
 let listTools: ListTools | undefined;
 let selected: string | null = null;
 let unregister: (() => void) | undefined;
+let sidebarSwipeEnabled = false;
 let listOffset = 0;
 let busy = false;
 let issue: TextKey | null = null;
@@ -905,6 +906,13 @@ function openGoal(goal: Goal, section?: string) {
   if (section === "info") locate(document.getElementById("detail-info") ? "detail-info" : "goal-title");
 }
 
+// API 1.13 is optional. Leave horizontal gestures to the task list and trend chart on subpages.
+function setSidebarSwipe(on: boolean) {
+  if (on === sidebarSwipeEnabled || !("sidebarSwipe" in ui) || typeof ui.sidebarSwipe !== "function") return;
+  ui.sidebarSwipe(on);
+  sidebarSwipeEnabled = on;
+}
+
 function draw() {
   closeDetailMenu();
   const focusId = document.activeElement?.id;
@@ -917,6 +925,7 @@ function draw() {
   }
   if (records && ((selected && !active) || (historyState && !records.length))) { back(); return; }
   const onOverview = !active && !historyState;
+  setSidebarSwipe(onOverview && !pendingItem && nt.context.layout === "narrow");
   const body = document.createDocumentFragment();
   if (loadIssue || issue) {
     const alert = el("div", "alert", t[(loadIssue ?? issue)!]);
@@ -1055,6 +1064,7 @@ connect(main, ({ language, layout, theme }) => {
   draw();
 }, refresh);
 window.addEventListener("pagehide", () => {
+  setSidebarSwipe(false);
   closeDetailMenu();
   returnSpot = { id: document.activeElement?.id ?? "", offset: window.scrollY };
   unregister?.();

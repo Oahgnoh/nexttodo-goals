@@ -42,8 +42,8 @@ async function click(frame, id) {
   }
   await target.click();
 }
-async function start(t) {
-  const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml);
+async function start(t, options) {
+  const host = await launch(t, html, editorHtml, linkHtml, createHtml, detailHtml, backgroundHtml, folderHtml, options);
   host.page.setDefaultTimeout(5000);
   await host.frame.waitForSelector(".welcome");
   t.after(() => assert.deepEqual(host.errors, []));
@@ -195,6 +195,46 @@ test("empty state is plain, bilingual and has one create action", async t => {
     assert.equal(await host.frame.locator(".welcome .actions button").count(), 1);
     assert.equal(await host.frame.locator(".welcome .landscape,.welcome nt-empty,.welcome img,.welcome svg").count(), 0);
   }
+});
+
+test("sidebar swipe is enabled only on the narrow overview and restored on return", async t => {
+  const { frame } = await start(t, { sidebarSwipe: true });
+  const calls = () => frame.evaluate(() => mockNt.sidebarSwipes);
+  assert.deepEqual(await calls(), [true]);
+  await seed(frame, { "goal:g": normal });
+  await frame.waitForSelector("#goal-g");
+  await frame.evaluate(() => mockNt.setContext({ theme: { dark: true } }));
+  assert.deepEqual(await calls(), [true]);
+
+  for (const [entry, view] of [["goal-g", ".detail"], ["open-history", ".history"]]) {
+    await click(frame, entry);
+    await frame.waitForSelector(view);
+    assert.equal((await calls()).at(-1), false);
+    assert.equal(await frame.evaluate(() => mockNt.back()), true);
+    await frame.waitForSelector(".overview #goal-g");
+    assert.equal((await calls()).at(-1), true);
+  }
+  await frame.evaluate(() => mockNt.setContext({ layout: "wide" }));
+  assert.equal((await calls()).at(-1), false);
+  await frame.evaluate(() => mockNt.setContext({ layout: "narrow" }));
+  assert.equal((await calls()).at(-1), true);
+  await frame.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  assert.equal((await calls()).at(-1), false);
+  await frame.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await frame.waitForSelector(".overview #goal-g");
+  assert.equal((await calls()).at(-1), true);
+  assert.equal(await writes(frame), 0);
+});
+
+test("sidebar swipe remains optional on older hosts", async t => {
+  const { frame } = await start(t);
+  assert.equal(manifest.api, "1.6");
+  assert.equal(await frame.evaluate(() => "sidebarSwipe" in nt.ui), false);
+  await seed(frame, { "goal:g": normal });
+  await click(frame, "goal-g");
+  await frame.waitForSelector(".detail");
+  assert.equal(await frame.evaluate(() => mockNt.back()), true);
+  await frame.waitForSelector(".overview #goal-g");
 });
 
 test("a goal removed after arrival through context leaves no missing alert on the overview", async t => {
