@@ -1294,6 +1294,7 @@ test("link, complete, reopen, pause and resume a task goal with a compact frozen
   await click(host.frame, "goal-g");
   await host.frame.waitForSelector("#snapshot");
   assert.equal(await host.frame.locator("#snapshot .memorial").count(), 1);
+  assert.equal(await host.frame.locator(".detail-hero-unit, .detail-hero-left").count(), 0);
   assert.equal(await host.frame.textContent(".memorial-result"), "顺利完成 1 个事项");
   assert.equal(await host.frame.locator(".memorial-days").count(), 0);
   assert.equal(await host.frame.locator("#viewSummary, #collapseSummary, #complete").count(), 0);
@@ -1337,6 +1338,7 @@ test("task progress follows current authorized status, handles deletion and scop
   assert.equal(await host.frame.locator("#manage-link-b").isVisible(), true);
   await native(host.frame, [], true);
   await waitScore(host.frame, "数据不完整");
+  assert.equal(await host.frame.locator(".detail-hero .track, .detail-hero-unit").count(), 0);
   await host.frame.waitForSelector("#retry");
   assert.equal(await host.frame.locator("button.task-open, #linked-create").count(), 0);
   assert.doesNotMatch(await host.frame.innerText("#linked-tasks"), /原生-/);
@@ -1891,6 +1893,57 @@ test("completion summaries are always open and keep their snapshot card", async 
   assert.equal(await writes(frame), 0);
 });
 
+test("compact detail hero leaves room for linked tasks and keeps progress on one line", async t => {
+  const { page, frame } = await start(t);
+  await page.clock.setFixedTime(new Date("2027-01-03T12:00:00"));
+  const goal = { ...normal, name: "城市摄影计划", description: "", due: "2027-01-31" };
+  const rows = Array.from({ length: 20 }, (_, i) => task(`r${i}`, i < 8 ? "ready" : "done", { date: "2027-01-24" }));
+  await native(frame, rows);
+  await seed(frame, { "goal:g": goal, ...Object.fromEntries(rows.map((r, i) => [`link:${r.id}`, link(r.id, i)])) });
+  await click(frame, "goal-g");
+  await waitScore(frame, "60%");
+  for (const [width, language, dark] of [[1024, "zh", false], [390, "zh", true], [320, "en", false]]) {
+    await page.setViewportSize({ width, height: 600 });
+    const layout = width > 600 ? "wide" : "narrow";
+    await frame.evaluate(ctx => mockNt.setContext(ctx), { language, layout, theme: { dark } });
+    await waitText(frame, `#goals[data-layout="${layout}"] .detail-hero-unit`,
+      language === "zh" ? "已达成 12 / 20 项" : "12 / 20 tasks done");
+    const result = await frame.locator(".detail-hero").evaluate(hero => {
+      const rect = sel => hero.querySelector(sel).getBoundingClientRect();
+      const title = rect("#goal-title"), badge = rect(".detail-hero-badge"), date = rect(".detail-hero-extra");
+      const value = rect(".percentage"), bar = rect(".track"), unit = rect(".detail-hero-unit");
+      const center = r => r.top + r.height / 2;
+      return {
+        height: hero.offsetHeight, fits: hero.scrollWidth <= hero.clientWidth,
+        header: title.right < badge.left && Math.abs(center(title) - center(badge)) < 3 &&
+          badge.right <= rect("#more").left - 4 && title.bottom <= date.top && date.bottom < value.top,
+        progress: value.right < bar.left && bar.width >= 24 && bar.right < unit.left &&
+          Math.abs(center(value) - center(bar)) < 1 && Math.abs(center(unit) - center(bar)) < 1,
+        visible: [...document.querySelectorAll(".task-row")].filter(row => {
+          const r = row.getBoundingClientRect();
+          return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+        }).length,
+      };
+    });
+    assert.ok(result.fits && result.header && result.progress, `${width}: ${JSON.stringify(result)}`);
+    assert.ok(result.height <= (width === 390 ? 116 : 126), `${width}: ${result.height}px`);
+    assert.ok(result.visible >= 5, `${width}: ${result.visible} rows`);
+  }
+  await seed(frame, { "goal:g": { ...goal, name: longName, due: null } });
+  await waitText(frame, "#goal-title", longName);
+  await waitScore(frame, "No progress yet");
+  assert.equal(await frame.locator(".detail-hero-extra, .detail-hero .track").count(), 0);
+  assert.equal(await frame.textContent(".detail-hero-unit"), "No tasks count toward progress yet.");
+  const long = await frame.locator(".detail-hero").evaluate(hero => {
+    const more = hero.querySelector("#more").getBoundingClientRect();
+    const title = hero.querySelector("#goal-title").getBoundingClientRect();
+    const value = hero.querySelector(".percentage").getBoundingClientRect();
+    return { overflow: hero.scrollWidth - hero.clientWidth, rightGap: more.left - title.right, bottomGap: value.top - title.bottom };
+  });
+  assert.equal(long.overflow, 0);
+  assert.ok(long.rightGap >= 4 && long.bottomGap > 0, JSON.stringify(long));
+});
+
 test("goal details show the due date and days left in the hero without the start date", async t => {
   const host = await start(t);
   const { frame } = host;
@@ -2081,6 +2134,12 @@ test("detail actions live on the linked tasks card and dialogs share the sheet l
   await click(host.frame, "linked-create");
   const form = await host.openCreate();
   await form.waitForSelector("#create-submit");
+  // Fractional entrance transforms can change the measured height between frames.
+  const settleSheet = frame => frame.locator("main").evaluate(async node => {
+    await document.fonts.ready;
+    await Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+  });
+  await settleSheet(form);
   const create = await form.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const css = selector => getComputedStyle(document.querySelector(selector));
@@ -2142,7 +2201,7 @@ test("detail actions live on the linked tasks card and dialogs share the sheet l
   const editForm = await host.openEditor();
   await editForm.waitForSelector("#fields:not([hidden])");
   await editForm.waitForSelector("#save", { state: "visible" });
-  // Wait for the sheet's entrance and font swap to settle so button heights are final.
+  await settleSheet(editForm);
   await editForm.waitForFunction(() => {
     const height = selector => document.querySelector(selector).getBoundingClientRect().height;
     return height("#cancel") >= 44 && height("#save") >= 44;

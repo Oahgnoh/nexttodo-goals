@@ -11,41 +11,45 @@
 /* Hero */
 .detail-hero {
   position: relative; overflow: hidden; isolation: isolate;
-  padding: 20px 20px 22px; border-radius: var(--radius-hero);
+  padding: 16px 20px; border-radius: var(--radius-hero);
   color: var(--nt-surface, var(--nt-group));
   background:
     linear-gradient(color-mix(in srgb, var(--nt-text) 18%, transparent), color-mix(in srgb, var(--nt-text) 18%, transparent)),
     radial-gradient(130% 80% at 12% 0%, color-mix(in srgb, var(--hero-color) 80%, var(--nt-text)) 0%, transparent 52%),
     linear-gradient(140deg, color-mix(in srgb, var(--hero-color) 88%, var(--nt-text)) 0%, var(--hero-color) 46%, color-mix(in srgb, var(--hero-color) 80%, var(--nt-text)) 135%);
-  box-shadow: 0 16px 34px -18px color-mix(in srgb, var(--hero-color) 72%, transparent),
-    inset 0 1px 0 color-mix(in srgb, currentColor 45%, transparent);
+  box-shadow: 0 10px 24px -16px color-mix(in srgb, var(--hero-color) 62%, transparent),
+    inset 0 1px 0 color-mix(in srgb, currentColor 36%, transparent);
 }
 .detail-hero-wm {
-  position: absolute; right: -14px; top: -18px; z-index: -1;
-  opacity: .16; transform: rotate(12deg); pointer-events: none;
+  position: absolute; right: 22px; top: -25px; z-index: -1;
+  opacity: .085; transform: rotate(10deg); pointer-events: none;
 }
 .detail-hero-wm nt-glyph { display: block; }
-.detail-hero-top { position: relative; display: flex; align-items: center; gap: 13px; padding-right: 40px; }
+.detail-hero-top {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: 4px 12px; padding-right: 42px;
+}
 .detail-hero-avatar {
-  flex: 0 0 62px; width: 62px; height: 62px; display: grid; place-items: center; border-radius: 50%;
-  background: color-mix(in srgb, currentColor 22%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  grid-row: span 2; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 30%, transparent);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
 }
-.detail-hero-title { flex: 1 1 auto; min-width: 0; }
+.detail-hero:where(.no-date) .detail-hero-avatar { grid-row: auto; width: 38px; height: 38px; }
+.detail-hero-title { line-height: 26px; font-size: 0; text-wrap: balance; }
 .detail-hero-name {
-  margin: 0; font-family: var(--nt-title-font, var(--nt-font));
-  font-size: 23px; font-weight: 800; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: break-word;
+  display: inline; vertical-align: middle; font-size: 20px; font-weight: 700;
+  line-height: inherit; letter-spacing: -.01em; overflow-wrap: anywhere;
 }
-.detail-hero-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .detail-hero-badge {
-  display: inline-block; padding: 4px 10px; border-radius: var(--radius-pill);
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  font-size: var(--caption-size); font-weight: 600; line-height: 1.1; white-space: nowrap;
+  display: inline-block; vertical-align: middle; margin-inline-start: 9px; padding: 4px 9px;
+  border-radius: var(--radius-pill); background: color-mix(in srgb, currentColor 17%, transparent);
+  font-size: 12px; font-weight: 600; line-height: 1.1; white-space: nowrap;
 }
+.detail-hero.no-date .detail-hero-more { top: 17px; }
 .detail-hero-more {
-  position: absolute; top: 12px; right: 12px; z-index: 2;
+  position: absolute; top: 15px; right: 16px; z-index: 2;
   width: 36px; min-width: 36px; height: 36px; min-height: 36px; display: grid; place-items: center;
   padding: 0; border: 1px solid color-mix(in srgb, currentColor 34%, transparent); border-radius: 50%;
   background-color: color-mix(in srgb, currentColor 16%, transparent);
@@ -57,29 +61,29 @@
 .detail-hero-more:active { background-color: color-mix(in srgb, currentColor 30%, transparent); }
 @media (hover: hover) { .detail-hero-more:hover { background-color: color-mix(in srgb, currentColor 24%, transparent); } }
 .detail-hero-more:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.detail-hero-fig { position: relative; margin-top: 18px; }
-.detail-hero-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-2); }
-.detail-hero-num {
-  margin: 0; color: inherit; font-size: clamp(40px, 12vw, 58px); font-weight: 800; line-height: 1;
-  letter-spacing: -.045em; font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 3px color-mix(in srgb, var(--nt-text) 22%, transparent);
+.detail-hero-figure { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.detail-hero-num.percentage {
+  flex: none; color: inherit; font-size: 32px; font-weight: 700; line-height: 1;
+  letter-spacing: -.035em; white-space: nowrap;
 }
-.detail-hero-num.text { font-size: var(--title-size); font-weight: 700; letter-spacing: 0; line-height: 1.25; text-shadow: none; }
+.detail-hero-num small { font-size: .68em; font-weight: 650; letter-spacing: -.02em; margin-inline-start: 2px; }
+.detail-hero-num.text { flex-shrink: 1; font-size: 16px; letter-spacing: 0; line-height: 24px; white-space: normal; }
 .detail-hero-unit {
-  font-size: var(--aux-size); font-weight: 600; line-height: 1.4;
+  font-size: var(--aux-size); font-weight: 500; line-height: 1.4; text-wrap: balance;
   color: color-mix(in srgb, currentColor 92%, transparent);
 }
+.detail-hero-unit b { font-weight: 700; white-space: nowrap; color: var(--nt-surface, var(--nt-group)); }
 .detail-hero .track {
-  margin-top: 12px; height: 8px; border-radius: var(--radius-pill);
+  flex: 1; min-width: 24px; margin: 0; height: 7px; border-radius: var(--radius-pill); overflow: hidden;
   --signal: currentColor; --nt-primary: currentColor; --nt-text: currentColor;
   --nt-press: color-mix(in srgb, currentColor 26%, transparent);
 }
 .detail-hero-extra {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 10px;
-  font-size: var(--caption-size); font-weight: 500;
-  color: color-mix(in srgb, currentColor 90%, transparent);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px;
+  font-size: var(--caption-size); font-weight: 500; line-height: 18px;
+  color: color-mix(in srgb, currentColor 92%, transparent);
 }
-.detail-hero-extra nt-icon { flex: none; }
+.detail-hero-extra time, .detail-hero-left { white-space: nowrap; }
 .detail-hero-due {
   font-weight: 600; letter-spacing: .02em;
   color: color-mix(in srgb, currentColor 88%, transparent);
@@ -418,10 +422,40 @@
 }
 
 @media (max-width: 30rem) {
-  .detail-hero { padding: 18px 16px 20px; }
-  .detail-hero-top { gap: 11px; padding-right: 40px; }
-  .detail-hero-avatar { flex-basis: 54px; width: 54px; height: 54px; }
-  .detail-hero-name { font-size: 21px; }
-  .detail-hero-fig { margin-top: 18px; }
+  .detail-hero { padding: 14px 16px; }
+  .detail-hero-wm { right: 4px; top: -12px; transform-origin: top right; transform: scale(.8) rotate(10deg); opacity: .065; }
+  .detail-hero-top { column-gap: 10px; padding-right: 38px; }
+  .detail-hero-avatar { width: 40px; height: 40px; }
+  .detail-hero-avatar nt-glyph { transform: scale(.92); }
+  .detail-hero-title { line-height: 24px; }
+  .detail-hero-name { font-size: 18px; }
+  .detail-hero-badge { margin-inline-start: 7px; padding-inline: 8px; }
+  .detail-hero-extra { font-size: 12px; gap: 2px 4px; }
+  .detail-hero-left::before { margin-inline-end: 4px; }
+  .detail-hero-more { top: 11px; right: 11px; }
+  .detail-hero.no-date .detail-hero-more { top: 15px; }
+  .detail-hero-figure { gap: 10px; }
+  .detail-hero-num:not(.text) { font-size: 28px; }
+  .detail-hero .track { height: 6px; }
+  .detail-hero-unit { font-size: var(--caption-size); }
   .detail-card { padding: var(--space-4); }
+}
+@media (max-width: 360px) {
+  /* Give the date the whole row below both the avatar and the menu. */
+  .detail-hero { padding-inline: 13px; }
+  .detail-hero-top { column-gap: 8px; padding-right: 0; }
+  .detail-hero-avatar { grid-row: auto; width: 36px; height: 36px; }
+  .detail-hero-title { padding-right: 40px; }
+  .detail-hero-name { font-size: 17px; }
+  .detail-hero-badge { margin-inline-start: 5px; padding-inline: 6px; }
+  .detail-hero-extra { grid-column: 1 / -1; }
+  .detail-hero-left::before { content: none; }
+  .detail-hero-left { margin-inline-start: 4px; }
+  .detail-hero-figure { gap: 8px; }
+}
+@media (max-width: 340px) {
+  .detail-hero .detail-hero-avatar { width: 32px; height: 32px; }
+  .detail-hero-name { font-size: 16px; }
+  .detail-hero-num:not(.text) { font-size: 26px; }
+  .detail-hero-unit { font-size: 12px; }
 }

@@ -520,29 +520,21 @@ function heroGlyph(goal: Goal, size: number) {
 
 function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLElement) {
   const hero = el("section", "detail-hero");
-  const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 160));
+  hero.classList.toggle("no-date", !goal.due);
+  const watermark = el("div", "detail-hero-wm", heroGlyph(goal, 136));
   watermark.setAttribute("aria-hidden", "true");
-  const avatar = el("span", "detail-hero-avatar", heroGlyph(goal, 30));
+  const avatar = el("span", "detail-hero-avatar", heroGlyph(goal, 24));
   avatar.setAttribute("aria-hidden", "true");
   const title = el("h1", "detail-hero-name", goal.name);
   title.id = "goal-title";
-  const badges = el("div", "detail-hero-badges", el("span", "detail-hero-badge", t[goal.status]));
-  const heading = el("div", "detail-hero-title", title, badges);
+  const heading = el("div", "detail-hero-title", title, el("span", "detail-hero-badge", t[goal.status]));
   const top = el("div", "detail-hero-top", avatar, heading);
-  const text = suppress ? t.incomplete : scoreText(t, score);
-  const numeric = !suppress && score.percent !== null;
-  const value = el("strong", `detail-hero-num percentage${numeric ? "" : " text"}`, text);
-  const figure = el("div", "detail-hero-figure", value);
-  const summary = numeric ? t.tasksDone(score.current!, score.total!) : caption(score);
-  if (!goal.summary && !suppress && summary && (numeric || summary !== text)) {
-    figure.append(el("span", "detail-hero-unit", summary));
-  }
-  const fig = el("div", "detail-hero-fig", figure);
-  if (numeric) fig.append(track(score.percent!));
   if (goal.due) {
     // Say which date this is: a lone date reads as either start or due.
     // Chinese puts the tag after the date, English reads naturally before it.
-    const extra = el("div", "detail-hero-extra", icon("calendar"));
+    const calendar = icon("calendar");
+    calendar.setAttribute("size", "14");
+    const extra = el("div", "detail-hero-extra", calendar);
     const dueTag = el("span", "detail-hero-due", t.dueTag);
     const dueDay = day(goal.due);
     if (nt.context.language === "en") extra.append(dueTag, dueDay);
@@ -552,9 +544,28 @@ function detailHero(goal: Goal, score: Score, suppress: boolean, more: HTMLEleme
       const note = left > 0 ? t.daysLeft(left) : left === 0 ? t.todayDue : t.overdueBy(-left);
       extra.append(el("span", "detail-hero-left", note));
     }
-    fig.append(extra);
+    top.append(extra);
   }
-  hero.append(watermark, top, fig, more);
+
+  const value = el("strong", "detail-hero-num percentage");
+  const figure = el("div", "detail-hero-figure", value);
+  if (!suppress && score.percent !== null) {
+    value.append(String(score.percent), el("small", "", "%"));
+    figure.append(track(score.percent));
+    if (!goal.summary) {
+      const summary = t.tasksDone(score.current!, score.total!);
+      const parts = summary.split(/(\d+ \/ \d+)/);
+      figure.append(el("span", "detail-hero-unit", ...parts.map((part, i) => i === 1 ? el("b", "", part) : part)));
+    }
+  } else {
+    value.classList.add("text");
+    value.textContent = suppress ? t.incomplete : scoreText(t, score);
+    const summary = caption(score);
+    if (!goal.summary && !suppress && summary !== value.textContent) {
+      figure.append(el("span", "detail-hero-unit", summary));
+    }
+  }
+  hero.append(watermark, top, figure, more);
   return hero;
 }
 
